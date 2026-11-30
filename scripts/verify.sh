@@ -31,6 +31,79 @@ dedicated lab simulators/devices; destructive resets are otherwise disabled.
 EOF
 }
 
+run_compiled_test_bin() {
+  local manifest_dir="$1"
+  local executable="$2"
+  local threads="${RUST_TEST_THREADS:-}"
+  if [[ -z "$threads" ]]; then
+    local cpus
+    cpus="$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 4)"
+    threads=$(( cpus / 3 ))
+    (( threads >= 2 )) || threads=2
+  fi
+  (cd "$manifest_dir" && CARGO_MANIFEST_DIR="$manifest_dir" RUST_TEST_THREADS="$threads" "$executable")
+}
+
+run_rust_fast() {
+  local json_log
+  json_log="$(mktemp -t iris-drive-verify-rust.XXXXXX)"
+  trap 'rm -f "$json_log"' RETURN
+  # Build the workspace once under one unified feature graph so cdylib/staticlib
+  # outputs like iris-drive-app-core do not thrash Cargo fingerprints across runs.
+  cargo test --locked --workspace --no-run --message-format=json-render-diagnostics >"$json_log"
+
+  local entries=()
+  local line
+  while IFS= read -r line; do
+    [[ -n "$line" ]] && entries+=("$line")
+  done < <(python3 - "$json_log" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+seen = set()
+for raw in Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace").splitlines():
+    if not raw.startswith("{"):
+        continue
+    try:
+        msg = json.loads(raw)
+    except json.JSONDecodeError:
+        continue
+    if msg.get("reason") != "compiler-artifact" or not (msg.get("profile") or {}).get("test"):
+        continue
+    exe = msg.get("executable")
+    if not exe or exe in seen:
+        continue
+    seen.add(exe)
+    target = msg.get("target") or {}
+    name = target.get("name") or "test"
+    kind = (target.get("kind") or ["test"])[0]
+    manifest_path = msg.get("manifest_path") or ""
+    manifest_dir = str(Path(manifest_path).parent) if manifest_path else ""
+    # Fast tier runs idrive unit tests and link_input_e2e; slower CLI/daemon
+    # integration suites run in the release gate and CI journeys step.
+    if kind == "test" and Path(manifest_dir).name == "iris-drive-cli" and name != "link_input_e2e":
+        continue
+    print(f"{name}-{kind}\t{manifest_dir}\t{exe}")
+PY
+  )
+  rm -f "$json_log"
+  trap - RETURN
+
+  parallel_group_begin verify-fast-rust
+  parallel_group_start clippy cargo clippy --locked --workspace --all-targets --keep-going -- -D warnings
+  local entry label rest manifest_dir exe
+  for entry in "${entries[@]:-}"; do
+    [[ -n "$entry" ]] || continue
+    label="${entry%%$'\t'*}"
+    rest="${entry#*$'\t'}"
+    manifest_dir="${rest%%$'\t'*}"
+    exe="${rest#*$'\t'}"
+    parallel_group_start "test-$label" run_compiled_test_bin "$manifest_dir" "$exe"
+  done
+  parallel_group_wait
+}
+
 run_fast() {
   parallel_group_begin verify-fast
   parallel_group_start native-lab-tests python3 scripts/test_native_lab.py
@@ -41,9 +114,7 @@ run_fast() {
   parallel_group_start structure just structure
   parallel_group_start local-release-tests node --test \
     scripts/local-release*.test.mjs scripts/release-build-hygiene.test.mjs
-  parallel_group_start clippy cargo clippy --locked --workspace --all-targets --keep-going -- -D warnings
-  parallel_group_start workspace-tests cargo test --locked --workspace --exclude idrive
-  parallel_group_start idrive-tests cargo test --locked -p idrive --bin idrive --test link_input_e2e
+  parallel_group_start rust-checks run_rust_fast
   parallel_group_wait
   export IRIS_DRIVE_RELEASE_GATE_FAST_PRECHECKED=1
 }

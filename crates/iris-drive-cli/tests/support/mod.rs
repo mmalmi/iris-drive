@@ -456,7 +456,9 @@ async fn blossom_upload(
         .uploads_offline
         .load(std::sync::atomic::Ordering::Relaxed)
     {
-        return text_response(StatusCode::SERVICE_UNAVAILABLE, "offline");
+        // Return a non-retryable rejection so offline-recovery tests verify
+        // pending-upload persistence without sleeping through 5xx backoff retries.
+        return text_response(StatusCode::FORBIDDEN, "offline");
     }
     if !state.upload_delay.is_zero() {
         tokio::time::sleep(state.upload_delay).await;

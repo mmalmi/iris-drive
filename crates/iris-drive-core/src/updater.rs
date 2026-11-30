@@ -33,6 +33,17 @@ const UPDATE_CONNECT_TIMEOUT_SECS: u64 = 4;
 const UPDATE_MESH_JOIN_TIMEOUT_SECS: u64 = 15;
 const UPDATE_MANIFEST_TIMEOUT_SECS: u64 = 8;
 const UPDATE_DOWNLOAD_TIMEOUT_SECS: u64 = 180;
+
+fn update_mesh_join_timeout() -> Duration {
+    #[cfg(test)]
+    if let Some(ms) = std::env::var("IRIS_DRIVE_TEST_UPDATE_MESH_JOIN_TIMEOUT_MS")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+    {
+        return Duration::from_millis(ms);
+    }
+    Duration::from_secs(UPDATE_MESH_JOIN_TIMEOUT_SECS)
+}
 const DEFAULT_UPDATE_BLOSSOM_READ_SERVERS: &[&str] = &[
     "https://cdn.iris.to",
     "https://upload.iris.to",
@@ -246,7 +257,7 @@ async fn build_secure_updater(
     .await
     .context("starting update pubsub transport timed out")??;
     provider
-        .wait_for_mesh_peer(Duration::from_secs(UPDATE_MESH_JOIN_TIMEOUT_SECS))
+        .wait_for_mesh_peer(update_mesh_join_timeout())
         .await?;
     let (primary, peers) = match pubsub::storage(config.config_dir.as_deref()) {
         Some((store, route)) => (store, Some(route)),
@@ -500,29 +511,39 @@ mod tests {
                 .unwrap();
             return;
         }
-        for operation in ["check", "download"] {
-            let mut child = std::process::Command::new(std::env::current_exe().unwrap());
-            child.args([
-                "--exact",
-                "updater::tests::blocking_updates_fit_native_dispatch_stack",
-                "--nocapture",
-            ]);
-            child.env(CHILD, operation);
-            for feature in [
-                "BOOTSTRAP",
-                "LAN_DISCOVERY",
-                "NOSTR_DISCOVERY",
-                "WEBRTC",
-                "LOCAL_RENDEZVOUS",
-            ] {
-                child.env(format!("IRIS_DRIVE_FIPS_ENABLE_{feature}"), "false");
-            }
-            child.env("IRIS_DRIVE_FIPS_ENABLE_MESH_PUBSUB", "true");
-            child.env("IRIS_DRIVE_FIPS_ENABLE_UDP", "true");
-            child.env("IRIS_DRIVE_FIPS_STATIC_PEERS", "");
-            child.env("IRIS_DRIVE_UPDATE_RELAYS", "");
-            child.env("IRIS_FIPS_WEBSOCKET_SEED_URLS", "");
-            let result = child.output().unwrap();
+        let children = ["check", "download"]
+            .into_iter()
+            .map(|operation| {
+                let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+                child
+                    .args([
+                        "--exact",
+                        "updater::tests::blocking_updates_fit_native_dispatch_stack",
+                        "--nocapture",
+                    ])
+                    .stdout(std::process::Stdio::piped())
+                    .stderr(std::process::Stdio::piped())
+                    .env(CHILD, operation)
+                    .env("IRIS_DRIVE_TEST_UPDATE_MESH_JOIN_TIMEOUT_MS", "200");
+                for feature in [
+                    "BOOTSTRAP",
+                    "LAN_DISCOVERY",
+                    "NOSTR_DISCOVERY",
+                    "WEBRTC",
+                    "LOCAL_RENDEZVOUS",
+                ] {
+                    child.env(format!("IRIS_DRIVE_FIPS_ENABLE_{feature}"), "false");
+                }
+                child.env("IRIS_DRIVE_FIPS_ENABLE_MESH_PUBSUB", "true");
+                child.env("IRIS_DRIVE_FIPS_ENABLE_UDP", "true");
+                child.env("IRIS_DRIVE_FIPS_STATIC_PEERS", "");
+                child.env("IRIS_DRIVE_UPDATE_RELAYS", "");
+                child.env("IRIS_FIPS_WEBSOCKET_SEED_URLS", "");
+                (operation, child.spawn().unwrap())
+            })
+            .collect::<Vec<_>>();
+        for (operation, child) in children {
+            let result = child.wait_with_output().unwrap();
             assert!(
                 result.status.success(),
                 "{operation} on a native-sized stack failed: {}",

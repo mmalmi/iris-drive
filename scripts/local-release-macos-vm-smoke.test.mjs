@@ -44,8 +44,21 @@ test('running apps are matched by the bundle id of their app, not by name', () =
     '  105 /usr/sbin/cfprefsd',
   ].join('\n')
   const ids = { '/Applications/Iris Drive.app': 'to.iris.drive.macos', '/tmp/Old Iris Drive.app': 'to.iris.drive.test' }
-  assert.deepEqual(runningAppsWithBundleId('to.iris.drive.macos', { processes, readBundleId: app => ids[app] ?? '' })
-    .map(app => app.pid), [101, 102])
+  const reads = []
+  assert.deepEqual(runningAppsWithBundleId('to.iris.drive.macos', {
+    processes,
+    readBundleId: app => { reads.push(app); return ids[app] ?? '' },
+  }).map(app => app.pid), [101, 102])
+  assert.equal(reads.filter(app => app === '/Applications/Iris Drive.app').length, 1)
+
+  const root = mkdtempSync(join(tmpdir(), 'iris-drive-plist-bundle-id-'))
+  const xmlApp = join(root, 'Iris Drive.app')
+  mkdirSync(join(xmlApp, 'Contents'), { recursive: true })
+  writeFileSync(join(xmlApp, 'Contents', 'Info.plist'),
+    '<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>to.iris.drive.macos</string></dict></plist>')
+  assert.deepEqual(runningAppsWithBundleId('to.iris.drive.macos', {
+    processes: () => `  201 ${xmlApp}/Contents/MacOS/Iris Drive\n`,
+  }), [{ pid: 201, app: xmlApp }])
 })
 
 function fakeLab({ smokeStatus = 0 } = {}) {

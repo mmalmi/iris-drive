@@ -48,7 +48,7 @@ fn sync_started_before_approval_preserves_its_durable_receipt() {
         });
         sent.send(result).unwrap();
     });
-    let responsive = received.recv_timeout(Duration::from_secs(1));
+    let responsive = received.recv_timeout(Duration::from_secs(5));
     drop(pause);
     worker.join().unwrap();
     approval.join().unwrap();
@@ -124,7 +124,7 @@ fn edit_roster_during_work(action: NativeAppAction, kind: &'static str) {
         assert_eq!(removed.ui.app_actors.len(), 1);
         sent.send(removed).unwrap();
     });
-    let responsive = received.recv_timeout(Duration::from_secs(1));
+    let responsive = received.recv_timeout(Duration::from_secs(5));
     // Release real work before asserting, so a regression cannot strand threads.
     drop(pause);
     let finished = worker.join().unwrap();

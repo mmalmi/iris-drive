@@ -23,7 +23,7 @@ python3 - \
   "$ROOT/scripts/macos-android-manual-link-remote.sh" \
   "$ROOT/scripts/macos-device-link-ax.swift" \
   "$ROOT/scripts/release-gate.sh" \
-  "$ROOT/Justfile" \
+  "$ROOT/scripts/structure.sh" \
   "$ROOT/ios/IrisDriveIOS.xcodeproj/project.pbxproj" <<'PY'
 from pathlib import Path
 import re

@@ -10,9 +10,21 @@ export function macosBundleId(repoRoot) {
   return project.match(/PRODUCT_BUNDLE_IDENTIFIER:\s*(\S+)/)[1]
 }
 
+const BPLIST_MAGIC = Buffer.from('bplist')
+
 function bundleIdOf(app) {
-  const result = spawnSync('plutil', ['-extract', 'CFBundleIdentifier', 'raw', '-o', '-',
-    join(app, 'Contents', 'Info.plist')], { encoding: 'utf8' })
+  const plistPath = join(app, 'Contents', 'Info.plist')
+  let raw
+  try {
+    raw = readFileSync(plistPath)
+  } catch {
+    return ''
+  }
+  if (!raw.subarray(0, 6).equals(BPLIST_MAGIC)) {
+    const match = raw.toString('utf8').match(/<key>\s*CFBundleIdentifier\s*<\/key>\s*<string>([^<]+)<\/string>/)
+    if (match) return match[1].trim()
+  }
+  const result = spawnSync('plutil', ['-extract', 'CFBundleIdentifier', 'raw', '-o', '-', plistPath], { encoding: 'utf8' })
   return result.status === 0 ? result.stdout.trim() : ''
 }
 
@@ -21,9 +33,17 @@ export function runningAppsWithBundleId(bundleId, {
   readBundleId = bundleIdOf,
 } = {}) {
   const apps = []
+  const cache = new Map()
   for (const line of processes().split('\n')) {
     const match = line.trim().match(/^(\d+)\s+(.+)\/Contents\/MacOS\/[^/]+$/)
-    if (match && readBundleId(match[2]) === bundleId) apps.push({ pid: Number(match[1]), app: match[2] })
+    if (!match) continue
+    const appPath = match[2]
+    let id = cache.get(appPath)
+    if (id === undefined) {
+      id = readBundleId(appPath)
+      cache.set(appPath, id)
+    }
+    if (id === bundleId) apps.push({ pid: Number(match[1]), app: appPath })
   }
   return apps
 }

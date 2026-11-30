@@ -54,29 +54,37 @@ sign_app() {
   local app="$1"
   local identity="$2"
   local include_entitlements="$3"
+  local team="${4:-}"
   local extension="$app/Contents/PlugIns/IrisDriveFileProvider.appex"
   local sign_args=(--force --timestamp=none --options runtime --sign "$identity")
 
-  codesign "${sign_args[@]}" "$extension" >/dev/null 2>&1
-  codesign "${sign_args[@]}" "$app" >/dev/null 2>&1
   if [[ "$include_entitlements" != "yes" ]]; then
+    codesign "${sign_args[@]}" "$extension" >/dev/null 2>&1
+    codesign "${sign_args[@]}" "$app" >/dev/null 2>&1
     return
   fi
 
-  local team
-  team="$(codesign -dv --verbose=4 "$app" 2>&1 \
-    | sed -n 's/^TeamIdentifier=//p' \
-    | head -n 1)"
+  if [[ -z "$team" ]]; then
+    team="$(printf '%s\n' "$identity" | sed -n 's/.*(\([A-Z0-9]\{10\}\))$/\1/p')"
+  fi
+  if [[ -z "$team" ]]; then
+    codesign "${sign_args[@]}" "$app" >/dev/null 2>&1
+    team="$(codesign -dv --verbose=4 "$app" 2>&1 \
+      | sed -n 's/^TeamIdentifier=//p' \
+      | head -n 1)"
+  fi
   [[ -n "$team" && "$team" != "not set" ]] || {
     printf 'test signing identity did not produce a TeamIdentifier\n' >&2
     exit 1
   }
-  local entitlements="$WORK_DIR/entitlements.plist"
-  printf '%s\n' \
-    '<?xml version="1.0" encoding="UTF-8"?>' \
-    '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' \
-    "<plist version=\"1.0\"><dict><key>com.apple.security.app-sandbox</key><true/><key>com.apple.security.application-groups</key><array><string>$team.to.iris.drive</string></array></dict></plist>" \
-    >"$entitlements"
+  local entitlements="$WORK_DIR/entitlements-$team.plist"
+  if [[ ! -f "$entitlements" ]]; then
+    printf '%s\n' \
+      '<?xml version="1.0" encoding="UTF-8"?>' \
+      '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' \
+      "<plist version=\"1.0\"><dict><key>com.apple.security.app-sandbox</key><true/><key>com.apple.security.application-groups</key><array><string>$team.to.iris.drive</string></array></dict></plist>" \
+      >"$entitlements"
+  fi
   codesign "${sign_args[@]}" --entitlements "$entitlements" "$extension" >/dev/null 2>&1
   codesign "${sign_args[@]}" --entitlements "$entitlements" "$app" >/dev/null 2>&1
 }
@@ -93,8 +101,9 @@ make_developer_id_app() {
   local marker="$2"
   local identity="$3"
   local include_entitlements="$4"
+  local team="${5:-}"
   write_app "$app" "$marker"
-  sign_app "$app" "$identity" "$include_entitlements"
+  sign_app "$app" "$identity" "$include_entitlements" "$team"
 }
 
 make_ad_hoc_app "$CURRENT_APP" "old"
@@ -114,8 +123,9 @@ if find "$WORK_DIR/Applications" -maxdepth 1 \
 fi
 grep -Fq "iris-drive updater: downloaded app is ad-hoc signed" "$LOG_PATH"
 
+CODESIGNING_IDENTITIES="$(security find-identity -v -p codesigning 2>/dev/null || true)"
 SIGNING_IDENTITY="${IRIS_DRIVE_MACOS_TEST_SIGNING_IDENTITY:-$(
-  security find-identity -v -p codesigning 2>/dev/null \
+  printf '%s\n' "$CODESIGNING_IDENTITIES" \
     | sed -n 's/.*"\(Developer ID Application:[^"]*\)"/\1/p' \
     | head -n 1
 )}"
@@ -140,7 +150,7 @@ fi
 
 # By hash: a certificate name can match several keychain entries.
 team_identity() {
-  security find-identity -v -p codesigning 2>/dev/null \
+  printf '%s\n' "$CODESIGNING_IDENTITIES" \
     | awk -v team="($1)\"" '/"Developer ID Application:/ && index($0, team) { print $2; exit }'
 }
 PREVIOUS_TEAM_IDENTITY="$(team_identity J8PPJKD7TA)"
@@ -150,8 +160,8 @@ if [[ -n "$PREVIOUS_TEAM_IDENTITY" && -n "$NEXT_TEAM_IDENTITY" ]]; then
   TEAM_NEW="$WORK_DIR/team/download/Iris Drive.app"
   TEAM_LOG="$WORK_DIR/team.log"
 
-  make_developer_id_app "$TEAM_CURRENT" "next-team" "$NEXT_TEAM_IDENTITY" yes
-  make_developer_id_app "$TEAM_NEW" "previous-team" "$PREVIOUS_TEAM_IDENTITY" yes
+  make_developer_id_app "$TEAM_CURRENT" "next-team" "$NEXT_TEAM_IDENTITY" yes 8G9P8AN75D
+  make_developer_id_app "$TEAM_NEW" "previous-team" "$PREVIOUS_TEAM_IDENTITY" yes J8PPJKD7TA
   if /bin/sh "$INSTALL_HELPER" "$TEAM_CURRENT" "$TEAM_NEW" "$TEAM_LOG"; then
     printf 'installer unexpectedly moved an install back to the previous signing team\n' >&2
     exit 1
@@ -160,8 +170,8 @@ if [[ -n "$PREVIOUS_TEAM_IDENTITY" && -n "$NEXT_TEAM_IDENTITY" ]]; then
   grep -Fq "iris-drive updater: downloaded app signing team differs from the installed app" "$TEAM_LOG"
 
   rm -rf "$TEAM_CURRENT" "$TEAM_NEW"
-  make_developer_id_app "$TEAM_CURRENT" "previous-team" "$PREVIOUS_TEAM_IDENTITY" yes
-  make_developer_id_app "$TEAM_NEW" "next-team" "$NEXT_TEAM_IDENTITY" yes
+  make_developer_id_app "$TEAM_CURRENT" "previous-team" "$PREVIOUS_TEAM_IDENTITY" yes J8PPJKD7TA
+  make_developer_id_app "$TEAM_NEW" "next-team" "$NEXT_TEAM_IDENTITY" yes 8G9P8AN75D
   /bin/sh "$INSTALL_HELPER" "$TEAM_CURRENT" "$TEAM_NEW" "$TEAM_LOG"
   [[ "$(cat "$TEAM_CURRENT/Contents/Resources/version-marker")" == "next-team" ]]
   grep -Fq "iris-drive updater: moving from signing team J8PPJKD7TA to 8G9P8AN75D" "$TEAM_LOG"

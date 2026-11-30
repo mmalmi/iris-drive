@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import ast
+from concurrent.futures import ThreadPoolExecutor
 import contextlib
 import io
 import json
@@ -9,6 +10,7 @@ import plistlib
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import textwrap
 import time
@@ -1216,7 +1218,7 @@ echo "$DERIVED_DATA"
                 f'printf "{command} prechecked=%s %s\\n" '
                 '"${IRIS_DRIVE_RELEASE_GATE_FAST_PRECHECKED:-0}" "$*" '
                 '>>"$RELEASE_WORKFLOW_TEST_STATE/calls"\n'
-                + ('if [[ "$*" == *"--bin idrive"* ]]; then '
+                + ('if [[ "$*" == *"--workspace --no-run"* ]]; then '
                    'exit "$TEST_FAST_EXIT"; fi\n' if command == "cargo" else ""),
             )
         self.write_executable(self.bin / "uname", 'printf "TestOS\\n"\n')
@@ -1235,7 +1237,7 @@ echo "$DERIVED_DATA"
                     timeout=WORKFLOW_TIMEOUT_SECONDS,
                 )
                 calls = call_log.read_text(encoding="utf-8")
-                self.assertIn("--bin idrive --test link_input_e2e", calls)
+                self.assertIn("cargo prechecked=0 test --locked --workspace --no-run", calls)
                 if fast_exit == "0":
                     self.assertEqual(completed.returncode, 0, completed.stderr)
                     self.assertIn("python3 prechecked=1 scripts/native_lab.py run", calls)
@@ -1244,5 +1246,59 @@ echo "$DERIVED_DATA"
                     self.assertNotIn("scripts/native_lab.py run", calls)
 
 
+def _flatten_tests(suite: unittest.TestSuite) -> list[unittest.TestCase]:
+    tests: list[unittest.TestCase] = []
+    for item in suite:
+        if isinstance(item, unittest.TestSuite):
+            tests.extend(_flatten_tests(item))
+        else:
+            tests.append(item)
+    return tests
+
+
+def _run_parallel() -> int:
+    suite = unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])
+    all_tests = _flatten_tests(suite)
+    serial_names = {
+        "test_primary_gui_approval_restores_owner_before_original_deadline",
+    }
+    serial: list[unittest.TestCase] = []
+    parallel: list[unittest.TestCase] = []
+    for test in all_tests:
+        if isinstance(test, BlossomStartupTests) or test._testMethodName in serial_names:
+            serial.append(test)
+        else:
+            parallel.append(test)
+
+    def run_one(case: unittest.TestCase) -> unittest.TestResult:
+        res = unittest.TestResult()
+        case.run(res)
+        return res
+
+    started = time.monotonic()
+    results = [run_one(case) for case in serial]
+    max_workers = min(12, os.cpu_count() or 4, max(1, len(parallel)))
+    with ThreadPoolExecutor(max_workers=max_workers) as pool:
+        results.extend(pool.map(run_one, parallel))
+    elapsed = time.monotonic() - started
+
+    failures = [item for res in results for item in res.failures]
+    errors = [item for res in results for item in res.errors]
+    skipped = sum(len(res.skipped) for res in results)
+    for label, entries in (("ERROR", errors), ("FAIL", failures)):
+        for test, trace in entries:
+            print(f"{'=' * 70}\n{label}: {test}\n{'-' * 70}\n{trace}", file=sys.stderr)
+    print(f"Ran {len(all_tests)} tests in {elapsed:.3f}s", file=sys.stderr)
+    if failures or errors:
+        print(f"FAILED (failures={len(failures)}, errors={len(errors)})", file=sys.stderr)
+        return 1
+    suffix = f" (skipped={skipped})" if skipped else ""
+    print(f"OK{suffix}", file=sys.stderr)
+    return 0
+
+
 if __name__ == "__main__":
-    unittest.main()
+    if len(sys.argv) > 1:
+        unittest.main()
+    else:
+        raise SystemExit(_run_parallel())

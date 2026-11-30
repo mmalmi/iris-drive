@@ -44,6 +44,7 @@ fn a_direct_root_is_recorded_once_its_blocks_are_here() {
             "--nocapture",
         ])
         .env(CHILD_ENV, "1")
+        .env("IRIS_DRIVE_TEST_DIRECT_ROOT_DOWNLOAD_TIMEOUT_MS", "800")
         .env("HTREE_DATA_DIR", directory.path().join("shared"))
         .env("HTREE_CONFIG_DIR", directory.path().join("htree-config"))
         .env("IRIS_DRIVE_FIPS_ENABLE_UDP", "true")

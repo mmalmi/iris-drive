@@ -5,7 +5,7 @@ use super::*;
 
 fn video_bytes() -> Vec<u8> {
     let mut state: u32 = 11;
-    (0..6 * 1024 * 1024 + 7)
+    (0..hashtree_core::DEFAULT_CHUNK_SIZE + 7)
         .map(|_| {
             state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345);
             (state >> 16).to_le_bytes()[0]
@@ -98,7 +98,7 @@ fn share_sheet_upload_survives_offline_extension_exit_then_opens_on_a_fresh_rece
     let relay = runtime.block_on(LocalNostrRelay::spawn());
     // Multiple sequential block uploads exceed the former ten-second share-sheet timeout.
     let blossom = runtime.block_on(LocalBlossomServer::spawn_with_upload_delay(
-        std::time::Duration::from_secs(2),
+        std::time::Duration::from_millis(250),
     ));
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().to_str().unwrap();

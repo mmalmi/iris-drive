@@ -209,42 +209,7 @@ verify-health:
     ./scripts/verify.sh health
 
 structure:
-    ./scripts/check-platform-parity-matrix.sh
-    ./scripts/check-mobile-physical-linking-e2e.sh
-    ./scripts/check-android-e2e-kit.sh
-    ./scripts/check-ios-e2e-kit.sh
-    ./scripts/check-desktop-gui-e2e-kit.sh
-    ./scripts/check-sharing-menu-parity.sh
-    ./scripts/check-client-primary-status-ownership.sh
-    ./scripts/check-client-sync-status-ownership.sh
-    ./scripts/check-client-update-progress-ownership.sh
-    ./scripts/check-backup-target-summary-ownership.sh
-    ./scripts/check-backup-control-parity.sh
-    ./scripts/check-windows-provider-refresh-key-ownership.sh
-    ./scripts/check-app-key-summary-ownership.sh
-    ./scripts/check-fips-status-normalization.sh
-    ./scripts/check-linux-core-owned-status.sh
-    ./scripts/check-desktop-core-backed-actions.sh
-    ./scripts/check-admin-role-no-daemon-restart.sh
-    ./scripts/check-tray-menu-state.sh
-    ./scripts/check-nostr-client-shutdown.sh
-    ./scripts/check-macos-native-core-serialization.sh
-    ./scripts/check-macos-native-link-input.sh
-    ./scripts/check-macos-normalized-status.sh
-    ./scripts/check-macos-gateway-default.sh
-    ./scripts/check-macos-smoke-process-scope.sh
-    ./scripts/check-macos-smoke-blossom-fixture.sh
-    ./scripts/check-local-nostr-relay-fixture.sh
-    ./scripts/check-macos-fileprovider-lifecycle.sh
-    ./scripts/check-macos-provider-summary.sh
-    ./scripts/check-ios-idle-work-gates.sh
-    ./scripts/check-macos-relay-status-rendering.sh
-    ./scripts/check-updater-wiring.sh
-    ./scripts/check-relay-config-normalization.sh
-    ./scripts/check-provider-entry-normalization.sh
-    ./scripts/check-release-readiness.sh
-    ./scripts/check-dev-vm-update-run.sh
-    ./scripts/check-source-file-size.sh
+    ./scripts/structure.sh
 
 docker-cli-e2e:
     ./scripts/docker-cli-e2e.sh

@@ -50,14 +50,10 @@ jobs:
           restore-keys: |
             drive-state-check-${{ runner.arch }}-${{ hashFiles('source/Cargo.lock') }}-
             drive-products-linux-${{ runner.arch }}-
-      - name: Run approval control batch ordering regression
+      - name: Run approval control batch ordering and direct-root coalescing regressions
         if: inputs.daemon_ack_only != true && inputs.fixture_readiness_only != true
         working-directory: source
-        run: cargo test --locked -p iris-drive-core --lib direct_root_batch_keeps_approval_exchange_ahead_of_root_work -- --nocapture
-      - name: Run direct-root coalescing regressions
-        if: inputs.daemon_ack_only != true && inputs.fixture_readiness_only != true
-        working-directory: source
-        run: cargo test --locked -p iris-drive-core --lib direct_root_app_message_coalescing -- --nocapture
+        run: cargo test --locked -p iris-drive-core --lib -- direct_root_batch_keeps_approval_exchange_ahead_of_root_work direct_root_app_message_coalescing --nocapture
       - name: Run shared-state regressions
         if: inputs.daemon_ack_only != true && inputs.fixture_readiness_only != true
         working-directory: source

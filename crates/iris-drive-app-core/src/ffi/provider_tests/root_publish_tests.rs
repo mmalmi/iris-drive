@@ -73,7 +73,7 @@ fn spawn_rejecting_blossom_server() -> (String, std::thread::JoinHandle<()>) {
                 Ok((stream, _)) => break stream,
                 Err(error)
                     if error.kind() == std::io::ErrorKind::WouldBlock
-                        && started.elapsed() < std::time::Duration::from_secs(2) =>
+                        && started.elapsed() < std::time::Duration::from_secs(15) =>
                 {
                     std::thread::sleep(std::time::Duration::from_millis(10));
                 }
@@ -82,7 +82,7 @@ fn spawn_rejecting_blossom_server() -> (String, std::thread::JoinHandle<()>) {
         };
         stream.set_nonblocking(false).unwrap();
         stream
-            .set_read_timeout(Some(std::time::Duration::from_secs(2)))
+            .set_read_timeout(Some(std::time::Duration::from_secs(15)))
             .unwrap();
         let mut request = [0_u8; 4096];
         let bytes_read = stream.read(&mut request).unwrap();

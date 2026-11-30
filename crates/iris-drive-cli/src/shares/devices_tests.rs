@@ -47,7 +47,11 @@ pub(super) fn link_device(first_dir: &Path, dir: &Path, label: &str) {
 }
 
 pub(super) fn block_on<T>(future: impl std::future::Future<Output = T>) -> T {
-    tokio::runtime::Runtime::new().unwrap().block_on(future)
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(future)
 }
 
 pub(super) fn sync(dir: &Path) {

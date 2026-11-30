@@ -95,7 +95,7 @@ run_rust_tests() {
   run cargo test -p idrive "${compile_args[@]}" --no-run
   parallel_group_begin release-gate-rust
   parallel_group_start cli-tests \
-    cargo test -p idrive "${cli_args[@]}" -- --test-threads=1
+    cargo test -p idrive "${cli_args[@]}"
   parallel_group_start daemon-tests \
     cargo test -p idrive --test daemon_sync_matrix -- --test-threads=1
   parallel_group_wait

@@ -1510,15 +1510,23 @@ fn root_cid_belongs_to_peer(config: &AppConfig, root_cid: &str) -> bool {
     })
 }
 
+fn direct_root_download_timeout() -> Duration {
+    #[cfg(test)]
+    if let Some(ms) = std::env::var("IRIS_DRIVE_TEST_DIRECT_ROOT_DOWNLOAD_TIMEOUT_MS")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+    {
+        return Duration::from_millis(ms);
+    }
+    Duration::from_secs(DIRECT_ROOT_DOWNLOAD_TIMEOUT_SECS)
+}
+
 async fn download_direct_root(sync: &FsFipsBlockSync, root_cid: &str) -> Result<()> {
     let cid = Cid::parse(root_cid).with_context(|| format!("parsing root cid {root_cid}"))?;
-    tokio::time::timeout(
-        Duration::from_secs(DIRECT_ROOT_DOWNLOAD_TIMEOUT_SECS),
-        sync.download_tree(&cid),
-    )
-    .await
-    .context("direct-root FIPS download timed out")?
-    .with_context(|| format!("downloading direct root {root_cid} over FIPS"))?;
+    tokio::time::timeout(direct_root_download_timeout(), sync.download_tree(&cid))
+        .await
+        .context("direct-root FIPS download timed out")?
+        .with_context(|| format!("downloading direct root {root_cid} over FIPS"))?;
     Ok(())
 }
 

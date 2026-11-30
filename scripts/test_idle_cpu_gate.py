@@ -2,6 +2,7 @@
 """Exercise process samplers through their shell entry point with controlled observations."""
 
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import plistlib
@@ -355,23 +356,33 @@ class ProcessIdleCpuTests(unittest.TestCase):
                 self.assertIn("trying host process sampler", result.stderr)
             return result
 
+    def run_samplers(self, cases):
+        with ThreadPoolExecutor(max_workers=min(8, len(cases))) as pool:
+            return list(pool.map(lambda pair: (pair, self.run_sampler(*pair)), cases))
+
     @unittest.skipIf(os.name == "nt", "POSIX shell sampler")
     def test_posix_required_process_survives_entire_sample(self):
-        for platform in ("linux", "macos"):
-            for scenario in ("stable", "busy", "disappear", "restart", "counter-reset"):
-                with self.subTest(platform=platform, scenario=scenario):
-                    result = self.run_sampler(platform, scenario)
-                    self.assertEqual(result.returncode == 0, scenario == "stable",
-                                     result.stdout + result.stderr)
-                    if scenario in ("disappear", "restart", "counter-reset"):
-                        self.assertIn("during idle sample", result.stderr)
+        cases = [
+            (platform, scenario)
+            for platform in ("linux", "macos")
+            for scenario in ("stable", "busy", "disappear", "restart", "counter-reset")
+        ]
+        for (platform, scenario), result in self.run_samplers(cases):
+            with self.subTest(platform=platform, scenario=scenario):
+                self.assertEqual(result.returncode == 0, scenario == "stable",
+                                 result.stdout + result.stderr)
+                if scenario in ("disappear", "restart", "counter-reset"):
+                    self.assertIn("during idle sample", result.stderr)
 
     @unittest.skipIf(os.name == "nt", "POSIX shell sampler")
     def test_linux_counts_subsecond_proc_ticks_and_rejects_bad_counters(self):
-        for scenario in ("linux-low", "linux-near-bound", "linux-unreadable",
-                         "linux-corrupt", "linux-invalid-ticks"):
+        cases = [
+            ("linux", scenario)
+            for scenario in ("linux-low", "linux-near-bound", "linux-unreadable",
+                             "linux-corrupt", "linux-invalid-ticks")
+        ]
+        for (_, scenario), result in self.run_samplers(cases):
             with self.subTest(scenario=scenario):
-                result = self.run_sampler("linux", scenario)
                 self.assertEqual(result.returncode == 0, scenario == "linux-low",
                                  result.stdout + result.stderr)
                 if scenario in ("linux-low", "linux-near-bound"):
@@ -383,10 +394,13 @@ class ProcessIdleCpuTests(unittest.TestCase):
 
     @unittest.skipIf(os.name == "nt", "POSIX shell sampler")
     def test_ios_fallback_required_processes_survive_entire_sample(self):
-        for scenario in ("stable", "host-budget", "busy", "disappear", "restart", "counter-reset",
-                         "provider-disappear", "provider-restart", "provider-counter-reset"):
+        cases = [
+            ("ios", scenario)
+            for scenario in ("stable", "host-budget", "busy", "disappear", "restart", "counter-reset",
+                             "provider-disappear", "provider-restart", "provider-counter-reset")
+        ]
+        for (_, scenario), result in self.run_samplers(cases):
             with self.subTest(scenario=scenario):
-                result = self.run_sampler("ios", scenario)
                 self.assertEqual(result.returncode == 0, scenario in ("stable", "host-budget"),
                                  result.stdout + result.stderr)
                 summary = json.loads(result.stdout)
@@ -429,10 +443,13 @@ class ProcessIdleCpuTests(unittest.TestCase):
 
     @unittest.skipIf(os.name == "nt", "POSIX shell sampler")
     def test_android_required_process_survives_entire_sample(self):
-        for scenario in ("stable", "busy", "disappear", "restart", "counter-reset",
-                         "missing-uptime", "uptime-reset"):
+        cases = [
+            ("android", scenario)
+            for scenario in ("stable", "busy", "disappear", "restart", "counter-reset",
+                             "missing-uptime", "uptime-reset")
+        ]
+        for (_, scenario), result in self.run_samplers(cases):
             with self.subTest(scenario=scenario):
-                result = self.run_sampler("android", scenario)
                 self.assertEqual(result.returncode == 0, scenario == "stable",
                                  result.stdout + result.stderr)
                 if scenario == "stable":

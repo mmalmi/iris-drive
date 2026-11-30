@@ -3,97 +3,108 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ALLOWLIST="${SOURCE_FILE_SIZE_ALLOWLIST:-$ROOT/scripts/source-file-size-allowlist.txt}"
-DEFAULT_LINE_LIMIT="${SOURCE_FILE_LINE_LIMIT:-1000}"
-failed=0
 
-allowlisted_paths=()
-allowlisted_limits=()
-allowlisted_seen=()
+exec python3 - "$ROOT" "$ALLOWLIST" <<'PY'
+import os
+from pathlib import Path
+import subprocess
+import sys
 
-if [[ -f "$ALLOWLIST" ]]; then
-  while read -r path limit _reason; do
-    [[ -z "${path:-}" || "${path:0:1}" == "#" ]] && continue
-    if [[ -z "${limit:-}" || ! "$limit" =~ ^[0-9]+$ ]]; then
-      printf '%s: invalid allowlist entry: %s %s\n' "$ALLOWLIST" "$path" "${limit:-}" >&2
-      failed=1
-      continue
-    fi
-    allowlisted_paths+=("$path")
-    allowlisted_limits+=("$limit")
-    allowlisted_seen+=(0)
-  done < "$ALLOWLIST"
-fi
+root = Path(sys.argv[1])
+allowlist_path = Path(sys.argv[2])
+default_limit = int(os.environ.get("SOURCE_FILE_LINE_LIMIT", "1000"))
 
-line_limit_for() {
-  local file="$1"
-
-  case "$file" in
-    *.rs) printf '%s\n' "${RUST_FILE_LINE_LIMIT:-$DEFAULT_LINE_LIMIT}" ;;
-    *.swift) printf '%s\n' "${SWIFT_FILE_LINE_LIMIT:-$DEFAULT_LINE_LIMIT}" ;;
-    *.kt|*.kts) printf '%s\n' "${KOTLIN_FILE_LINE_LIMIT:-$DEFAULT_LINE_LIMIT}" ;;
-    *.java)
-      printf '%s\n' "${JAVA_FILE_LINE_LIMIT:-${KOTLIN_FILE_LINE_LIMIT:-$DEFAULT_LINE_LIMIT}}"
-      ;;
-    *.cs) printf '%s\n' "${CS_FILE_LINE_LIMIT:-$DEFAULT_LINE_LIMIT}" ;;
-    *.sh) printf '%s\n' "${SHELL_FILE_LINE_LIMIT:-$DEFAULT_LINE_LIMIT}" ;;
-    *.js|*.mjs|*.ts|*.tsx) printf '%s\n' "${JS_FILE_LINE_LIMIT:-$DEFAULT_LINE_LIMIT}" ;;
-    *.ps1) printf '%s\n' "${POWERSHELL_FILE_LINE_LIMIT:-$DEFAULT_LINE_LIMIT}" ;;
-    *.xaml|*.xml) printf '%s\n' "${XML_FILE_LINE_LIMIT:-$DEFAULT_LINE_LIMIT}" ;;
-    *.yml|*.yaml|*.toml|*.gradle)
-      printf '%s\n' "${CONFIG_FILE_LINE_LIMIT:-$DEFAULT_LINE_LIMIT}"
-      ;;
-    *) printf '%s\n' "$DEFAULT_LINE_LIMIT" ;;
-  esac
+ext_env = {
+    ".rs": ("RUST_FILE_LINE_LIMIT",),
+    ".swift": ("SWIFT_FILE_LINE_LIMIT",),
+    ".kt": ("KOTLIN_FILE_LINE_LIMIT",),
+    ".kts": ("KOTLIN_FILE_LINE_LIMIT",),
+    ".java": ("JAVA_FILE_LINE_LIMIT", "KOTLIN_FILE_LINE_LIMIT"),
+    ".cs": ("CS_FILE_LINE_LIMIT",),
+    ".sh": ("SHELL_FILE_LINE_LIMIT",),
+    ".js": ("JS_FILE_LINE_LIMIT",),
+    ".mjs": ("JS_FILE_LINE_LIMIT",),
+    ".ts": ("JS_FILE_LINE_LIMIT",),
+    ".tsx": ("JS_FILE_LINE_LIMIT",),
+    ".ps1": ("POWERSHELL_FILE_LINE_LIMIT",),
+    ".xaml": ("XML_FILE_LINE_LIMIT",),
+    ".xml": ("XML_FILE_LINE_LIMIT",),
+    ".yml": ("CONFIG_FILE_LINE_LIMIT",),
+    ".yaml": ("CONFIG_FILE_LINE_LIMIT",),
+    ".toml": ("CONFIG_FILE_LINE_LIMIT",),
+    ".gradle": ("CONFIG_FILE_LINE_LIMIT",),
 }
 
-tracked_source_files() {
-  git -C "$ROOT" ls-files -z -- \
-    '*.rs' '*.swift' '*.kt' '*.kts' '*.java' '*.cs' \
-    '*.sh' '*.js' '*.mjs' '*.ts' '*.tsx' '*.ps1' \
-    '*.xaml' '*.xml' '*.yml' '*.yaml' '*.toml' '*.gradle'
-}
 
-while IFS= read -r -d '' file; do
-  full_path="$ROOT/$file"
-  [[ -f "$full_path" ]] || continue
+def line_limit_for(rel: str) -> int:
+    suffix = Path(rel).suffix
+    for key in ext_env.get(suffix, ()):
+        if key in os.environ and os.environ[key]:
+            return int(os.environ[key])
+    return default_limit
 
-  limit="$(line_limit_for "$file")"
-  base_limit="$limit"
-  allowlist_index=-1
-  for ((index = 0; index < ${#allowlisted_paths[@]}; index++)); do
-    if [[ "${allowlisted_paths[$index]}" == "$file" ]]; then
-      allowlist_index="$index"
-      break
-    fi
-  done
-  if (( allowlist_index >= 0 )); then
-    limit="${allowlisted_limits[$allowlist_index]}"
-    allowlisted_seen[$allowlist_index]=1
-  fi
 
-  lines="$(wc -l < "$full_path" | tr -d '[:space:]')"
-  if (( lines > limit )); then
-    if [[ "$limit" != "$base_limit" ]]; then
-      printf '%s has %s lines; allowlisted limit is %s (default %s)\n' \
-        "$file" "$lines" "$limit" "$base_limit" >&2
-    else
-      printf '%s has %s lines; limit is %s\n' "$file" "$lines" "$limit" >&2
-    fi
-    failed=1
-  fi
-done < <(tracked_source_files)
+failed = False
+allowlist: dict[str, int] = {}
+seen: set[str] = set()
 
-for ((index = 0; index < ${#allowlisted_paths[@]}; index++)); do
-  path="${allowlisted_paths[$index]}"
-  if [[ "${allowlisted_seen[$index]}" != "1" ]]; then
-    printf '%s: stale allowlist entry for missing or untracked file: %s\n' \
-      "$ALLOWLIST" "$path" >&2
-    failed=1
-  fi
-done
+if allowlist_path.is_file():
+    for raw in allowlist_path.read_text(encoding="utf-8").splitlines():
+        stripped = raw.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        parts = stripped.split(None, 2)
+        if len(parts) < 2 or not parts[1].isdigit():
+            print(
+                f"{allowlist_path}: invalid allowlist entry: {parts[0]} {parts[1] if len(parts) > 1 else ''}",
+                file=sys.stderr,
+            )
+            failed = True
+            continue
+        allowlist[parts[0]] = int(parts[1])
 
-if (( failed )); then
-  printf '\nSource file size guard failed. Split large files, or add a narrow, explained entry to %s.\n' \
-    "$ALLOWLIST" >&2
-  exit 1
-fi
+patterns = [f"*{ext}" for ext in ext_env]
+tracked = subprocess.check_output(
+    ["git", "-C", str(root), "ls-files", "-z", "--", *patterns]
+).split(b"\0")
+
+for raw_path in tracked:
+    if not raw_path:
+        continue
+    rel = raw_path.decode("utf-8")
+    full = root / rel
+    if not full.is_file():
+        continue
+    base_limit = line_limit_for(rel)
+    if rel in allowlist:
+        limit = allowlist[rel]
+        seen.add(rel)
+    else:
+        limit = base_limit
+    # Match `wc -l` semantics: count newline bytes.
+    lines = full.read_bytes().count(b"\n")
+    if lines > limit:
+        if limit != base_limit:
+            print(
+                f"{rel} has {lines} lines; allowlisted limit is {limit} (default {base_limit})",
+                file=sys.stderr,
+            )
+        else:
+            print(f"{rel} has {lines} lines; limit is {limit}", file=sys.stderr)
+        failed = True
+
+for rel in allowlist:
+    if rel not in seen:
+        print(
+            f"{allowlist_path}: stale allowlist entry for missing or untracked file: {rel}",
+            file=sys.stderr,
+        )
+        failed = True
+
+if failed:
+    print(
+        f"\nSource file size guard failed. Split large files, or add a narrow, explained entry to {allowlist_path}.",
+        file=sys.stderr,
+    )
+    raise SystemExit(1)
+PY

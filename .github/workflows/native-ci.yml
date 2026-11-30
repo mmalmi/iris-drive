@@ -51,7 +51,9 @@ jobs:
       - name: Check iOS WebRTC platform dependencies
         run: cargo check --locked --target aarch64-apple-ios -p nix@0.26.4
       - name: Run CLI and daemon sync journeys
-        run: cargo test --locked -p idrive --test cli_e2e --test daemon_sync_matrix -- --test-threads=1
+        run: |
+          cargo test --locked -p idrive --test cli_e2e
+          cargo test --locked -p idrive --test daemon_sync_matrix -- --test-threads=1
       - name: Check Linux desktop
         run: cargo check --locked --manifest-path linux/Cargo.toml --all-targets
       - name: Verify locks remain unchanged

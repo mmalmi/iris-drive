@@ -23,6 +23,7 @@ BLOB_PATH = re.compile(r"/([0-9a-f]{64})\.bin")
 
 class BlossomFixtureServer(ThreadingHTTPServer):
     daemon_threads = True
+    block_on_close = False
 
     def server_bind(self) -> None:
         # This byte-storage fixture needs its bound address, not a reverse-DNS
@@ -178,15 +179,14 @@ def main() -> int:
     server = BlossomFixtureServer(
         (args.host, args.port), args.storage_dir, args.request_log
     )
-    host, port = server.server_address[:2]
-    ready_file = args.ready_file.resolve()
-    write_ready_file(ready_file, f"http://{host}:{port}")
-
     def stop_server(_signum: int, _frame: object) -> None:
         raise KeyboardInterrupt
 
     signal.signal(signal.SIGTERM, stop_server)
     signal.signal(signal.SIGINT, stop_server)
+    host, port = server.server_address[:2]
+    ready_file = args.ready_file.resolve()
+    write_ready_file(ready_file, f"http://{host}:{port}")
     try:
         server.serve_forever(poll_interval=0.1)
     except KeyboardInterrupt:
