@@ -28,14 +28,20 @@ final class ShareSaveModelTests: XCTestCase {
         XCTAssertEqual(model.phase, .failed("Nothing here can be saved to Iris Drive."))
     }
 
+    private func createIsolatedProfile(at path: String) {
+        let core = IrisDriveNativeCore(dataDir: path, appVersion: "test")
+        _ = core.dispatchJson(#"{"type":"create_profile","app_key_label":"Share test"}"#)
+        _ = core.dispatchJson(#"{"type":"replace_relays","urls":[]}"#)
+        _ = core.dispatchJson(#"{"type":"replace_blossom_servers","urls":[]}"#)
+    }
+
     func testShareDestinationsWaitForVerifiedFolders() async throws {
         let model = ShareSaveModel()
         let staged = item("Notes.txt")
         let parent = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let config = parent.appendingPathComponent("profile")
         defer { try? FileManager.default.removeItem(at: parent) }
-        let core = IrisDriveNativeCore(dataDir: config.path, appVersion: "test")
-        _ = core.dispatchJson(#"{"type":"create_profile","app_key_label":"Share test"}"#)
+        createIsolatedProfile(at: config.path)
         _ = IrisDriveNativeProvider.mkdir(dataDir: config.path, path: "Trip")
         struct Listing: Decodable { let save_folders: [String]?; let error: String? }
         @Sendable func listing() throws -> Listing {
@@ -136,8 +142,7 @@ final class ShareSaveModelTests: XCTestCase {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
         let profile = dir.appendingPathComponent("profile")
-        let core = IrisDriveNativeCore(dataDir: profile.path, appVersion: "test")
-        _ = core.dispatchJson(#"{"type":"create_profile","app_key_label":"Share test"}"#)
+        createIsolatedProfile(at: profile.path)
         let first = item("First.txt")
         let second = item("Second.txt")
         defer {
