@@ -135,7 +135,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: irislib/iris-chat-rs
-          ref: 061c1747575e216db4506d12f2d358dd8c8e0241
+          ref: 9bb566233ec69fd1443ee76908b53c0a2a32bbbb
           persist-credentials: false
           path: build-inputs
           sparse-checkout-cone-mode: false
