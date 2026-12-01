@@ -187,6 +187,7 @@ jobs:
           if [[ "$PRODUCT_PLATFORM" == linux ]]; then
             packages+=(libfuse3-dev libgtk-4-dev libadwaita-1-dev libxdo-dev)
           fi
+          cp tooling/linux/build-inputs/apt-snapshots.tsv build-inputs/linux/build-inputs/apt-snapshots.tsv
           sudo bash build-inputs/linux/scripts/pinned-apt.sh ubuntu-noble "${packages[@]}"
       - name: Install verified Android tools
         if: matrix.platform == 'android'

@@ -1,0 +1,4 @@
+# distribution	suite	URI	InRelease SHA256	components
+ubuntu-noble	noble	https://snapshot.ubuntu.com/ubuntu/20261201T000000Z	cdb2f31d809f589719a53c6ad15f255b27569c4059542ada282aaa21b8e164b0	main restricted universe multiverse
+ubuntu-noble	noble-updates	https://snapshot.ubuntu.com/ubuntu/20261201T000000Z	a3e91752c97f7f9e2848494c1799ac5b06762ac7217956ec790844b1567e3226	main restricted universe multiverse
+ubuntu-noble	noble-security	https://snapshot.ubuntu.com/ubuntu/20261201T000000Z	927d52a440c7358163a310eba0f2ded8cb52868bfa1f104180e3bb0224a0b6aa	main restricted universe multiverse
