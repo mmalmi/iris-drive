@@ -120,7 +120,7 @@ jobs:
       PRODUCT_OUTPUT: ${{ github.workspace }}/products
       PRODUCT_PLATFORM: ${{ matrix.platform }}
       PRODUCT_CACHE_SCOPE: ${{ matrix.platform == 'ios-release' && 'ios-release-xcode27.2' || matrix.platform }}
-      CARGO_BUILD_JOBS: ${{ runner.os == 'macOS' && '3' || '4' }}
+      CARGO_BUILD_JOBS: ${{ (startsWith(matrix.platform, 'macos') || startsWith(matrix.platform, 'ios')) && '3' || '4' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
