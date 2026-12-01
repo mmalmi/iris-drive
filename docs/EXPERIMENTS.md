@@ -4,6 +4,15 @@ Performance and integration experiments log. Omit identifying information
 (pubkeys, secrets, IPs, private hostnames, exact repo names, raw hashes)
 unless the user explicitly asks otherwise.
 
+## 2026-12-01 Release gate and hosted release pipeline optimization
+
+Profiling the local release gate and hosted release workflow exposed four remaining bottlenecks after the 2026-11-30 `verify-fast` work:
+
+1. **Unified workspace compilation in `scripts/release-gate.sh`**: Running `cargo test --locked -p idrive --test cli_e2e --test daemon_sync_matrix --no-run` immediately after `just verify-fast` compiled under a narrower package feature graph than `--workspace`, recompiling the workspace and stomping `libiris_drive_app_core.a` (52.88 s, plus a 9.59 s penalty on the next `--workspace` compile). Sharing one helper (`scripts/lib/cargo-test-bins.py`) across `verify.sh` and `release-gate.sh` to reuse the single `cargo test --locked --workspace --no-run` build cut the prechecked `release-gate` compile step from 52.88 s to 0.24 s (220×) and removed Cargo target-lock contention in non-prechecked runs.
+2. **Release-only hosted matrix and runner parallelism**: `.github/workflows/release-products.yml` `platform=all` scheduled three simulator/debug builds (`macos-debug`, `ios-sim-debug`, `ios-sim-release`) alongside `macos-release`, queuing `macos-release` behind them for ~5 minutes on hosted macOS runner capacity, while `CARGO_BUILD_JOBS=2` left half of 4-vCPU Linux/Windows runners idle. Added `platform=release` (the five shipping artifacts plus `linux-catalog-check`, keeping `platform=all` intact) and raised runner build concurrency (`CARGO_BUILD_JOBS`, Xcode `-jobs`, Gradle `--max-workers`) to 4 on Linux/Windows and 3 on macOS.
+3. **Parallel batch hosted staging**: `scripts/release-hosted-stage.mjs` now accepts `--platform all` or a comma-separated platform list, validating the completed workflow run once and downloading, receipt-verifying, extracting, and signing all selected platforms concurrently.
+4. **Zero-copy release staging**: `stageRelease` in `scripts/local-release.mjs` hardlinks verified `dist/` assets into the staging directory when on the same filesystem (falling back to copying on `EXDEV`), avoiding ~300 MB of redundant disk writes.
+
 ## 2026-11-30 Testing and release flow optimization
 
 Warm local verification (`just verify-fast`) took 246.7 s on an Apple Silicon Mac despite unchanged dependencies. Profiling exposed six independent bottlenecks across structure checks, release script tests, Rust unit tests, and Cargo orchestration:

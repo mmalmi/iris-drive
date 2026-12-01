@@ -1,26 +1,42 @@
 #!/usr/bin/env node
 // Stage unsigned products from the "Unsigned native products" workflow into
 // dist/ after checking their receipts against this exact clean checkout.
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { promisify } from 'node:util'
 import { archiveDigest, verifyProductReceipt } from './hosted-product-receipt.mjs'
 import { plannedReleaseAssetNames, readWorkspaceVersionTag } from './local-release-lib.mjs'
 import { signHostedAndroid } from './release-android-signing.mjs'
 import { gitHubRepository, loadReleaseEnv, mainCheckout, runTool } from './release-env.mjs'
 import { stageHostedProduct } from './stage-hosted-product.mjs'
 
+const execFileAsync = promisify(execFile)
+
 export const hostedWorkflowName = 'Unsigned native products'
 export const stagedPlatforms = ['linux', 'windows', 'android']
 export const verifiedOnlyPlatforms = ['macos-release', 'ios-release']
+export const allHostedPlatforms = [...stagedPlatforms, ...verifiedOnlyPlatforms]
+
+export function parsePlatforms(raw) {
+  const value = String(raw ?? '').trim()
+  if (!value) throw new Error('Expected at least one hosted platform')
+  if (value === 'all') return [...allHostedPlatforms]
+  const platforms = [...new Set(value.split(',').map(part => part.trim()).filter(Boolean))]
+  const unknown = platforms.filter(platform => !allHostedPlatforms.includes(platform))
+  if (platforms.length === 0 || unknown.length > 0) {
+    throw new Error(`Unknown hosted platform: ${unknown.join(', ') || value}`)
+  }
+  return platforms
+}
 
 export function hostedWorkDir(repoRoot, version, commit) {
   return join(repoRoot, 'artifacts', `release-${version}`, 'hosted', commit)
 }
 
-export function downloadHostedProduct({ commit, platform, runId, repository, destination, run = runTool }) {
+export function verifyHostedRun({ runId, repository, run = runTool }) {
   if (!/^\d+$/.test(String(runId)) || !/^[\w.-]+\/[\w.-]+$/.test(repository ?? '')) {
     throw new Error('Name the hosted run by its numeric id and owner/name repository')
   }
@@ -28,7 +44,23 @@ export function downloadHostedProduct({ commit, platform, runId, repository, des
   if (view.workflowName !== hostedWorkflowName || view.status !== 'completed') {
     throw new Error(`Run ${runId} is not a completed "${hostedWorkflowName}" run`)
   }
+}
+
+export function downloadHostedProduct({
+  commit, platform, runId, repository, destination, run = runTool, verifiedRun = false,
+}) {
+  if (!verifiedRun) verifyHostedRun({ runId, repository, run })
   run('gh', ['run', 'download', String(runId), '-R', repository, '-n', `drive-${platform}-${commit}`, '-D', destination])
+  return destination
+}
+
+async function downloadHostedProductAsync({
+  commit, platform, runId, repository, destination, verifiedRun = false,
+}) {
+  if (!verifiedRun) verifyHostedRun({ runId, repository })
+  await execFileAsync('gh', [
+    'run', 'download', String(runId), '-R', repository, '-n', `drive-${platform}-${commit}`, '-D', destination,
+  ], { maxBuffer: 16 * 1024 * 1024 })
   return destination
 }
 
@@ -116,7 +148,11 @@ function parseArgs(argv) {
     index += 1
   }
   if (!options.platform || !options.runId === !options.product) {
-    throw new Error('Usage: node scripts/release-hosted-stage.mjs --platform <linux|windows|android|macos-release|ios-release> (--run <id> [--repo owner/name] | --product <dir>) [--commit <sha>] [--env-file <path>]')
+    throw new Error('Usage: node scripts/release-hosted-stage.mjs --platform <all|linux|windows|android|macos-release|ios-release|p1,p2,...> (--run <id> [--repo owner/name] | --product <dir>) [--commit <sha>] [--env-file <path>]')
+  }
+  options.platforms = parsePlatforms(options.platform)
+  if (options.product && options.platforms.length > 1) {
+    throw new Error('--product supports a single --platform; use --run to stage multiple platforms')
   }
   return options
 }
@@ -128,17 +164,27 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const commit = options.commit ?? execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repoRoot, encoding: 'utf8' }).trim()
     const version = readWorkspaceVersionTag(readFileSync(join(repoRoot, 'Cargo.toml'), 'utf8')).slice(1)
     const work = hostedWorkDir(repoRoot, version, commit)
-    let productDirectory = options.product && resolve(options.product)
-    if (!productDirectory) {
-      productDirectory = join(work, `${options.platform}-run-${options.runId}`)
-      if (!existsSync(join(productDirectory, 'build-receipt.json'))) {
-        downloadHostedProduct({ commit, platform: options.platform, runId: options.runId,
-          repository: options.repository ?? gitHubRepository(repoRoot), destination: productDirectory })
-      }
-    }
     const env = loadReleaseEnv({ repoRoot, envFiles: options.envFiles })
-    await stageHostedRelease({ repoRoot, commit, platform: options.platform, productDirectory, work, env })
-    if (verifiedOnlyPlatforms.includes(options.platform)) console.log(`verified hosted ${options.platform} product: ${productDirectory}`)
+    const repository = options.repository ?? gitHubRepository(repoRoot)
+    if (options.runId) {
+      const needsDownload = options.platforms.some(
+        platform => !existsSync(join(work, `${platform}-run-${options.runId}`, 'build-receipt.json')),
+      )
+      if (needsDownload) verifyHostedRun({ runId: options.runId, repository })
+    }
+    await Promise.all(options.platforms.map(async platform => {
+      let productDirectory = options.product && resolve(options.product)
+      if (!productDirectory) {
+        productDirectory = join(work, `${platform}-run-${options.runId}`)
+        if (!existsSync(join(productDirectory, 'build-receipt.json'))) {
+          await downloadHostedProductAsync({
+            commit, platform, runId: options.runId, repository, destination: productDirectory, verifiedRun: true,
+          })
+        }
+      }
+      await stageHostedRelease({ repoRoot, commit, platform, productDirectory, work, env })
+      if (verifiedOnlyPlatforms.includes(platform)) console.log(`verified hosted ${platform} product: ${productDirectory}`)
+    }))
   } catch (error) {
     console.error(`error: ${error.message}`)
     process.exitCode = 1

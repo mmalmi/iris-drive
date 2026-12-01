@@ -51,11 +51,12 @@ class ReleaseWorkflowTests(unittest.TestCase):
         destination = self.scripts / name
         shutil.copy2(ROOT / "scripts" / name, destination)
         destination.chmod(0o755)
-        helper = ROOT / "scripts" / "lib" / "parallel-gate.sh"
-        if helper.exists():
-            helper_destination = self.scripts / "lib" / "parallel-gate.sh"
-            helper_destination.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(helper, helper_destination)
+        for helper_name in ("parallel-gate.sh", "cargo-test-bins.py"):
+            helper = ROOT / "scripts" / "lib" / helper_name
+            if helper.exists():
+                helper_destination = self.scripts / "lib" / helper_name
+                helper_destination.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(helper, helper_destination)
         return destination
 
     def write_executable(self, path: Path, body: str) -> None:
@@ -1171,7 +1172,44 @@ echo "$DERIVED_DATA"
     def test_release_gate_skips_only_prechecks_proven_by_fast_tier(self) -> None:
         script = self.copy_script("release-gate.sh")
         call_log = self.state / "calls"
-        for command in ("cargo", "node", "just", "python3"):
+        for name in ("core-lib", "idrive-bin", "link-input-e2e", "cli-e2e", "daemon-sync-matrix"):
+            self.write_executable(
+                self.bin / name,
+                f'printf "test-bin {name} %s\\n" "$*" >>"$RELEASE_WORKFLOW_TEST_STATE/calls"\n',
+            )
+        core_manifest = self.repo / "crates" / "iris-drive-core" / "Cargo.toml"
+        cli_manifest = self.repo / "crates" / "iris-drive-cli" / "Cargo.toml"
+        core_manifest.parent.mkdir(parents=True, exist_ok=True)
+        cli_manifest.parent.mkdir(parents=True, exist_ok=True)
+        artifacts_json = "\n".join(
+            json.dumps({
+                "reason": "compiler-artifact",
+                "profile": {"test": True},
+                "manifest_path": str(manifest),
+                "target": {"name": name, "kind": [kind]},
+                "executable": str(self.bin / exe),
+            })
+            for manifest, name, kind, exe in (
+                (core_manifest, "iris-drive-core", "lib", "core-lib"),
+                (cli_manifest, "idrive", "bin", "idrive-bin"),
+                (cli_manifest, "link_input_e2e", "test", "link-input-e2e"),
+                (cli_manifest, "cli_e2e", "test", "cli-e2e"),
+                (cli_manifest, "daemon_sync_matrix", "test", "daemon-sync-matrix"),
+            )
+        )
+        (self.state / "artifacts.jsonl").write_text(artifacts_json + "\n", encoding="utf-8")
+        self.write_executable(
+            self.bin / "cargo",
+            'printf "cargo %s\\n" "$*" >>"$RELEASE_WORKFLOW_TEST_STATE/calls"\n'
+            'if [[ "$*" == *"--workspace --no-run"* ]]; then '
+            'cat "$RELEASE_WORKFLOW_TEST_STATE/artifacts.jsonl"; fi\n',
+        )
+        self.write_executable(
+            self.bin / "python3",
+            f'if [[ "$*" == *"cargo-test-bins.py"* ]]; then exec {shlex.quote(sys.executable)} "$@"; fi\n'
+            'printf "python3 %s\\n" "$*" >>"$RELEASE_WORKFLOW_TEST_STATE/calls"\n',
+        )
+        for command in ("node", "just"):
             self.write_executable(
                 self.bin / command,
                 f'printf "{command} %s\\n" "$*" >>"$RELEASE_WORKFLOW_TEST_STATE/calls"\n',
@@ -1198,16 +1236,16 @@ echo "$DERIVED_DATA"
                 calls = call_log.read_text(encoding="utf-8")
                 for fast_check in (
                     "node --test", "cargo fmt --check", "just structure",
-                    "cargo test --workspace --exclude idrive",
-                    "--bin idrive", "--test link_input_e2e",
+                    "test-bin core-lib", "test-bin idrive-bin", "test-bin link-input-e2e",
                 ):
                     if prechecked == "1":
                         self.assertNotIn(fast_check, calls)
                     else:
                         self.assertIn(fast_check, calls)
-                self.assertIn("cargo test -p idrive --test cli_e2e", calls)
-                self.assertIn("cargo test -p idrive --test daemon_sync_matrix", calls)
-                self.assertIn("cargo build --workspace --release", calls)
+                self.assertIn("cargo test --locked --workspace --no-run", calls)
+                self.assertIn("test-bin cli-e2e", calls)
+                self.assertIn("test-bin daemon-sync-matrix --test-threads=1", calls)
+                self.assertIn("cargo build --locked --workspace --release", calls)
 
     def test_verify_full_reuses_fast_checks_only_after_success(self) -> None:
         script = self.copy_script("verify.sh")

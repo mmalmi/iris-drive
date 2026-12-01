@@ -64,14 +64,27 @@ case "$command_name:$arguments" in
   "just:e2e-5devices") touch "$IRIS_DRIVE_GATE_TEST_EVENTS/e2e-5devices.finished"; exit 0 ;;
   "git:remote get-url macos") printf '%s\n' 'configured-macos:/repo'; exit 0 ;;
   "python3:scripts/test_release_workflows.py") lane=release-workflow-tests ;;
+  python3:*cargo-test-bins.py*) exec "$IRIS_DRIVE_REAL_PYTHON3" "$@" ;;
   node:*) lane=local-release-tests ;;
   "cargo:fmt --check") lane=fmt ;;
-  "cargo:test --workspace --exclude idrive") lane=workspace-tests ;;
-  cargo:*"--no-run") lane=idrive-compile ;;
-  cargo:*"--test daemon_sync_matrix"*) lane=daemon-tests; group=rust ;;
-  cargo:"test -p idrive"*) lane=cli-tests; group=rust ;;
-  "cargo:build --workspace --release")
-    for expected in release-workflow-tests local-release-tests fmt structure workspace-tests cli-tests daemon-tests; do
+  cargo:*"--workspace --no-run"*)
+    lane=rust-compile
+    cat <<JSON
+{"reason":"compiler-artifact","profile":{"test":true},"manifest_path":"$IRIS_DRIVE_GATE_TEST_MANIFEST_CORE","target":{"name":"iris-drive-core","kind":["lib"]},"executable":"$IRIS_DRIVE_GATE_TEST_BIN/fake-core-test"}
+{"reason":"compiler-artifact","profile":{"test":true},"manifest_path":"$IRIS_DRIVE_GATE_TEST_MANIFEST_CLI","target":{"name":"cli_e2e","kind":["test"]},"executable":"$IRIS_DRIVE_GATE_TEST_BIN/fake-cli-e2e"}
+{"reason":"compiler-artifact","profile":{"test":true},"manifest_path":"$IRIS_DRIVE_GATE_TEST_MANIFEST_CLI","target":{"name":"daemon_sync_matrix","kind":["test"]},"executable":"$IRIS_DRIVE_GATE_TEST_BIN/fake-daemon-sync"}
+JSON
+    ;;
+  "fake-core-test:") lane=core-tests; group=rust ;;
+  "fake-cli-e2e:") lane=cli-tests; group=rust ;;
+  "fake-daemon-sync:--test-threads=1") lane=daemon-tests; group=rust ;;
+  "cargo:build --locked --workspace --release")
+    for expected in release-workflow-tests local-release-tests fmt structure rust-compile core-tests cli-tests daemon-tests; do
+      if [[ "\${IRIS_DRIVE_RELEASE_GATE_FAST_PRECHECKED:-0}" == "1" ]]; then
+        case "$expected" in
+          release-workflow-tests|local-release-tests|fmt|structure|core-tests) continue ;;
+        esac
+      fi
       [[ -f "$IRIS_DRIVE_GATE_TEST_EVENTS/$expected.finished" ]] || exit 95
     done
     touch "$IRIS_DRIVE_GATE_TEST_EVENTS/workspace-release-build.finished"
@@ -86,11 +99,21 @@ touch "$IRIS_DRIVE_GATE_TEST_EVENTS/$lane.started"
 for _ in $(seq 1 500); do
   ready=1
   if [[ "$group" == rust ]]; then
-    expected=cli-tests
-    [[ "$lane" == cli-tests ]] && expected=daemon-tests
-    [[ -f "$IRIS_DRIVE_GATE_TEST_EVENTS/$expected.started" ]] || ready=0
+    if [[ "\${IRIS_DRIVE_RELEASE_GATE_FAST_PRECHECKED:-0}" == "1" ]]; then
+      expected_lanes=(cli-tests daemon-tests)
+    else
+      expected_lanes=(core-tests cli-tests daemon-tests)
+    fi
+    for expected in "\${expected_lanes[@]}"; do
+      if [[ ! -f "$IRIS_DRIVE_GATE_TEST_EVENTS/$expected.started" ]]; then
+        ready=0
+        break
+      fi
+    done
+  elif [[ "\${IRIS_DRIVE_RELEASE_GATE_FAST_PRECHECKED:-0}" == "1" && "$lane" == rust-compile ]]; then
+    ready=1
   else
-  for expected in release-workflow-tests local-release-tests fmt structure workspace-tests idrive-compile; do
+  for expected in release-workflow-tests local-release-tests fmt structure rust-compile; do
     if [[ ! -f "$IRIS_DRIVE_GATE_TEST_EVENTS/$expected.started" ]]; then
       ready=0
       break
@@ -119,7 +142,18 @@ async function makeHarness() {
     mkdir(bin),
     mkdir(events),
   ])
-  for (const command of ['cargo', 'git', 'just', 'macos-vm-smoke-stub', 'node', 'python3', 'uname']) {
+  for (const command of [
+    'cargo',
+    'fake-cli-e2e',
+    'fake-core-test',
+    'fake-daemon-sync',
+    'git',
+    'just',
+    'macos-vm-smoke-stub',
+    'node',
+    'python3',
+    'uname',
+  ]) {
     const path = join(bin, command)
     await writeFile(path, laneStub)
     await chmod(path, 0o755)
@@ -127,17 +161,29 @@ async function makeHarness() {
   return { root, bin, events }
 }
 
-async function runGate({ failLane = '', full = false, macosHost = 'test-macos-vm', system = 'TestOS' } = {}) {
+async function runGate({
+  failLane = '',
+  fastPrechecked = false,
+  full = false,
+  macosHost = 'test-macos-vm',
+  system = 'TestOS',
+} = {}) {
   const harness = await makeHarness()
+  const { stdout: realPython3 } = await execFileAsync('which', ['python3'])
   const env = {
     ...process.env,
     PATH: `${harness.bin}:${process.env.PATH}`,
     SOURCE_DATE_EPOCH: '0',
+    IRIS_DRIVE_REAL_PYTHON3: realPython3.trim(),
+    IRIS_DRIVE_GATE_TEST_BIN: harness.bin,
     IRIS_DRIVE_GATE_TEST_EVENTS: harness.events,
     IRIS_DRIVE_GATE_TEST_FAIL_LANE: failLane,
+    IRIS_DRIVE_GATE_TEST_MANIFEST_CORE: join(repoRoot, 'crates', 'iris-drive-core', 'Cargo.toml'),
+    IRIS_DRIVE_GATE_TEST_MANIFEST_CLI: join(repoRoot, 'crates', 'iris-drive-cli', 'Cargo.toml'),
     IRIS_DRIVE_GATE_TEST_SYSTEM: system,
     IRIS_DRIVE_DEV_LAB_ENV: join(harness.root, 'missing-dev-lab.env'),
     IRIS_DRIVE_DEV_VM_MACOS_REMOTE: 'macos',
+    IRIS_DRIVE_RELEASE_GATE_FAST_PRECHECKED: fastPrechecked ? '1' : '0',
     IRIS_DRIVE_RELEASE_GATE_IDLE_CPU: '0',
     IRIS_DRIVE_MACOS_SSH_HOST: macosHost,
     IRIS_DRIVE_RELEASE_GATE_MACOS_SMOKE_COMMAND: 'macos-vm-smoke-stub',
@@ -168,13 +214,28 @@ test('release gate starts independent checks before joining', async () => {
       'local-release-tests',
       'fmt',
       'structure',
-      'workspace-tests',
-      'idrive-compile',
+      'rust-compile',
+      'core-tests',
       'cli-tests',
       'daemon-tests',
       'workspace-release-build',
     ]) {
       await readFile(join(result.events, `${lane}.finished`))
+    }
+  } finally {
+    if (result?.root) await cleanup(result.root)
+  }
+})
+
+test('release gate prechecked mode reuses unified compile for only cli and daemon e2e', async () => {
+  let result
+  try {
+    result = await runGate({ fastPrechecked: true })
+    for (const lane of ['rust-compile', 'cli-tests', 'daemon-tests', 'workspace-release-build']) {
+      await readFile(join(result.events, `${lane}.finished`))
+    }
+    for (const skipped of ['release-workflow-tests', 'local-release-tests', 'fmt', 'structure', 'core-tests']) {
+      await assert.rejects(readFile(join(result.events, `${skipped}.started`)))
     }
   } finally {
     if (result?.root) await cleanup(result.root)
@@ -189,8 +250,8 @@ test('release gate drains parallel checks and labels a failed lane', async () =>
   } catch (error) {
     failure = error
     assert.notEqual(error.code, 0)
-    assert.match(error.stderr, /\[release-gate:idrive-tests\].*intentional daemon-tests failure/s)
-    assert.match(error.stderr, /daemon-tests failed/)
+    assert.match(error.stderr, /\[release-gate:rust-tests\].*intentional daemon-tests failure/s)
+    assert.match(error.stderr, /daemon_sync_matrix-test failed/)
     await assert.rejects(readFile(join(error.events, 'workspace-release-build.finished')))
   } finally {
     if (failure?.root) await cleanup(failure.root)

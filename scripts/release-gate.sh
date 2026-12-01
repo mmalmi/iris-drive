@@ -64,8 +64,7 @@ run_parallel_checks() {
     scripts/local-release*.test.mjs scripts/app-store.test.mjs scripts/release-build-hygiene.test.mjs
   parallel_group_start fmt cargo fmt --check
   parallel_group_start structure just structure
-  parallel_group_start workspace-tests cargo test --workspace --exclude idrive
-  parallel_group_start idrive-tests run_rust_tests
+  parallel_group_start rust-tests run_rust_tests
   parallel_group_wait
 }
 
@@ -84,20 +83,48 @@ run_parallel_functions() {
   parallel_group_wait
 }
 
-run_rust_tests() {
-  local compile_args=(--test cli_e2e --test daemon_sync_matrix)
-  local cli_args=(--test cli_e2e)
-  if [[ "${IRIS_DRIVE_RELEASE_GATE_FAST_PRECHECKED:-0}" != "1" ]]; then
-    compile_args+=(--bin idrive --test link_input_e2e)
-    cli_args+=(--bin idrive --test link_input_e2e)
+run_compiled_test_bin() {
+  local manifest_dir="$1"
+  local executable="$2"
+  local forced_threads="${3:-}"
+  if [[ -n "$forced_threads" ]]; then
+    (cd "$manifest_dir" && CARGO_MANIFEST_DIR="$manifest_dir" "$executable" --test-threads="$forced_threads")
+  else
+    (cd "$manifest_dir" && CARGO_MANIFEST_DIR="$manifest_dir" "$executable")
   fi
+}
 
-  run cargo test -p idrive "${compile_args[@]}" --no-run
+run_rust_tests() {
+  local mode="release-gate"
+  if [[ "${IRIS_DRIVE_RELEASE_GATE_FAST_PRECHECKED:-0}" == "1" ]]; then
+    mode="release-gate-prechecked"
+  fi
+  local json_log
+  json_log="$(mktemp -t iris-drive-release-gate-rust.XXXXXX)"
+  trap 'rm -f "$json_log"' RETURN
+  # Compile once under the unified workspace feature graph shared with verify-fast
+  # so cli_e2e/daemon_sync_matrix reuse existing artifacts without thrashing
+  # libiris_drive_app_core.a or contending on Cargo's target lock.
+  run cargo test --locked --workspace --no-run --message-format=json-render-diagnostics >"$json_log"
+
+  local entries=()
+  local line
+  while IFS= read -r line; do
+    [[ -n "$line" ]] && entries+=("$line")
+  done < <(python3 "$ROOT/scripts/lib/cargo-test-bins.py" "$mode" "$json_log")
+  rm -f "$json_log"
+  trap - RETURN
+
+  if [[ "${#entries[@]}" -eq 0 ]]; then
+    echo "FAIL: no compiled test binaries selected for $mode" >&2
+    return 1
+  fi
   parallel_group_begin release-gate-rust
-  parallel_group_start cli-tests \
-    cargo test -p idrive "${cli_args[@]}"
-  parallel_group_start daemon-tests \
-    cargo test -p idrive --test daemon_sync_matrix -- --test-threads=1
+  local entry label manifest_dir exe threads
+  for entry in "${entries[@]}"; do
+    IFS=$'\t' read -r label manifest_dir exe threads <<<"$entry"
+    parallel_group_start "$label" run_compiled_test_bin "$manifest_dir" "$exe" "$threads"
+  done
   parallel_group_wait
 }
 
@@ -290,7 +317,7 @@ if [[ "${IRIS_DRIVE_RELEASE_GATE_FAST_PRECHECKED:-0}" == "1" ]]; then
 else
   run_parallel_checks
 fi
-run cargo build --workspace --release
+run cargo build --locked --workspace --release
 
 case "$(uname -s)" in
   Darwin)

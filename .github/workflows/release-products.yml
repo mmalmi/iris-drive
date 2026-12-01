@@ -14,7 +14,7 @@ on:
         description: Exact source commit to build
         required: true
       platform:
-        description: One product platform, all, or an existing product check
+        description: One product platform, release, all, or an existing product check
         required: true
         default: all
 
@@ -90,7 +90,7 @@ jobs:
       commit: ${{ inputs.commit }}
       product_run: ${{ inputs.release_run }}
   linux-catalog-check:
-    if: inputs.platform == 'linux' || inputs.platform == 'all'
+    if: inputs.platform == 'linux' || inputs.platform == 'release' || inputs.platform == 'all'
     needs: products
     uses: ./.github/workflows/release-catalog-check.yml
     with:
@@ -113,14 +113,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: ${{ fromJSON(inputs.platform && inputs.platform != 'all' && format('["{0}"]', inputs.platform) || '["macos-release","macos-debug","ios-release","ios-sim-debug","ios-sim-release","android","linux","windows"]') }}
+        platform: ${{ fromJSON(inputs.platform == 'release' && '["macos-release","ios-release","android","linux","windows"]' || inputs.platform && inputs.platform != 'all' && format('["{0}"]', inputs.platform) || '["macos-release","macos-debug","ios-release","ios-sim-debug","ios-sim-release","android","linux","windows"]') }}
     env:
       SOURCE_COMMIT: ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
       SOURCE_ROOT: ${{ github.workspace }}/source
       PRODUCT_OUTPUT: ${{ github.workspace }}/products
       PRODUCT_PLATFORM: ${{ matrix.platform }}
       PRODUCT_CACHE_SCOPE: ${{ matrix.platform == 'ios-release' && 'ios-release-xcode27.2' || matrix.platform }}
-      CARGO_BUILD_JOBS: '2'
+      CARGO_BUILD_JOBS: ${{ runner.os == 'macOS' && '3' || '4' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:

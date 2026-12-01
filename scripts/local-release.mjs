@@ -2,15 +2,8 @@
 
 import { spawnSync } from 'node:child_process'
 import {
-  chmodSync,
-  copyFileSync,
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  writeFileSync,
+  chmodSync, copyFileSync, existsSync, linkSync, lstatSync,
+  mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync,
 } from 'node:fs'
 import os from 'node:os'
 import { verifyPublishedMeshUpdate } from './published-mesh-update.mjs'
@@ -1149,7 +1142,10 @@ function stageRelease({
   const stagedAssetPaths = []
   for (const assetPath of assetPaths) {
     const stagedPath = join(stageDir, 'assets', basename(assetPath))
-    copyFileSync(assetPath, stagedPath)
+    try { linkSync(assetPath, stagedPath) } catch (error) {
+      if (error?.code !== 'EXDEV') throw error
+      copyFileSync(assetPath, stagedPath)
+    }
     stagedAssetPaths.push(stagedPath)
   }
   const createdAt = Math.floor(Date.now() / 1000)

@@ -24,8 +24,10 @@ const output = resolve(process.env.PRODUCT_OUTPUT)
 const payload = join(output, 'payload')
 const iosSdkCheck = fileURLToPath(new URL('./check-ios-release-sdk.py', import.meta.url))
 mkdirSync(payload, { recursive: true })
+const buildJobs = /^\d+$/.test(String(process.env.CARGO_BUILD_JOBS ?? ''))
+  ? String(process.env.CARGO_BUILD_JOBS) : '2'
 let env = helper.releaseRustBuildEnvironment({ ...process.env,
-  CARGO_BUILD_JOBS: '2', CARGO_INCREMENTAL: '0', CARGO_PROFILE_DEV_DEBUG: '0',
+  CARGO_BUILD_JOBS: buildJobs, CARGO_INCREMENTAL: '0', CARGO_PROFILE_DEV_DEBUG: '0',
   CARGO_PROFILE_TEST_DEBUG: '0', CARGO_PROFILE_RELEASE_DEBUG: '0',
   MACOSX_DEPLOYMENT_TARGET: '14.0', IPHONEOS_DEPLOYMENT_TARGET: '17.0',
 }, { repoRoot: root })
@@ -67,7 +69,7 @@ if (platform.startsWith('macos') || platform.startsWith('ios')) {
   const swift = `$(inherited) -file-prefix-map "${root}=/usr/src/iris-drive" -file-prefix-map "${homedir()}=/usr/src/home" -debug-prefix-map "${root}=/usr/src/iris-drive" -debug-prefix-map "${homedir()}=/usr/src/home"`
   const clang = `$(inherited) "-ffile-prefix-map=${root}=/usr/src/iris-drive" "-fdebug-prefix-map=${root}=/usr/src/iris-drive" "-ffile-prefix-map=${homedir()}=/usr/src/home" "-fdebug-prefix-map=${homedir()}=/usr/src/home"`
   const xcode = ['-project', join(root, project, `${name}.xcodeproj`), '-scheme', name,
-    '-configuration', configuration, '-derivedDataPath', derived, '-jobs', '2',
+    '-configuration', configuration, '-derivedDataPath', derived, '-jobs', buildJobs,
     '-destination', mac ? 'generic/platform=macOS' : simulator ? 'generic/platform=iOS Simulator' : 'generic/platform=iOS',
     'ARCHS=arm64', 'ONLY_ACTIVE_ARCH=YES',
     `CODE_SIGNING_ALLOWED=${simulator ? 'YES' : 'NO'}`,
@@ -154,7 +156,7 @@ if (platform.startsWith('macos') || platform.startsWith('ios')) {
   }
 } else {
   env = { ...env, CARGO_TARGET_DIR: join(root, 'target') }
-  run('gradle', ['-p', join(root, 'android'), '--no-daemon', '--max-workers=2',
+  run('gradle', ['-p', join(root, 'android'), '--no-daemon', `--max-workers=${buildJobs}`,
     `-PirisDriveVersionName=${version}`, `-PirisDriveVersionCode=${release.buildNumberFromVersion(version)}`,
     ':app:assembleRelease', ':app:bundleRelease', ':app:assembleUiTest', ':app:assembleUiTestAndroidTest'])
   helper.assertNoPrivateBuildMetadata([join(root, 'android/app/src/main/jniLibs/arm64-v8a/libiris_drive_app_core.so')], env, { repoRoot: root })

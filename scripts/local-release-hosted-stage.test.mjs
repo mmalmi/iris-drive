@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { fixtureCheckout, writeProduct, writeZip } from './lib/release-fixture.mjs'
-import { downloadHostedProduct, hostedWorkDir, stageHostedRelease } from './release-hosted-stage.mjs'
+import { allHostedPlatforms, downloadHostedProduct, hostedWorkDir, parsePlatforms, stageHostedRelease, verifyHostedRun } from './release-hosted-stage.mjs'
 import { gitHubRepository } from './release-env.mjs'
 
 const quiet = () => {}
@@ -129,4 +129,26 @@ test('the hosted repository comes from the github remote, not from committed con
   assert.equal(gitHubRepository(checkout.root), '')
   checkout.git('remote', 'add', 'github', 'git@github.com:owner/drive.git')
   assert.equal(gitHubRepository(checkout.root), 'owner/drive')
+})
+
+test('parsePlatforms supports single, comma-separated, and all hosted release platforms', () => {
+  assert.deepEqual(parsePlatforms('all'), allHostedPlatforms)
+  assert.deepEqual(parsePlatforms('linux,windows,linux'), ['linux', 'windows'])
+  assert.deepEqual(parsePlatforms('ios-release'), ['ios-release'])
+  assert.throws(() => parsePlatforms(''), /at least one/)
+  assert.throws(() => parsePlatforms('linux,bogus'), /Unknown hosted platform: bogus/)
+})
+
+test('verifyHostedRun allows batch downloads to validate the run once', () => {
+  const calls = []
+  const run = (command, args) => {
+    calls.push([command, ...args])
+    return args[1] === 'view' ? JSON.stringify({ workflowName: 'Unsigned native products', status: 'completed' }) : ''
+  }
+  const commit = 'b'.repeat(40)
+  verifyHostedRun({ runId: '99', repository: 'owner/drive', run })
+  downloadHostedProduct({ commit, platform: 'linux', runId: '99', repository: 'owner/drive', destination: '/tmp/l', run, verifiedRun: true })
+  downloadHostedProduct({ commit, platform: 'windows', runId: '99', repository: 'owner/drive', destination: '/tmp/w', run, verifiedRun: true })
+  assert.equal(calls.filter(c => c[2] === 'view').length, 1)
+  assert.equal(calls.filter(c => c[2] === 'download').length, 2)
 })

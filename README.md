@@ -413,11 +413,14 @@ not match.
 2. Hosted builds and the Iris Stack gate:
 
 ```bash
-gh workflow run release-products.yml --ref master -f commit=<sha> -f platform=all
+gh workflow run release-products.yml --ref master -f commit=<sha> -f platform=release
 gh workflow run product-lab.yml -R irislib/iris-stack --ref master -f drive_rev=<sha> -f chat_rev=<pin> -f htree_version=<pin>
 ```
 
-   The products run uploads unsigned `drive-<platform>-<sha>` archives with build
+   `platform=release` builds the five shipping platforms (`macos-release`,
+   `ios-release`, `android`, `linux`, `windows`) plus `linux-catalog-check`;
+   use `platform=all` when you also need debug/simulator artifacts for hosted
+   checks. The products run uploads unsigned `drive-<platform>-<sha>` archives with build
    receipts. It uses checksum-verified tool archives, a pinned Rust toolchain
    and a verified Ubuntu package snapshot. Android verifies Gradle artifacts
    against committed SHA-256 checksums. The App Store archive uses Xcode 27.2
@@ -436,11 +439,7 @@ gh workflow run product-lab.yml -R irislib/iris-stack --ref master -f drive_rev=
 3. Stage, sign and upload from the products run:
 
 ```bash
-node scripts/release-hosted-stage.mjs --platform linux --run <run-id>
-node scripts/release-hosted-stage.mjs --platform windows --run <run-id>
-node scripts/release-hosted-stage.mjs --platform android --run <run-id>
-node scripts/release-hosted-stage.mjs --platform macos-release --run <run-id>
-node scripts/release-hosted-stage.mjs --platform ios-release --run <run-id>
+node scripts/release-hosted-stage.mjs --platform all --run <run-id>
 IRIS_DRIVE_MACOS_PREBUILT_DIR=<macos-release dir> node scripts/local-release.mjs --build --only macos
 node scripts/release-ios-hosted.mjs ios-build ios-export --product <ios-release dir>
 node scripts/release-ios-hosted.mjs ios-build ios-upload --product <ios-release dir>

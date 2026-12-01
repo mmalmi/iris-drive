@@ -166,7 +166,10 @@ async fn a_listing_that_cannot_download_keeps_the_missing_chunk_and_says_why() {
         .unwrap_err();
     let message = format!("{explicit_miss:#}");
     assert!(names_missing_chunk(&message), "{message}");
-    assert!(message.contains("404 Not Found"), "{message}");
+    assert!(
+        message.contains("not found on any read server"),
+        "{message}"
+    );
 
     let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", closed.local_addr().unwrap());
@@ -180,7 +183,7 @@ async fn a_listing_that_cannot_download_keeps_the_missing_chunk_and_says_why() {
     assert!(
         message.contains("error sending request for url")
             && message.contains(&url)
-            && !message.contains("404 Not Found"),
+            && !message.contains("not found on any read server"),
         "an unreachable service must not read as an explicit miss: {message}"
     );
 }

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.53 - 2026-12-01
 
 - Save to Iris Drive on iPhone and the Files apps on iPhone and Android show
   your folders right away after another device changes the Drive, without
@@ -13,6 +13,11 @@
 - Blossom backups submit blocks in parallel with the backup identity. This
   lets a server that grants the account durable storage retain files it
   previously held only in its disposable cache.
+- Updated FIPS (0.4.125 / TCP endpoint 0.2.59), `nostr-pubsub-fips` (0.6.8),
+  `nostr-social-graph` (0.2.5), and Hashtree libraries (`hashtree-cli` 0.4.10,
+  `hashtree-core` 0.3.3, `hashtree-blossom` 0.3.1, `hashtree-resolver` 0.3.2,
+  `hashtree-config` 0.2.84) with multi-server Blossom read hedging and ordered
+  stream read-ahead.
 
 ## 0.1.52 - 2026-11-25
 

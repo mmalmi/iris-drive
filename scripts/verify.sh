@@ -34,7 +34,8 @@ EOF
 run_compiled_test_bin() {
   local manifest_dir="$1"
   local executable="$2"
-  local threads="${RUST_TEST_THREADS:-}"
+  local forced_threads="${3:-}"
+  local threads="${forced_threads:-${RUST_TEST_THREADS:-}}"
   if [[ -z "$threads" ]]; then
     local cpus
     cpus="$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 4)"
@@ -56,50 +57,17 @@ run_rust_fast() {
   local line
   while IFS= read -r line; do
     [[ -n "$line" ]] && entries+=("$line")
-  done < <(python3 - "$json_log" <<'PY'
-import json
-from pathlib import Path
-import sys
-
-seen = set()
-for raw in Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace").splitlines():
-    if not raw.startswith("{"):
-        continue
-    try:
-        msg = json.loads(raw)
-    except json.JSONDecodeError:
-        continue
-    if msg.get("reason") != "compiler-artifact" or not (msg.get("profile") or {}).get("test"):
-        continue
-    exe = msg.get("executable")
-    if not exe or exe in seen:
-        continue
-    seen.add(exe)
-    target = msg.get("target") or {}
-    name = target.get("name") or "test"
-    kind = (target.get("kind") or ["test"])[0]
-    manifest_path = msg.get("manifest_path") or ""
-    manifest_dir = str(Path(manifest_path).parent) if manifest_path else ""
-    # Fast tier runs idrive unit tests and link_input_e2e; slower CLI/daemon
-    # integration suites run in the release gate and CI journeys step.
-    if kind == "test" and Path(manifest_dir).name == "iris-drive-cli" and name != "link_input_e2e":
-        continue
-    print(f"{name}-{kind}\t{manifest_dir}\t{exe}")
-PY
-  )
+  done < <(python3 "$ROOT/scripts/lib/cargo-test-bins.py" fast "$json_log")
   rm -f "$json_log"
   trap - RETURN
 
   parallel_group_begin verify-fast-rust
   parallel_group_start clippy cargo clippy --locked --workspace --all-targets --keep-going -- -D warnings
-  local entry label rest manifest_dir exe
+  local entry label manifest_dir exe threads
   for entry in "${entries[@]:-}"; do
     [[ -n "$entry" ]] || continue
-    label="${entry%%$'\t'*}"
-    rest="${entry#*$'\t'}"
-    manifest_dir="${rest%%$'\t'*}"
-    exe="${rest#*$'\t'}"
-    parallel_group_start "test-$label" run_compiled_test_bin "$manifest_dir" "$exe"
+    IFS=$'\t' read -r label manifest_dir exe threads <<<"$entry"
+    parallel_group_start "test-$label" run_compiled_test_bin "$manifest_dir" "$exe" "$threads"
   done
   parallel_group_wait
 }
