@@ -7,6 +7,8 @@ import { join } from 'node:path'
 import {
   buildPinnedImageRef,
   parsePinnedImageRef,
+  preflightUmbrelPublication,
+  publishVerifiedUmbrelRelease,
   readWorkspaceVersionTag,
   renderUmbrelCompose,
   renderUmbrelManifest,
@@ -87,4 +89,26 @@ test('writeBundle creates all required files and refuses overwrite', () => {
   } finally {
     rmSync(tempRoot, { force: true, recursive: true })
   }
+})
+
+test('preflightUmbrelPublication and dryRun publication validate repo and platforms', () => {
+  const preflight = preflightUmbrelPublication({
+    dryRun: true,
+    imageRepo: 'ghcr.io/mmalmi/iris-drive-umbrel',
+  })
+  assert.equal(preflight.imageRepo, 'ghcr.io/mmalmi/iris-drive-umbrel')
+  assert.deepEqual(preflight.platforms, ['linux/amd64', 'linux/arm64'])
+
+  const dry = publishVerifiedUmbrelRelease({
+    dryRun: true,
+    imageRepo: 'ghcr.io/mmalmi/iris-drive-umbrel',
+    tag: 'v0.1.53',
+  })
+  assert.equal(dry.published, false)
+  assert.equal(dry.imageRef, null)
+  assert.match(dry.outputDir, /umbrel-v0\.1\.53$/)
+
+  const localRelease = readFileSync(new URL('./local-release.mjs', import.meta.url), 'utf8')
+  assert.match(localRelease, /--skip-umbrel/)
+  assert.match(localRelease, /IRIS_DRIVE_UMBREL_IMAGE_REPO/)
 })

@@ -90,6 +90,8 @@ test('platform version preview includes Haps packages and leaves the manifest un
   ], { encoding: 'utf8' })
   assert.equal(result.status, 0, result.stderr)
   assert.match(result.stdout, /Synced platform versions to v9\.9\.9:.*haps\.toml/)
+  assert.match(result.stdout, /umbrel\/umbrel-app\.yml/)
+  assert.match(result.stdout, /web\/control-panel\/package\.json/)
   assert.equal(readFileSync(manifest, 'utf8'), before)
 })
 

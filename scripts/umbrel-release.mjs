@@ -41,6 +41,7 @@ Options:
   --image-ref <ref>       Full pinned image reference (repo:tag@sha256:...)
   --push                  Build and push the multi-arch image before rendering
   --image-repo <repo>     Registry repository to push (required with --push)
+  --builder <name>        Optional Docker buildx builder name
   --tag <tag>             Release tag (defaults to workspace version)
   --platforms <csv>       Target platforms (default: linux/amd64,linux/arm64)
   --output-dir <path>     Bundle output directory (default: dist/umbrel-vX.Y.Z)
@@ -50,6 +51,7 @@ Options:
 
 function parseArgs(argv) {
   const options = {
+    builder: process.env.IRIS_DRIVE_UMBREL_BUILDER || null,
     dryRun: false,
     imageRef: null,
     imageRepo: null,
@@ -65,6 +67,9 @@ function parseArgs(argv) {
       case '-h':
         usage()
         process.exit(0)
+      case '--builder':
+        options.builder = argv[++index] ?? ''
+        break
       case '--dry-run':
         options.dryRun = true
         break
@@ -396,39 +401,128 @@ function sourceDateEpoch() {
     : String(Math.floor(Date.now() / 1000))
 }
 
-function buildAndPushImage({ dryRun, imageRepo, platforms, tag }) {
+function buildAndPushImage({ builder = null, dryRun, imageRepo, platforms, tag }) {
   if (!imageRepo) throw new Error('--image-repo is required with --push')
-  if (!commandExists('docker')) throw new Error('Missing docker; cannot build or push Umbrel image')
+  if (!dryRun && !commandExists('docker')) {
+    throw new Error('Missing docker; cannot build or push Umbrel image')
+  }
   const tempDir = mkdtempSync(join(os.tmpdir(), 'iris-drive-umbrel-'))
   const metadataPath = join(tempDir, 'buildx-metadata.json')
+  const buildArgs = ['buildx', 'build']
+  if (builder) {
+    buildArgs.push('--builder', builder)
+  }
+  buildArgs.push(
+    '--platform',
+    platforms.join(','),
+    '--file',
+    'umbrel/Dockerfile',
+    '--build-arg',
+    `SOURCE_DATE_EPOCH=${sourceDateEpoch()}`,
+    '--tag',
+    `${imageRepo}:${tag}`,
+    '--metadata-file',
+    metadataPath,
+    '--output',
+    'type=image,push=true,rewrite-timestamp=true',
+    '.',
+  )
   try {
-    run(
-      'docker',
-      [
-        'buildx',
-        'build',
-        '--platform',
-        platforms.join(','),
-        '--file',
-        'umbrel/Dockerfile',
-        '--build-arg',
-        `SOURCE_DATE_EPOCH=${sourceDateEpoch()}`,
-        '--tag',
-        `${imageRepo}:${tag}`,
-        '--metadata-file',
-        metadataPath,
-        '--output',
-        'type=image,push=true,rewrite-timestamp=true',
-        '.',
-      ],
-      { cwd: repoRoot, dryRun },
-    )
+    run('docker', buildArgs, { cwd: repoRoot, dryRun })
     if (dryRun) return null
     const digest = extractBuildxDigest(readFileSync(metadataPath, 'utf8'))
     return buildPinnedImageRef(imageRepo, tag, digest)
   } finally {
     rmSync(tempDir, { force: true, recursive: true })
   }
+}
+
+export function preflightUmbrelPublication({
+  dryRun = false,
+  imageRepo,
+  platforms = ['linux/amd64', 'linux/arm64'],
+} = {}) {
+  const normalized = {
+    imageRepo: normalizeImageRepo(imageRepo),
+    platforms: normalizePlatforms(platforms),
+  }
+  if (!dryRun) {
+    if (!commandExists('docker')) {
+      throw new Error('Missing docker; cannot publish the required Umbrel image')
+    }
+    const buildx = spawnSync('docker', ['buildx', 'version'], {
+      cwd: repoRoot,
+      encoding: 'utf8',
+      stdio: 'pipe',
+    })
+    if (buildx.status !== 0) {
+      throw new Error('Docker buildx is unavailable; cannot publish the required Umbrel image')
+    }
+  }
+  return normalized
+}
+
+export function publishVerifiedUmbrelRelease({
+  builder = process.env.IRIS_DRIVE_UMBREL_BUILDER || null,
+  dryRun = false,
+  imageRepo,
+  outputDir,
+  platforms = ['linux/amd64', 'linux/arm64'],
+  tag,
+} = {}) {
+  const preflight = preflightUmbrelPublication({ dryRun, imageRepo, platforms })
+  const normalizedTag = normalizeTag(tag)
+  const targetDir = resolve(repoRoot, outputDir || defaultOutputDir(normalizedTag))
+  const imageRef = buildAndPushImage({
+    builder,
+    dryRun,
+    imageRepo: preflight.imageRepo,
+    platforms: preflight.platforms,
+    tag: normalizedTag,
+  })
+  if (dryRun) {
+    console.log(`Would anonymously verify ${preflight.imageRepo}:${normalizedTag} by immutable digest`)
+    console.log(`Would write verified Umbrel bundle to ${targetDir}`)
+    return { published: false, imageRef: null, outputDir: targetDir }
+  }
+  const parsed = parsePinnedImageRef(imageRef)
+  const inspection = inspectPublishedImage({
+    digest: parsed.digest,
+    imageRepo: preflight.imageRepo,
+    platforms: preflight.platforms,
+    tag: normalizedTag,
+  })
+  const publication = {
+    receiptSchema: 1,
+    status: 'published-and-publicly-verified',
+    tag: normalizedTag,
+    imageRepository: preflight.imageRepo,
+    imageRef,
+    digest: parsed.digest,
+    platforms: inspection.platforms,
+    attestationManifestCount: inspection.attestationManifestCount,
+    anonymousRegistryReadback: inspection.anonymousReadback,
+    imageIndexSha256: inspection.indexSha256,
+  }
+  writeBundle({ imageRef, outputDir: targetDir, publication, tag: normalizedTag })
+  return {
+    published: true,
+    imageRef,
+    outputDir: targetDir,
+    publication,
+  }
+}
+
+export function publishUmbrelFromReleaseEnv({ env = process.env, tag, assetDir, dryRun = false } = {}) {
+  const umbrel = publishVerifiedUmbrelRelease({
+    builder: env.IRIS_DRIVE_UMBREL_BUILDER || null,
+    dryRun,
+    imageRepo: env.IRIS_DRIVE_UMBREL_IMAGE_REPO || 'ghcr.io/mmalmi/iris-drive-umbrel',
+    outputDir: join(assetDir, `umbrel-${normalizeTag(tag)}`),
+    tag,
+  })
+  console.log(`${umbrel.published ? 'Published and anonymously verified' : 'Would publish'} ${normalizeTag(tag)} for Umbrel.`)
+  return umbrel
 }
 
 function inspectPublishedImage({ digest, imageRepo, platforms, tag }) {
@@ -464,12 +558,18 @@ export async function main(argv = process.argv.slice(2)) {
 
   let imageRef = options.imageRef ? validatePinnedImageRef(options.imageRef) : null
   if (!imageRef && options.push) {
-    const imageRepo = normalizeImageRepo(options.imageRepo)
-    imageRef = buildAndPushImage({ dryRun: options.dryRun, imageRepo, platforms, tag })
-    if (options.dryRun) {
-      console.log(`Would write verified Umbrel bundle to ${outputDir}`)
-      return
-    }
+    const published = publishVerifiedUmbrelRelease({
+      builder: options.builder,
+      dryRun: options.dryRun,
+      imageRepo: options.imageRepo,
+      outputDir,
+      platforms,
+      tag,
+    })
+    if (options.dryRun) return
+    console.log(`Wrote anonymously verified Umbrel bundle to ${published.outputDir}`)
+    console.log(`Pinned image: ${published.imageRef}`)
+    return
   }
   if (!imageRef) {
     throw new Error('Pass --image-ref or use --push --image-repo')

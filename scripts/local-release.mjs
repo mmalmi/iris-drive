@@ -15,6 +15,8 @@ import {
   buildNumberFromVersion,
   bumpCargoPackageVersion,
   bumpHapsManifestVersions,
+  bumpPackageJsonVersion,
+  bumpUmbrelManifestVersion,
   bumpWorkspaceVersion,
   bumpPbxprojReleaseVersions,
   bumpXcodegenProjectVersions,
@@ -48,6 +50,7 @@ import { providerPublishEnv, requireProviderReady, verifyProviderHead } from './
 import { stageHostedProduct } from './stage-hosted-product.mjs'
 import { loadReleaseEnv } from './release-env.mjs'
 import { ascAuth } from './asc-auth.mjs'
+import { preflightUmbrelPublication, publishUmbrelFromReleaseEnv } from './umbrel-release.mjs'
 import {
   assertNoPrivateBuildMetadata,
   normalizedTarOwnerArgs,
@@ -84,6 +87,7 @@ Options:
   --skip <csv>           With --build, skip named steps
   --allow-partial        With --build, continue after unavailable platform builders
   --skip-zapstore        With --final, skip publishing the Android APK to Zapstore
+  --skip-umbrel          With --final, skip publishing the multi-arch Umbrel image and bundle
   --dry-run              Print actions without copying or publishing
   --help                 Show this help
 
@@ -110,6 +114,7 @@ function parseArgs(argv) {
     skip: new Set(),
     allowPartial: false,
     skipZapstore: false,
+    skipUmbrel: false,
     dryRun: false,
   }
   for (let index = 0; index < argv.length; index += 1) {
@@ -161,6 +166,9 @@ function parseArgs(argv) {
         break
       case '--skip-zapstore':
         options.skipZapstore = true
+        break
+      case '--skip-umbrel':
+        options.skipUmbrel = true
         break
       case '--dry-run':
         options.dryRun = true
@@ -831,23 +839,21 @@ function readProjectReleasePolicy() {
   return policy
 }
 
-function validateFinalPublishInputs({ env, skipZapstore }) {
-  if (skipZapstore) {
-    return
-  }
+function validateFinalPublishInputs({ env, skipZapstore, skipUmbrel, dryRun }) {
   const missing = []
-  if (!resolveZapstoreSignWith(env)) {
-    missing.push('Missing Zapstore signing key; set SIGN_WITH or NOSTR_KEY_PATH in .env.zapstore.local')
+  if (!skipZapstore) {
+    if (!resolveZapstoreSignWith(env)) missing.push('Missing Zapstore signing key; set SIGN_WITH or NOSTR_KEY_PATH in .env.zapstore.local')
+    if (!existsSync(join(repoRoot, 'zapstore.yaml'))) missing.push('Missing zapstore.yaml; cannot publish Zapstore release')
+    if (!commandExists('zsp')) missing.push('Missing zsp; cannot publish Zapstore release')
   }
-  if (!existsSync(join(repoRoot, 'zapstore.yaml'))) {
-    missing.push('Missing zapstore.yaml; cannot publish Zapstore release')
+  if (!skipUmbrel) {
+    try {
+      preflightUmbrelPublication({ dryRun, imageRepo: env.IRIS_DRIVE_UMBREL_IMAGE_REPO || 'ghcr.io/mmalmi/iris-drive-umbrel' })
+    } catch (error) {
+      missing.push(error instanceof Error ? error.message : String(error))
+    }
   }
-  if (!commandExists('zsp')) {
-    missing.push('Missing zsp; cannot publish Zapstore release')
-  }
-  if (missing.length > 0) {
-    throw new Error(`Missing final publish input(s): ${missing.join('; ')}`)
-  }
+  if (missing.length > 0) throw new Error(`Missing final publish input(s): ${missing.join('; ')}`)
 }
 
 function buildAndroidArtifacts({ env, tag, dryRun }) {
@@ -1045,6 +1051,8 @@ function syncPlatformVersions({ tag, dryRun }) {
     { path: join(repoRoot, 'ios', 'project.yml'), bump: bumpXcodegenProjectVersions },
     { path: join(repoRoot, 'macos', 'IrisDriveMac.xcodeproj', 'project.pbxproj'), bump: bumpPbxprojReleaseVersions },
     { path: join(repoRoot, 'ios', 'IrisDriveIOS.xcodeproj', 'project.pbxproj'), bump: bumpPbxprojReleaseVersions },
+    { path: join(repoRoot, 'umbrel', 'umbrel-app.yml'), bump: bumpUmbrelManifestVersion },
+    { path: join(repoRoot, 'web', 'control-panel', 'package.json'), bump: bumpPackageJsonVersion },
   ]
   const updated = []
   for (const { path, bump } of targets) {
@@ -1306,7 +1314,7 @@ async function main() {
 
   if (options.publish && !options.draft) {
     if (options.build) validateFinalReleaseBuildInputs({ env, steps: buildSteps })
-    validateFinalPublishInputs({ env, skipZapstore: options.skipZapstore })
+    validateFinalPublishInputs({ env, skipZapstore: options.skipZapstore, skipUmbrel: options.skipUmbrel, dryRun: options.dryRun })
     if (!options.dryRun) {
       requireMeshRelease(meshGate)
       catalogReceipt = readNativeCatalogReceipt(env.IRIS_DRIVE_CATALOG_GATE_RECEIPT, commit)
@@ -1370,6 +1378,9 @@ async function main() {
     if (!options.draft) run('haps', [...hapsArgs, '--publish'], { env: toolEnv, dryRun: options.dryRun })
     if (!options.draft && !options.skipZapstore) {
       publishZapstore({ env, tag, assetDir, dryRun: options.dryRun, plannedAssetNames })
+    }
+    if (!options.draft && !options.skipUmbrel) {
+      publishUmbrelFromReleaseEnv({ env, tag, assetDir, dryRun: options.dryRun })
     }
   } else if (!options.dryRun) {
     console.log(`Staged ${tag} at ${stageDir}`)

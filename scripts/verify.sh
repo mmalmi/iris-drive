@@ -105,7 +105,7 @@ run_fast() {
   parallel_group_start fmt cargo fmt --all --check
   parallel_group_start structure just structure
   parallel_group_start local-release-tests node --test \
-    scripts/local-release*.test.mjs scripts/release-build-hygiene.test.mjs
+    scripts/local-release*.test.mjs scripts/release-build-hygiene.test.mjs scripts/umbrel-release.test.mjs
   parallel_group_start rust-checks run_rust_fast
   parallel_group_wait
   export IRIS_DRIVE_RELEASE_GATE_FAST_PRECHECKED=1

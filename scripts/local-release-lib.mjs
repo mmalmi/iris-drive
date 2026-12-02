@@ -161,6 +161,28 @@ export function bumpHapsManifestVersions(manifestText, version) {
   return next
 }
 
+export function bumpUmbrelManifestVersion(text, tag) {
+  const normalizedTag = normalizeTag(tag)
+  let updated = false
+  const next = text.replace(/^version:\s*.*$/m, () => {
+    updated = true
+    return `version: "${normalizedTag}"`
+  })
+  if (!updated) throw new Error('Could not find version in umbrel/umbrel-app.yml')
+  return next
+}
+
+export function bumpPackageJsonVersion(text, tag) {
+  const version = semverFromTag(tag)
+  let updated = false
+  const next = text.replace(/^(\s*"version"\s*:\s*)"[^"]*"/m, (_match, prefix) => {
+    updated = true
+    return `${prefix}"${version}"`
+  })
+  if (!updated) throw new Error('Could not find version in package.json')
+  return next
+}
+
 export function readWorkspaceVersionTag(cargoTomlText) {
   const match = cargoTomlText.match(
     /^\[workspace\.package\][\s\S]*?^version\s*=\s*"([^"\n]+)"/m,
