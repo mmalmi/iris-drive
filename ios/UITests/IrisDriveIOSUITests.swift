@@ -461,13 +461,11 @@ final class IrisDriveIOSUITests: XCTestCase {
 
         let toggle = app.descendants(matching: .any)["appleCalendarSyncToggle"]
         let status = app.staticTexts["appleCalendarSyncStatus"]
-        let deadline = Date().addingTimeInterval(10)
-        while Date() < deadline, !toggle.exists {
+        for _ in 0..<8 where !status.isHittable {
             app.swipeUp()
-            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
         }
         XCTAssertTrue(toggle.exists, app.debugDescription)
-        XCTAssertTrue(status.exists, app.debugDescription)
+        XCTAssertTrue(status.isHittable, app.debugDescription)
         XCTAssertFalse(app.buttons["Sync now"].exists)
     }
 
