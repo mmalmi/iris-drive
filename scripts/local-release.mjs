@@ -275,17 +275,24 @@ function selectedBuildSteps(options) {
   return steps.filter((step) => !options.skip.has(step))
 }
 
-function stageLinuxDebCliBinary({ env, targetTriple, dryRun }) {
-  const sourcePath = join(cargoTargetDir(env), targetTriple, 'release', 'idrive')
+function linkOrCopyFile(sourcePath, destPath) {
+  rmSync(destPath, { force: true })
+  try { linkSync(sourcePath, destPath) } catch (error) {
+    if (error?.code !== 'EXDEV') throw error
+    copyFileSync(sourcePath, destPath)
+  }
+}
+
+function stageLinuxDebBinary({ sourcePath, name, dryRun }) {
   const releaseDir = join(repoRoot, 'linux', 'target', 'release')
-  const destPath = join(releaseDir, 'idrive')
+  const destPath = join(releaseDir, name)
   if (dryRun) {
     console.log(`$ mkdir -p ${quote(releaseDir)}`)
     console.log(`$ cp ${quote(sourcePath)} ${quote(destPath)}`)
     return
   }
   mkdirSync(releaseDir, { recursive: true })
-  copyFileSync(sourcePath, destPath)
+  linkOrCopyFile(sourcePath, destPath)
   chmodSync(destPath, 0o755)
 }
 
@@ -741,49 +748,29 @@ function buildLinuxArtifacts({ env, tag, dryRun }) {
     throw new Error('Missing cargo-deb; install it before building Linux release artifacts.')
   }
   const targetTriple = 'x86_64-unknown-linux-gnu'
-  const cliPath = join(cargoTargetDir(env), targetTriple, 'release', 'idrive')
-  run('cargo', ['build', '--release', '--target', targetTriple, '-p', 'idrive'], {
-    dryRun,
-    env,
-  })
-  if (!dryRun) {
-    assertNoPrivateBuildMetadata([cliPath], env, { repoRoot })
-  }
-  packageUnixCliTarball({
-    binaryPath: cliPath,
-    distDir,
-    env,
-    run,
-    targetTriple,
-    tag,
-    dryRun,
-  })
-  stageLinuxDebCliBinary({ env, targetTriple, dryRun })
-  run('cargo', ['build', '--release', '--manifest-path', join(repoRoot, 'linux', 'Cargo.toml')], {
-    dryRun,
-    env,
-  })
-  if (!dryRun) {
-    assertNoPrivateBuildMetadata(
-      [join(repoRoot, 'linux', 'target', 'release', 'iris-drive')],
-      env,
-      { repoRoot },
-    )
-  }
+  const sharedTargetDir = cargoTargetDir(env)
+  const sharedCargoEnv = { ...env, CARGO_TARGET_DIR: sharedTargetDir }
+  const cliPath = join(sharedTargetDir, targetTriple, 'release', 'idrive')
+  run('cargo', ['build', '--locked', '--release', '--target', targetTriple, '-p', 'idrive'], { dryRun, env: sharedCargoEnv })
+  if (!dryRun) assertNoPrivateBuildMetadata([cliPath], env, { repoRoot })
+  packageUnixCliTarball({ binaryPath: cliPath, distDir, env, run, targetTriple, tag, dryRun })
+  run(
+    'cargo',
+    ['build', '--locked', '--release', '--target', targetTriple, '--manifest-path', join(repoRoot, 'linux', 'Cargo.toml')],
+    { dryRun, env: sharedCargoEnv },
+  )
+  const linuxAppPath = join(sharedTargetDir, targetTriple, 'release', 'iris-drive')
+  if (!dryRun) assertNoPrivateBuildMetadata([linuxAppPath], env, { repoRoot })
+  stageLinuxDebBinary({ sourcePath: cliPath, name: 'idrive', dryRun })
+  stageLinuxDebBinary({ sourcePath: linuxAppPath, name: 'iris-drive', dryRun })
   const debPath = join(repoRoot, 'linux', 'target', 'debian', `iris-drive-${tag}-linux-x64.deb`)
+  const debEnv = { ...env }
+  delete debEnv.CARGO_TARGET_DIR
+  if (!dryRun) mkdirSync(dirname(debPath), { recursive: true })
+  run('cargo', ['deb', '--no-build', '--output', debPath], { cwd: join(repoRoot, 'linux'), dryRun, env: debEnv })
   if (!dryRun) {
-    mkdirSync(dirname(debPath), { recursive: true })
-  }
-  run('cargo', ['deb', '--no-build', '--output', debPath], { cwd: join(repoRoot, 'linux'), dryRun, env })
-  if (!dryRun) {
-    if (!existsSync(debPath)) {
-      throw new Error('Expected Linux .deb output was not produced.')
-    }
-    run(
-      'node',
-      [join(repoRoot, 'scripts', 'verify-linux-deb-license.mjs'), debPath, join(repoRoot, 'LICENSE')],
-      { env },
-    )
+    if (!existsSync(debPath)) throw new Error('Expected Linux .deb output was not produced.')
+    run('node', [join(repoRoot, 'scripts', 'verify-linux-deb-license.mjs'), debPath, join(repoRoot, 'LICENSE')], { env })
     mkdirSync(distDir, { recursive: true })
     copyFileSync(debPath, join(distDir, basename(debPath)))
   }
@@ -1142,10 +1129,7 @@ function stageRelease({
   const stagedAssetPaths = []
   for (const assetPath of assetPaths) {
     const stagedPath = join(stageDir, 'assets', basename(assetPath))
-    try { linkSync(assetPath, stagedPath) } catch (error) {
-      if (error?.code !== 'EXDEV') throw error
-      copyFileSync(assetPath, stagedPath)
-    }
+    linkOrCopyFile(assetPath, stagedPath)
     stagedAssetPaths.push(stagedPath)
   }
   const createdAt = Math.floor(Date.now() / 1000)
@@ -1283,7 +1267,7 @@ function publishZapstore({ env, tag, assetDir, dryRun, plannedAssetNames = [] })
     return
   }
   mkdirSync(distDir, { recursive: true })
-  copyFileSync(plan.apkPath, plan.releaseSourcePath)
+  linkOrCopyFile(plan.apkPath, plan.releaseSourcePath)
   run(
     'zsp',
     ['publish', '--quiet', '--skip-preview', '--overwrite-release', zapstoreYaml],

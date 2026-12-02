@@ -106,9 +106,15 @@ async fn drive_serves_newest_release_head_after_live_cache_eviction() {
     .await;
     let resolver = PubsubRootResolver::new(
         Arc::new(reader_client.fresh_subscriber()),
-        Duration::from_secs(3),
+        Duration::from_millis(500),
     );
-    let observed = resolver.resolve(&reference.resolver_key()).await;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+    let observed = loop {
+        let result = resolver.resolve(&reference.resolver_key()).await;
+        if result.as_ref().is_ok_and(Option::is_some) || tokio::time::Instant::now() >= deadline {
+            break result;
+        }
+    };
 
     drop(resolver);
     reader_client.shutdown_shared().await;

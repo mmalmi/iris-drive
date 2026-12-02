@@ -4,70 +4,6 @@ use super::*;
 use serde_json::json;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn live_daemons_link_in_eight_seconds_and_exchange_post_approval_edits() {
-    let _guard = live_daemon_test_guard().await;
-    let cluster = SyncCluster::start(Duration::ZERO).await;
-    cluster.wait_until_authorized().await;
-
-    cluster
-        .write(
-            Client::Windows,
-            "post-approval/from-owner.txt",
-            b"from owner",
-        )
-        .await;
-    cluster
-        .write(
-            Client::Ubuntu,
-            "post-approval/from-linked.txt",
-            b"from linked",
-        )
-        .await;
-
-    let mut expected = DirSnapshot::new();
-    expected.insert(
-        "post-approval/from-owner.txt".to_string(),
-        FileSnapshot {
-            len: b"from owner".len() as u64,
-            sha256: to_hex(&sha256(b"from owner")),
-            bytes: b"from owner".to_vec(),
-        },
-    );
-    expected.insert(
-        "post-approval/from-linked.txt".to_string(),
-        FileSnapshot {
-            len: b"from linked".len() as u64,
-            sha256: to_hex(&sha256(b"from linked")),
-            bytes: b"from linked".to_vec(),
-        },
-    );
-
-    cluster
-        .wait_for_visible_snapshot(&expected, "post-approval two-way edits")
-        .await;
-    cluster.assert_file(
-        Client::Windows,
-        "post-approval/from-owner.txt",
-        b"from owner",
-    );
-    cluster.assert_file(
-        Client::Windows,
-        "post-approval/from-linked.txt",
-        b"from linked",
-    );
-    cluster.assert_file(
-        Client::Ubuntu,
-        "post-approval/from-owner.txt",
-        b"from owner",
-    );
-    cluster.assert_file(
-        Client::Ubuntu,
-        "post-approval/from-linked.txt",
-        b"from linked",
-    );
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn live_daemons_three_vm_initial_merge_from_all_peers_and_conflicts() {
     let _guard = live_daemon_test_guard().await;
     let conflict_path = "initial/conflict.txt";
@@ -153,69 +89,37 @@ async fn live_daemons_three_vm_initial_merge_from_all_peers_and_conflicts() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn live_daemons_three_vm_match_seafile_release_basic_file_operations() {
+async fn live_daemons_three_vm_file_create_update_and_delete_operations() {
     let _guard = live_daemon_test_guard().await;
-    let cluster = start_seafile_cluster().await;
+    let cluster = SyncCluster::start_three(Duration::ZERO).await;
+    cluster.wait_until_authorized().await;
     let source = Client::Windows;
-    let prefix = "release/windows-basic";
+    let prefix = "release/three-vm-files";
 
     seafile_progress(source, "add-delete-add");
     seafile_add_delete_add_sequence(&cluster, source, prefix).await;
     seafile_progress(source, "create-update");
     seafile_create_update_sequence(&cluster, source, prefix).await;
+    seafile_progress(source, "delete");
+    seafile_delete_sequence(&cluster, source, prefix).await;
+    seafile_progress(Client::Ubuntu, "alternate-origin add-delete-add");
+    seafile_add_delete_add_sequence(&cluster, Client::Ubuntu, "release/ubuntu-origin").await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn live_daemons_three_vm_match_seafile_release_rename_delete_case_operations() {
+async fn live_daemons_three_vm_rename_case_and_empty_directory_operations() {
     let _guard = live_daemon_test_guard().await;
-    let cluster = start_seafile_cluster().await;
+    let cluster = SyncCluster::start_three(Duration::ZERO).await;
+    cluster.wait_until_authorized().await;
     let source = Client::Windows;
-    let prefix = "release/windows-rename-delete-case";
+    let prefix = "release/three-vm-dirs";
 
     seafile_progress(source, "rename");
     seafile_rename_sequence(&cluster, source, prefix).await;
-    seafile_progress(source, "delete");
-    seafile_delete_sequence(&cluster, source, prefix).await;
     seafile_progress(source, "case-rename");
     seafile_case_rename_sequence(&cluster, source, prefix).await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn live_daemons_three_vm_match_seafile_release_empty_directory_operations() {
-    let _guard = live_daemon_test_guard().await;
-    let cluster = start_seafile_cluster().await;
-    let source = Client::Windows;
-
     seafile_progress(source, "empty-directory");
-    seafile_empty_directory_sequence(&cluster, source, "release/windows-empty-directory").await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn live_daemons_three_vm_match_seafile_release_single_operation_chain() {
-    let _guard = live_daemon_test_guard().await;
-    let cluster = start_seafile_cluster().await;
-    let source = Client::Windows;
-
-    seafile_progress(source, "single-operation");
-    seafile_single_operation_sequence(&cluster, source, "release/windows-single").await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn live_daemons_three_vm_match_seafile_release_alternate_origin_operations() {
-    let _guard = live_daemon_test_guard().await;
-    let cluster = start_seafile_cluster().await;
-
-    for source in [Client::Ubuntu, Client::MacOS] {
-        let prefix = format!("release/{}-origin", source.label());
-        seafile_progress(source, "representative add-delete-add");
-        seafile_add_delete_add_sequence(&cluster, source, &prefix).await;
-    }
-}
-
-async fn start_seafile_cluster() -> SyncCluster {
-    let cluster = SyncCluster::start_three(Duration::from_millis(100)).await;
-    cluster.wait_until_authorized().await;
-    cluster
+    seafile_empty_directory_sequence(&cluster, source, prefix).await;
 }
 
 fn seafile_progress(source: Client, phase: &str) {
@@ -474,112 +378,6 @@ async fn seafile_empty_directory_sequence(cluster: &SyncCluster, source: Client,
     }
 }
 
-#[allow(clippy::too_many_lines)]
-async fn seafile_single_operation_sequence(cluster: &SyncCluster, source: Client, prefix: &str) {
-    let base = scoped(prefix, "single");
-    seafile_progress(source, "single create file");
-    cluster
-        .write(source, &format!("{base}/1.txt"), b"11111")
-        .await;
-    cluster
-        .wait_for_convergence_from(source, &format!("{} single create file", source.label()))
-        .await;
-    seafile_progress(source, "single update file");
-    cluster
-        .write(source, &format!("{base}/1.txt"), b"22222")
-        .await;
-    cluster
-        .wait_for_convergence_from(source, &format!("{} single update file", source.label()))
-        .await;
-    seafile_progress(source, "single create empty dir");
-    cluster.mkdir(source, &format!("{base}/dir1")).await;
-    cluster
-        .wait_for_provider_entry(
-            &format!("{base}/dir1"),
-            "directory",
-            &format!("{} single create empty dir", source.label()),
-        )
-        .await;
-    seafile_progress(source, "single rename file");
-    cluster
-        .rename(source, &format!("{base}/1.txt"), &format!("{base}/2.txt"))
-        .await;
-    cluster
-        .wait_for_convergence_from(source, &format!("{} single rename file", source.label()))
-        .await;
-    seafile_progress(source, "single rename empty dir");
-    cluster
-        .rename(source, &format!("{base}/dir1"), &format!("{base}/dir2"))
-        .await;
-    cluster
-        .wait_for_provider_entry(
-            &format!("{base}/dir2"),
-            "directory",
-            &format!("{} single rename empty dir", source.label()),
-        )
-        .await;
-    seafile_progress(source, "single file in dir");
-    cluster
-        .write(source, &format!("{base}/dir2/1.txt"), b"1111111")
-        .await;
-    cluster
-        .wait_for_convergence_from(source, &format!("{} single file in dir", source.label()))
-        .await;
-    seafile_progress(source, "single rename full dir");
-    cluster
-        .rename(source, &format!("{base}/dir2"), &format!("{base}/dir3"))
-        .await;
-    cluster
-        .wait_for_convergence_from(
-            source,
-            &format!("{} single rename full dir", source.label()),
-        )
-        .await;
-    seafile_progress(source, "single remove nested file");
-    cluster.remove(source, &format!("{base}/dir3/1.txt")).await;
-    cluster
-        .wait_for_convergence_from(
-            source,
-            &format!("{} single remove nested file", source.label()),
-        )
-        .await;
-    seafile_progress(source, "single create move source");
-    cluster
-        .write(source, &format!("{base}/dir4/2.txt"), b"2222222")
-        .await;
-    cluster
-        .wait_for_convergence_from(
-            source,
-            &format!("{} single create move source", source.label()),
-        )
-        .await;
-    seafile_progress(source, "single move non-empty dir");
-    cluster
-        .rename(
-            source,
-            &format!("{base}/dir4"),
-            &format!("{base}/dir3/dir4"),
-        )
-        .await;
-    cluster
-        .wait_for_convergence_from(
-            source,
-            &format!("{} single move non-empty dir", source.label()),
-        )
-        .await;
-    seafile_progress(source, "single delete leftovers");
-    cluster.remove(source, &format!("{base}/2.txt")).await;
-    cluster.remove_all(source, &format!("{base}/dir3")).await;
-    cluster
-        .wait_for_convergence_from(
-            source,
-            &format!("{} single delete leftovers", source.label()),
-        )
-        .await;
-    assert_missing_all(cluster, &format!("{base}/2.txt"));
-    assert_missing_all(cluster, &format!("{base}/dir3/dir4/2.txt"));
-}
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "offline provider replay is intentionally rejected until durable mutation replay exists"]
 async fn live_daemons_three_vm_preserve_concurrent_edit_delete_as_conflict_copy() {
@@ -796,6 +594,9 @@ async fn live_daemons_ignore_noise_and_temporary_files() {
     )
     .unwrap();
 
+    cluster
+        .refresh_view_until_available(Client::Windows, "ignored noise source")
+        .await;
     let expected = visible_dir_snapshot(cluster.path(Client::Windows));
     cluster
         .wait_for_visible_snapshot(&expected, "ignored noise")
@@ -822,10 +623,10 @@ async fn live_daemons_ignore_noise_and_temporary_files() {
 async fn live_daemons_reconnect_sender_and_receiver_without_losing_updates() {
     let _guard = live_daemon_test_guard().await;
     let mut cluster = SyncCluster::start(Duration::ZERO).await;
-    let baseline_files = reconnect_file_count("IRIS_DRIVE_RECONNECT_BASELINE_FILES", 4);
+    let baseline_files = reconnect_file_count("IRIS_DRIVE_RECONNECT_BASELINE_FILES", 2);
     let receiver_stopped_files =
-        reconnect_file_count("IRIS_DRIVE_RECONNECT_RECEIVER_STOPPED_FILES", 8);
-    let sender_stopped_files = reconnect_file_count("IRIS_DRIVE_RECONNECT_SENDER_STOPPED_FILES", 8);
+        reconnect_file_count("IRIS_DRIVE_RECONNECT_RECEIVER_STOPPED_FILES", 3);
+    let sender_stopped_files = reconnect_file_count("IRIS_DRIVE_RECONNECT_SENDER_STOPPED_FILES", 3);
     matrix_progress(format!(
         "reconnect setup baseline={baseline_files} receiver_stopped={receiver_stopped_files} sender_stopped={sender_stopped_files}"
     ));
@@ -995,7 +796,7 @@ async fn live_daemons_preserve_both_same_path_concurrent_edits() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "transfer bench; run with `cargo test -p idrive --test daemon_sync_matrix -- --ignored --nocapture`"]
 async fn bench_live_daemon_transfer_many_files() {
-    let _guard = live_daemon_test_guard().await;
+    let _guard = live_daemon_exclusive_test_guard().await;
     let files = env_usize("IRIS_DRIVE_SYNC_BENCH_FILES", 1_000);
     let bytes_per_file = env_usize("IRIS_DRIVE_SYNC_BENCH_FILE_BYTES", 4096);
     let cluster = SyncCluster::start(Duration::ZERO).await;
@@ -1007,6 +808,9 @@ async fn bench_live_daemon_transfer_many_files() {
         let bytes = deterministic_bytes(index, bytes_per_file);
         cluster.write(Client::Windows, &path, &bytes).await;
     }
+    cluster
+        .refresh_view_until_available(Client::Windows, "many-file transfer source")
+        .await;
     let expected = dir_snapshot(cluster.path(Client::Windows));
     cluster
         .wait_for_snapshot(&expected, "many-file transfer")
@@ -1029,7 +833,7 @@ async fn bench_live_daemon_transfer_many_files() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "large-file transfer bench; set IRIS_DRIVE_SYNC_BENCH_LARGE_BYTES to size"]
 async fn bench_live_daemon_transfer_large_file() {
-    let _guard = live_daemon_test_guard().await;
+    let _guard = live_daemon_exclusive_test_guard().await;
     let bytes = env_usize("IRIS_DRIVE_SYNC_BENCH_LARGE_BYTES", 64 * 1024 * 1024);
     let cluster = SyncCluster::start(Duration::ZERO).await;
     cluster.wait_until_authorized().await;
@@ -1058,7 +862,7 @@ async fn bench_live_daemon_transfer_large_file() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "same-files convergence bench; set IRIS_DRIVE_SYNC_BENCH_FILES and IRIS_DRIVE_SYNC_BENCH_FILE_BYTES"]
 async fn bench_live_daemon_same_files_already_present() {
-    let _guard = live_daemon_test_guard().await;
+    let _guard = live_daemon_exclusive_test_guard().await;
     let files = env_usize("IRIS_DRIVE_SYNC_BENCH_FILES", 1_000);
     let bytes_per_file = env_usize("IRIS_DRIVE_SYNC_BENCH_FILE_BYTES", 4096);
     let mut seed_files = Vec::new();

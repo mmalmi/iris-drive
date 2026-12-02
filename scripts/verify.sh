@@ -41,8 +41,18 @@ run_compiled_test_bin() {
     cpus="$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 4)"
     threads=$(( cpus / 3 ))
     (( threads >= 2 )) || threads=2
+    (( threads <= 6 )) || threads=6
   fi
   (cd "$manifest_dir" && CARGO_MANIFEST_DIR="$manifest_dir" RUST_TEST_THREADS="$threads" "$executable")
+}
+
+run_compiled_test_batch() {
+  local entry label manifest_dir exe threads
+  for entry in "$@"; do
+    [[ -n "$entry" ]] || continue
+    IFS=$'\t' read -r label manifest_dir exe threads <<<"$entry"
+    run_compiled_test_bin "$manifest_dir" "$exe" "$threads"
+  done
 }
 
 run_rust_fast() {
@@ -61,14 +71,28 @@ run_rust_fast() {
   rm -f "$json_log"
   trap - RETURN
 
-  parallel_group_begin verify-fast-rust
-  parallel_group_start clippy cargo clippy --locked --workspace --all-targets --keep-going -- -D warnings
+  local heavy_entries=()
+  local light_entries=()
   local entry label manifest_dir exe threads
   for entry in "${entries[@]:-}"; do
     [[ -n "$entry" ]] || continue
     IFS=$'\t' read -r label manifest_dir exe threads <<<"$entry"
+    case "$label" in
+      iris_drive_core-lib | idrive-bin) heavy_entries+=("$entry") ;;
+      *) light_entries+=("$entry") ;;
+    esac
+  done
+
+  parallel_group_begin verify-fast-rust
+  parallel_group_start clippy cargo clippy --locked --workspace --all-targets --keep-going -- -D warnings
+  for entry in "${heavy_entries[@]:-}"; do
+    [[ -n "$entry" ]] || continue
+    IFS=$'\t' read -r label manifest_dir exe threads <<<"$entry"
     parallel_group_start "test-$label" run_compiled_test_bin "$manifest_dir" "$exe" "$threads"
   done
+  if [[ "${#light_entries[@]}" -gt 0 ]]; then
+    parallel_group_start test-workspace-other run_compiled_test_batch "${light_entries[@]}"
+  fi
   parallel_group_wait
 }
 

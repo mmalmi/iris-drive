@@ -14,7 +14,16 @@ async fn real_daemons_sync_signed_roots_and_blobs_with_unavailable_shared_store(
 
 #[allow(clippy::too_many_lines)]
 async fn assert_relayless_daemons_sync(shared_store_unavailable: bool) {
-    let _guard = live_daemon_test_guard().await;
+    let _shared_guard = if shared_store_unavailable {
+        Some(live_daemon_test_guard().await)
+    } else {
+        None
+    };
+    let _exclusive_guard = if shared_store_unavailable {
+        None
+    } else {
+        Some(live_daemon_exclusive_test_guard().await)
+    };
     let owner_dir = tempdir().unwrap();
     let linked_dir = tempdir().unwrap();
     let mut owner = Profile::create(owner_dir.path(), Some("owner".into())).unwrap();
@@ -146,24 +155,40 @@ async fn assert_relayless_daemons_sync(shared_store_unavailable: bool) {
         return;
     }
     #[cfg(unix)]
-    for dir in dirs {
+    {
         let sampler = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/idle-cpu-gate.sh");
-        let mut command = Command::new("bash");
-        command
-            .arg(sampler)
-            .args(["--platform", "auto"])
-            .env("IRIS_DRIVE_IDLE_CPU_REQUIRED_ROLES", "daemon")
-            .env("IRIS_DRIVE_IDLE_CPU_COMMAND_MATCH", dir)
-            .env("IRIS_DRIVE_IDLE_CPU_WARMUP_SECS", "2")
-            .env("IRIS_DRIVE_IDLE_CPU_DURATION_SECS", "15")
-            .env("IRIS_DRIVE_IDLE_CPU_INTERVAL_SECS", "1")
-            .env("IRIS_DRIVE_IDLE_CPU_DAEMON_MAX", "10");
-        let output = run_command(&mut command, "relayless daemon idle CPU");
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        eprintln!("{}", String::from_utf8_lossy(&output.stdout));
+        let outputs: Vec<_> = std::thread::scope(|scope| {
+            let handles: Vec<_> = dirs
+                .into_iter()
+                .map(|dir| {
+                    let sampler = sampler.clone();
+                    scope.spawn(move || {
+                        let mut command = Command::new("bash");
+                        command
+                            .arg(&sampler)
+                            .args(["--platform", "auto"])
+                            .env("IRIS_DRIVE_IDLE_CPU_REQUIRED_ROLES", "daemon")
+                            .env("IRIS_DRIVE_IDLE_CPU_COMMAND_MATCH", dir)
+                            .env("IRIS_DRIVE_IDLE_CPU_WARMUP_SECS", "2")
+                            .env("IRIS_DRIVE_IDLE_CPU_DURATION_SECS", "15")
+                            .env("IRIS_DRIVE_IDLE_CPU_INTERVAL_SECS", "1")
+                            .env("IRIS_DRIVE_IDLE_CPU_DAEMON_MAX", "10");
+                        run_command(&mut command, "relayless daemon idle CPU")
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|handle| handle.join().unwrap())
+                .collect()
+        });
+        for output in outputs {
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            eprintln!("{}", String::from_utf8_lossy(&output.stdout));
+        }
     }
 }

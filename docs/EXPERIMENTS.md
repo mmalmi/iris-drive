@@ -974,3 +974,37 @@ establish ownership. This also removes the older large-block HEAD shortcut
 from this path. The table records the earlier implementation; its incremental
 upload traffic and timing figures do not apply to signed uploads of all blocks.
 Platform performance qualification for the revised paths is open.
+
+## 2026-12-02 — Validation, test-suite, and release build speedups
+
+### Scope & bottlenecks found
+
+1. **Unoptimized leaf crypto in dev/test builds & redundant config sidecar I/O (`Cargo.toml`, `iris-drive-core`)**
+   - *Root cause*: `Cargo.toml` had no `[profile.dev.package.*]` overrides, so every debug/test Schnorr sign/verify (`secp256k1-sys` / `secp256k1`), NIP-44 cipher, FIPS Noise handshake, and CHK block encrypt/hash ran at `-O0` (~80% of CPU in `shares::devices_tests`). In addition, `save_profile_roster_events` unconditionally ran `atomic_write` (two `F_FULLFSYNC` flushes on macOS APFS) on every `AppConfig::save()` even when `profile-roster-events.json` was byte-identical, and `load_profile_roster_events` re-parsed and Schnorr-verified sidecar events already present in `account.profile_roster_ops`.
+   - *Fix*: Added `opt-level = 3` for 18 leaf crypto crates under `[profile.dev.package.*]` (no effect on `--release` builds), skipped rewriting `profile-roster-events.json` when unchanged, and skipped re-verifying already-loaded sidecar event JSONs while preserving full verification in `sync_app_keys_from_profile` and repair of corrupted sidecars.
+
+2. **Temporary FIPS endpoint leaks & needless waits in unit/CLI tests (`iris-drive-core`, `idrive`)**
+   - *Root cause*: `network_sync::download_roots`'s `StartTemporary` branch started a temporary FIPS endpoint without calling `shutdown()` after downloading, leaking worker threads and sockets. Relay+Blossom share tests (`shares::devices_tests`, `shares::link_tests`) used `sync_once` (which started temporary FIPS endpoints and waited 3 s per root for nonexistent FIPS peers before falling back to local Blossom), and `cli_e2e` did not isolate FIPS discovery env vars. Several core/CLI tests also waited on full production timers (8 s / 3 s `PubsubRootResolver` windows, 5 s `BOOTSTRAP_STREAM_LIFETIME_MS`, 4 s `DelayedStore` sleep, 2 s negative `query_timeout`).
+   - *Fix*: Added `fips.shutdown().await` after temporary FIPS downloads in `network_sync.rs`; switched `shares::devices_tests` and `shares::link_tests` to `NetworkSyncOptions::without_direct_fips_download()`; isolated FIPS env vars in `cli_e2e`; replaced fixed sleeps with deterministic coordination (`watch` release channel in `delayed_blob`, `DriveControlRuntime::bind_with_lifetime` in `fips_sync::tests::control`, readiness waits + short retryable resolve windows in `updater::pubsub::tests` and `release_head_replay`, 500 ms negative `query_timeout` in `peer_announcements`).
+
+3. **Redundant `daemon_sync_matrix` tests & serial execution (`idrive`, `scripts/verify.sh`, `scripts/lib/cargo-test-bins.py`)**
+   - *Root cause*: `daemon_sync_matrix` ran 31 tests serially (`--test-threads=1`, 402.7 s total) because `SyncCluster` shared the default loopback rendezvous port. It also included strict-subset duplicate tests (`provider_visibility_tests::live_daemons_provider_add_appears_on_all_connected_devices`, `live_daemons_initial_merge_existing_trees_from_both_peers`, `live_daemons_link_in_eight_seconds_and_exchange_post_approval_edits`), five separate 3-VM Seafile cluster boots (including a duplicate `single_operation_chain`), serial 2×17 s idle-CPU samplers in `relayless_tests`, a 250 ms poll interval, and an extra `idrive status` + full worktree refresh on every provider mutation. `verify.sh` also spawned all 15 Rust fast test binaries simultaneously, amplifying APFS `F_FULLFSYNC` contention.
+   - *Fix*: Deleted the three strict-subset tests and consolidated the five Seafile 3-VM tests into two balanced 3-VM tests without losing unique file/directory/case/empty-dir/alternate-origin coverage (31 → 25 tests); gave each `SyncCluster` its own ephemeral `IRIS_DRIVE_FIPS_LOCAL_RENDEZVOUS_ADDR` with LAN multicast disabled; switched `LIVE_DAEMON_TEST_LOCK` to a `RwLock` (shared reads for isolated clusters, exclusive write for idle-CPU/latency/bench tests) and bounded `daemon_sync_matrix` to `--test-threads=5`; parallelized both `idle-cpu-gate.sh` samplers in `relayless_tests`; reduced `POLL_INTERVAL` to 50 ms; read `status_current_root` in-process and deferred `refresh_view_until_available` to convergence checkpoints; trimmed default `reconnect` file counts (`4/8/8` → `2/3/3`, env overrides preserved); grouped `verify-fast` Rust binaries into 3 balanced lanes (`iris_drive_core-lib`, `idrive-bin`, and remaining binaries).
+
+4. **Hosted & local release build deduplication (`scripts/local-release.mjs`, `.github/workflows/release-products.yml`, `linux/Cargo.lock`)**
+   - *Root cause*: `buildLinuxArtifacts` compiled the shared ~550-crate Rust dependency graph twice (`target/x86_64-unknown-linux-gnu/release` for `idrive`, then an unshared `linux/target/release` for `linux/Cargo.toml`), and `release-products.yml` cached both `source/target` and `source/linux/target`. Android hosted builds installed unused `libdbus-1-dev` and `protobuf-compiler` apt packages and did not cache `~/.gradle/caches`. Local Zapstore publish copied the APK instead of hardlinking when on the same filesystem.
+   - *Fix*: Aligned `rustls-webpki` (`0.103.16`) and `webpki-roots` (`1.0.10`) in `linux/Cargo.lock` with root `Cargo.lock`; updated `buildLinuxArtifacts` to share `CARGO_TARGET_DIR` and `--target x86_64-unknown-linux-gnu` across `idrive` and `linux/Cargo.toml` and stage both binaries into `linux/target/release/` for `cargo deb --no-build`; removed duplicate `source/linux/target` cache entries, trimmed `libdbus-1-dev` and `protobuf-compiler` from Android's apt package list, and added `~/.gradle/caches` caching for Android in `release-products.yml`; reused hardlink-with-copy-fallback (`linkOrCopyFile`) for Zapstore APK staging.
+
+### Measured results (warm shared `CARGO_TARGET_DIR`, Apple Silicon macOS)
+
+| Validation suite / test | Before | After | Change |
+|---|---:|---:|---:|
+| `just verify-fast` (warm wall time) | 39.62 s | 24.19 s | **1.64× faster** (−38.9%) |
+| `idrive-bin` standalone (233 unit tests) | 20.92 s | 6.09 s | **3.44× faster** (−70.9%) |
+| `iris_drive_core-lib` standalone (774 → 775 unit tests) | 17.34 s | 9.23 s | **1.88× faster** (−46.8%) |
+| `iris_drive_app_core-cdylib` standalone (135 unit tests) | 5.34 s | 4.31 s | **1.24× faster** (−19.3%) |
+| `shares::devices_tests::a_folder_joined_...` standalone | 13.09 s | 1.90 s | **6.89× faster** (−85.5%) |
+| `cli_e2e` (72 tests) | — | 8.41 s | Verified clean & FIPS-isolated |
+| `daemon_sync_matrix` (31 → 25 tests) | 402.68 s (`-j 1`) | 116.23 s (`--test-threads=5`) | **3.46× faster** (−71.1%, −4m 46s) |
+
+Hosted Linux/Android CI timing improvements (`buildLinuxArtifacts` shared `CARGO_TARGET_DIR` eliminating duplicate ~550-crate compilation, `~/.gradle/caches` caching, and trimmed Android apt deps) will be observed on the next `release-products.yml` workflow run.

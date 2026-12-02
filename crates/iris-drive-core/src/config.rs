@@ -304,7 +304,7 @@ impl AppConfig {
         parsed.schema_version = CONFIG_SCHEMA_VERSION;
         let adopted_root_scope_id = if let Some(account) = parsed.profile.as_mut() {
             if sync_profile {
-                let sidecar_ops = load_profile_roster_events(path, Some(account.profile_id))?;
+                let sidecar_ops = load_profile_roster_events(path, account)?;
                 if !sidecar_ops.is_empty() {
                     account.profile_roster_ops =
                         merge_profile_roster_ops(&account.profile_roster_ops, &sidecar_ops);

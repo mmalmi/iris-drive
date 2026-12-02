@@ -15,7 +15,6 @@ crates/iris-drive-cli/src/status.rs 1150 CLI status normalization already exceed
 crates/iris-drive-cli/tests/cli_e2e.rs 1077 CLI e2e scenarios are legacy monolith pending scenario split; compact request-link approval fixtures keep status and relay-sync coverage in this binary.
 crates/iris-drive-cli/tests/cli_e2e/profile_tests.rs 1171 CLI profile e2e coverage includes compact request-link approval relay fixtures and current-device removal/logout coverage; pending profile scenario split.
 crates/iris-drive-cli/tests/daemon_sync_matrix/harness.rs 1174 Live daemon matrix harness includes bounded CLI/refresh diagnostics and per-scenario FIPS open-discovery opt-in; pending helper-module split.
-crates/iris-drive-cli/tests/daemon_sync_matrix/scenario_tests.rs 1167 Scenario matrix includes focused Seafile release split plus reconnect release-workload diagnostics; pending scenario-module split.
 crates/iris-drive-core/src/calendar.rs 1050 Calendar import/export and CalDAV helpers are legacy monolith pending module split.
 crates/iris-drive-core/src/config.rs 1370 Config loading, migration, and env plumbing are legacy monolith pending section split.
 crates/iris-drive-core/src/daemon/tests/mod.rs 1020 Daemon integration coverage currently shares setup helpers in one module; pending scenario/helper split.

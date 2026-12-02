@@ -59,6 +59,21 @@ impl DriveControlRuntime {
         authorized_peers: BTreeSet<String>,
         bootstrap_topics: BTreeSet<&'static str>,
     ) -> Result<Self, FipsSyncError> {
+        Self::bind_with_lifetime(
+            endpoint,
+            authorized_peers,
+            bootstrap_topics,
+            BOOTSTRAP_STREAM_LIFETIME_MS,
+        )
+        .await
+    }
+
+    pub(crate) async fn bind_with_lifetime(
+        endpoint: Arc<FipsEndpoint>,
+        authorized_peers: BTreeSet<String>,
+        bootstrap_topics: BTreeSet<&'static str>,
+        bootstrap_stream_lifetime_ms: u64,
+    ) -> Result<Self, FipsSyncError> {
         validate_peer_count(&authorized_peers)?;
         let tcp = FipsTcpEndpoint::bind_with_capability(
             endpoint.clone(),
@@ -82,6 +97,7 @@ impl DriveControlRuntime {
             tcp,
             authorized_peers,
             bootstrap_topics,
+            bootstrap_stream_lifetime_ms,
             connections: HashMap::new(),
             active: BTreeMap::new(),
             inputs: HashMap::new(),
@@ -253,6 +269,7 @@ struct ControlActor {
     tcp: FipsTcpEndpoint,
     authorized_peers: BTreeSet<String>,
     bootstrap_topics: BTreeSet<&'static str>,
+    bootstrap_stream_lifetime_ms: u64,
     connections: HashMap<ConnectionId, TrackedConnection>,
     active: BTreeMap<String, ConnectionId>,
     inputs: HashMap<String, RecordDecoder>,
@@ -784,7 +801,7 @@ impl ControlActor {
             .filter(|(_, connection)| {
                 !self.authorized_peers.contains(&connection.peer)
                     && now_ms.saturating_sub(connection.opened_at_ms)
-                        >= BOOTSTRAP_STREAM_LIFETIME_MS
+                        >= self.bootstrap_stream_lifetime_ms
             })
             .map(|(id, connection)| (*id, connection.peer.clone()))
             .collect::<Vec<_>>();

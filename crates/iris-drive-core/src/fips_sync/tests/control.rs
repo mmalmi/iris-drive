@@ -20,6 +20,7 @@ fn control_poll_interval_is_idle_safe() {
         CONTROL_POLL_INTERVAL >= Duration::from_millis(250),
         "TCP/FIPS control polling below 250 ms keeps mobile runtimes busy while idle"
     );
+    assert_eq!(BOOTSTRAP_STREAM_LIFETIME_MS, 5_000);
 }
 
 #[tokio::test]
@@ -470,10 +471,12 @@ async fn disallowed_malformed_and_partial_streams_are_reset_and_release_capacity
     )
     .await;
 
-    let mut server = DriveControlRuntime::bind(
+    let bootstrap_lifetime_ms = 300;
+    let mut server = DriveControlRuntime::bind_with_lifetime(
         server_bound.native_endpoint.clone(),
         BTreeSet::new(),
         BTreeSet::from([APP_KEY_LINK_REQUEST_APP_TOPIC]),
+        bootstrap_lifetime_ms,
     )
     .await
     .unwrap();
@@ -541,7 +544,7 @@ async fn disallowed_malformed_and_partial_streams_are_reset_and_release_capacity
         &mut client,
         partial,
         None,
-        Duration::from_millis(BOOTSTRAP_STREAM_LIFETIME_MS + 2_000),
+        Duration::from_millis(bootstrap_lifetime_ms + 2_000),
     )
     .await;
 

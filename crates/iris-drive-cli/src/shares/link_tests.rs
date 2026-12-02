@@ -19,10 +19,11 @@ fn new_profile(dir: &Path, label: &str) -> Profile {
 fn sync(dir: &Path) {
     tokio::runtime::Runtime::new()
         .unwrap()
-        .block_on(iris_drive_core::network_sync::sync_once(
+        .block_on(iris_drive_core::network_sync::sync_once_with_options(
             dir,
             &[],
             Duration::from_secs(5),
+            iris_drive_core::NetworkSyncOptions::without_direct_fips_download(),
         ))
         .unwrap();
 }

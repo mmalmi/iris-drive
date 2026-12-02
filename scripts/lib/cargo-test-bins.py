@@ -12,7 +12,7 @@ import sys
 MODES = {"fast", "release-gate", "release-gate-prechecked"}
 RELEASE_GATE_CLI_TESTS = {"cli_e2e", "daemon_sync_matrix", "link_input_e2e"}
 PRECHECKED_CLI_TESTS = {"cli_e2e", "daemon_sync_matrix"}
-SERIAL_TESTS = {"daemon_sync_matrix"}
+BOUNDED_TESTS = {"daemon_sync_matrix": "5"}
 
 
 def select(mode: str, manifest_dir: str, kind: str, name: str) -> bool:
@@ -50,7 +50,7 @@ def main() -> int:
         manifest_dir = str(Path(manifest_path).parent) if manifest_path else ""
         if not select(mode, manifest_dir, kind, name):
             continue
-        threads = "1" if kind == "test" and name in SERIAL_TESTS else ""
+        threads = BOUNDED_TESTS.get(name, "") if kind == "test" else ""
         print(f"{name}-{kind}\t{manifest_dir}\t{exe}\t{threads}")
     return 0
 

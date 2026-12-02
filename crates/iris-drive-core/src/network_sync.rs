@@ -802,11 +802,13 @@ async fn download_roots(
             let mut block_config = config.clone();
             block_config.relays = report.relays.clone();
             match start_fips_block_sync(config_dir, &block_config).await {
-                Ok(fips) => match download_roots_over_fips(&fips, root_cid_strs, fips_policy).await
-                {
-                    Ok(download) => report.fips_download = Some(download),
-                    Err(error) => report.fips_download_error = Some(format!("{error:#}")),
-                },
+                Ok(fips) => {
+                    match download_roots_over_fips(&fips, root_cid_strs, fips_policy).await {
+                        Ok(download) => report.fips_download = Some(download),
+                        Err(error) => report.fips_download_error = Some(format!("{error:#}")),
+                    }
+                    let _ = fips.shutdown().await;
+                }
                 Err(error) => report.fips_download_error = Some(format!("{error:#}")),
             }
         }

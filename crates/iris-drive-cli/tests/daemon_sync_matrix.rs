@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 use hashtree_core::{Cid, LinkType, sha256, to_hex};
 use serde_json::Value;
 use tempfile::{TempDir, tempdir};
-use tokio::sync::Mutex;
+use tokio::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 mod support;
 
@@ -32,12 +32,12 @@ mod provider_harness;
 use support::{LocalBlossomServer, LocalNostrRelay, add_config_relay};
 
 const WAIT_TIMEOUT: Duration = Duration::from_mins(3);
-const POLL_INTERVAL: Duration = Duration::from_millis(250);
+const POLL_INTERVAL: Duration = Duration::from_millis(50);
 const REFRESH_VIEW_TIMEOUT: Duration = Duration::from_secs(30);
 const CLI_COMMAND_TIMEOUT: Duration = Duration::from_mins(1);
 const CLI_COMMAND_POLL_INTERVAL: Duration = Duration::from_millis(50);
-static LIVE_DAEMON_TEST_LOCK: std::sync::LazyLock<Mutex<()>> =
-    std::sync::LazyLock::new(|| Mutex::new(()));
+static LIVE_DAEMON_TEST_LOCK: std::sync::LazyLock<RwLock<()>> =
+    std::sync::LazyLock::new(|| RwLock::new(()));
 
 type DirSnapshot = BTreeMap<String, FileSnapshot>;
 
@@ -59,8 +59,12 @@ fn matrix_progress(label: impl AsRef<str>) {
     eprintln!("[daemon-sync-matrix] {}", label.as_ref());
 }
 
-async fn live_daemon_test_guard() -> tokio::sync::MutexGuard<'static, ()> {
-    LIVE_DAEMON_TEST_LOCK.lock().await
+async fn live_daemon_test_guard() -> RwLockReadGuard<'static, ()> {
+    LIVE_DAEMON_TEST_LOCK.read().await
+}
+
+async fn live_daemon_exclusive_test_guard() -> RwLockWriteGuard<'static, ()> {
+    LIVE_DAEMON_TEST_LOCK.write().await
 }
 
 fn bytes_per_second(bytes: u64, elapsed: Duration) -> u64 {
@@ -234,7 +238,7 @@ async fn live_daemons_sync_when_relay_drops_root_events_after_fips_connect() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn live_daemons_provider_write_viewer_to_viewer_latency_probe() {
-    let _guard = live_daemon_test_guard().await;
+    let _guard = live_daemon_exclusive_test_guard().await;
     let cluster = SyncCluster::start_three(Duration::ZERO).await;
     cluster.wait_until_authorized().await;
     cluster.wait_until_direct_peers_connected().await;
@@ -288,49 +292,6 @@ async fn live_daemons_provider_write_viewer_to_viewer_latency_probe() {
             cluster.debug_state_with_rerun_hint(),
         );
     }
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn live_daemons_initial_merge_existing_trees_from_both_peers() {
-    let _guard = live_daemon_test_guard().await;
-    let seed_files = vec![
-        SeedFile::new(
-            Client::Windows,
-            "seed/windows/alpha.txt",
-            b"already on windows",
-        ),
-        SeedFile::new(Client::Ubuntu, "seed/ubuntu/beta.txt", b"already on ubuntu"),
-        SeedFile::new(Client::Windows, "shared/same.txt", b"same bytes"),
-        SeedFile::new(
-            Client::Ubuntu,
-            "unicode/Raksmorgas-动作-Адрес.txt",
-            b"unicode path bytes",
-        ),
-    ];
-    let cluster = SyncCluster::start_with_options(SyncClusterOptions {
-        blossom_upload_delay: Duration::ZERO,
-        seed_files,
-        ..SyncClusterOptions::default()
-    })
-    .await;
-    cluster.wait_until_authorized().await;
-    cluster.wait_until_direct_peers_connected().await;
-
-    let mut expected = dir_snapshot(cluster.path(Client::Windows));
-    expected.extend(dir_snapshot(cluster.path(Client::Ubuntu)));
-    cluster
-        .wait_for_snapshot(&expected, "initial two-device merge")
-        .await;
-    cluster.assert_file(
-        Client::Ubuntu,
-        "seed/windows/alpha.txt",
-        b"already on windows",
-    );
-    cluster.assert_file(
-        Client::Windows,
-        "seed/ubuntu/beta.txt",
-        b"already on ubuntu",
-    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -484,8 +445,6 @@ async fn live_daemons_three_vm_macos_provider_changes_catch_up_without_source_on
 
 #[path = "daemon_sync_matrix/app_key_link_tests.rs"]
 mod app_key_link_tests;
-#[path = "daemon_sync_matrix/provider_visibility_tests.rs"]
-mod provider_visibility_tests;
 #[path = "daemon_sync_matrix/relayless_tests.rs"]
 mod relayless_tests;
 #[path = "daemon_sync_matrix/scenario_tests.rs"]

@@ -149,7 +149,7 @@ async fn restarted_drive_serves_valid_peer_announcements_without_relays_or_origi
     let reader = FipsPubsubClient::start(
         reader_bound.native_endpoint.clone(),
         FipsPubsubClientOptions {
-            query_timeout: Duration::from_secs(2),
+            query_timeout: Duration::from_millis(500),
             ..Default::default()
         },
     )

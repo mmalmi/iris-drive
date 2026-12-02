@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -30,7 +30,19 @@ pub(super) fn profile_roster_events_path(config_path: &Path) -> PathBuf {
 
 pub(super) fn load_profile_roster_events(
     config_path: &Path,
+    account: &crate::ProfileState,
+) -> Result<Vec<SignedNostrIdentityRosterOp>, ConfigError> {
+    load_profile_roster_events_with_known(
+        config_path,
+        Some(account.profile_id),
+        &account.profile_roster_ops,
+    )
+}
+
+fn load_profile_roster_events_with_known(
+    config_path: &Path,
     expected_profile_id: Option<NostrIdentityId>,
+    existing_ops: &[SignedNostrIdentityRosterOp],
 ) -> Result<Vec<SignedNostrIdentityRosterOp>, ConfigError> {
     let path = profile_roster_events_path(config_path);
     if !path.exists() {
@@ -45,6 +57,7 @@ pub(super) fn load_profile_roster_events(
     Ok(known_profile_roster_ops_from_events(
         &store.events,
         expected_profile_id.or(store.profile_id),
+        existing_ops,
     ))
 }
 
@@ -54,13 +67,15 @@ pub(super) fn save_profile_roster_events(
     ops: &[SignedNostrIdentityRosterOp],
 ) -> Result<(), ConfigError> {
     let path = profile_roster_events_path(config_path);
-    let mut events = if path.exists() {
-        let raw = fs::read_to_string(&path)?;
-        serde_json::from_str::<ProfileRosterEventStore>(&raw)
-            .map_or_else(|_| Vec::new(), |store| store.events)
+    let existing_raw = if path.exists() {
+        Some(fs::read_to_string(&path)?)
     } else {
-        Vec::new()
+        None
     };
+    let mut events = existing_raw
+        .as_deref()
+        .and_then(|raw| serde_json::from_str::<ProfileRosterEventStore>(raw).ok())
+        .map_or_else(Vec::new, |store| store.events);
     events.extend(ops.iter().map(|op| op.event_json.clone()));
     events = dedupe_event_json(events);
     let store = ProfileRosterEventStore {
@@ -68,11 +83,14 @@ pub(super) fn save_profile_roster_events(
         profile_id: Some(profile_id),
         events,
     };
+    let raw = serde_json::to_string_pretty(&store)
+        .map_err(|error| ConfigError::Serialize(error.to_string()))?;
+    if existing_raw.as_deref() == Some(raw.as_str()) {
+        return Ok(());
+    }
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let raw = serde_json::to_string_pretty(&store)
-        .map_err(|error| ConfigError::Serialize(error.to_string()))?;
     crate::atomic_file::atomic_write(&path, raw.as_bytes())?;
     Ok(())
 }
@@ -91,9 +109,17 @@ pub(super) fn merge_profile_roster_ops(
 fn known_profile_roster_ops_from_events(
     events: &[String],
     expected_profile_id: Option<NostrIdentityId>,
+    existing_ops: &[SignedNostrIdentityRosterOp],
 ) -> Vec<SignedNostrIdentityRosterOp> {
+    let existing_json: HashSet<&str> = existing_ops
+        .iter()
+        .map(|op| op.event_json.as_str())
+        .collect();
     let mut by_id = BTreeMap::new();
     for event_json in events {
+        if existing_json.contains(event_json.as_str()) {
+            continue;
+        }
         let Ok(event) = Event::from_json(event_json) else {
             continue;
         };
@@ -118,4 +144,81 @@ fn dedupe_event_json(events: Vec<String>) -> Vec<String> {
         by_key.insert(key, event_json);
     }
     by_key.into_values().collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Profile;
+    use tempfile::tempdir;
+
+    #[test]
+    fn save_skips_unchanged_sidecar_and_repairs_or_updates_changes() {
+        let dir = tempdir().unwrap();
+        let config_path = crate::paths::config_path_in(dir.path());
+        let mut profile = Profile::create(dir.path(), Some("Laptop".into())).unwrap();
+        let profile_id = profile.state.profile_id;
+        let sidecar = profile_roster_events_path(&config_path);
+
+        save_profile_roster_events(&config_path, profile_id, &profile.state.profile_roster_ops)
+            .unwrap();
+        #[cfg(unix)]
+        let initial_ino = {
+            use std::os::unix::fs::MetadataExt as _;
+            fs::metadata(&sidecar).unwrap().ino()
+        };
+
+        // Saving identical ops skips the atomic rewrite + fsync.
+        save_profile_roster_events(&config_path, profile_id, &profile.state.profile_roster_ops)
+            .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt as _;
+            assert_eq!(fs::metadata(&sidecar).unwrap().ino(), initial_ino);
+        }
+
+        // Known ops are not re-verified when already present in config, while
+        // missing ops are still recovered from the sidecar.
+        assert_eq!(
+            load_profile_roster_events_with_known(
+                &config_path,
+                Some(profile_id),
+                &profile.state.profile_roster_ops,
+            )
+            .unwrap()
+            .len(),
+            0
+        );
+        assert_eq!(
+            load_profile_roster_events_with_known(&config_path, Some(profile_id), &[])
+                .unwrap()
+                .len(),
+            profile.state.profile_roster_ops.len()
+        );
+
+        // Corrupted sidecar content is rewritten cleanly on save.
+        fs::write(&sidecar, "{ corrupted").unwrap();
+        save_profile_roster_events(&config_path, profile_id, &profile.state.profile_roster_ops)
+            .unwrap();
+        assert_eq!(
+            load_profile_roster_events_with_known(&config_path, Some(profile_id), &[])
+                .unwrap()
+                .len(),
+            profile.state.profile_roster_ops.len()
+        );
+
+        // Adding a new roster op updates the sidecar.
+        let phone = nostr_sdk::Keys::generate().public_key().to_hex();
+        profile
+            .approve_app_key(&phone, Some("Phone".into()))
+            .unwrap();
+        save_profile_roster_events(&config_path, profile_id, &profile.state.profile_roster_ops)
+            .unwrap();
+        assert_eq!(
+            load_profile_roster_events_with_known(&config_path, Some(profile_id), &[])
+                .unwrap()
+                .len(),
+            profile.state.profile_roster_ops.len()
+        );
+    }
 }

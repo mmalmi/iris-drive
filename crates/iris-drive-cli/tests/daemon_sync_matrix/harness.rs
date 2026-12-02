@@ -31,6 +31,7 @@ struct SyncCluster {
     windows_gateway_port: u16,
     ubuntu_gateway_port: u16,
     macos_gateway_port: Option<u16>,
+    local_rendezvous_port: u16,
     windows_daemon: Option<DaemonChild>,
     ubuntu_daemon: Option<DaemonChild>,
     macos_daemon: Option<DaemonChild>,
@@ -78,6 +79,7 @@ impl SyncCluster {
         let windows_fips_port = unused_udp_loopback_port();
         let ubuntu_fips_port = unused_udp_loopback_port();
         let macos_fips_port = include_macos.then(unused_udp_loopback_port);
+        let local_rendezvous_port = unused_udp_loopback_port();
 
         configure_local_blossom(windows_cfg.path(), &blossom.url);
         configure_local_blossom(ubuntu_cfg.path(), &blossom.url);
@@ -149,32 +151,35 @@ impl SyncCluster {
             run_json(config.path(), &["import", work.path().to_str().unwrap()]);
         }
 
-        let windows_daemon = Some(DaemonChild::spawn_with_fips_peers(
+        let windows_daemon = Some(DaemonChild::spawn_with_fips_peers_and_rendezvous(
             windows_cfg.path(),
             &relay.url,
             windows_cfg.path().join("win.log"),
             windows_gateway_port,
             windows_fips_port,
             &static_fips_peers_except(Client::Windows, &fips_peers),
+            local_rendezvous_port,
         ));
-        let ubuntu_daemon = Some(DaemonChild::spawn_with_fips_peers(
+        let ubuntu_daemon = Some(DaemonChild::spawn_with_fips_peers_and_rendezvous(
             ubuntu_cfg.path(),
             &relay.url,
             ubuntu_cfg.path().join("ubuntu.log"),
             ubuntu_gateway_port,
             ubuntu_fips_port,
             &static_fips_peers_except(Client::Ubuntu, &fips_peers),
+            local_rendezvous_port,
         ));
         let macos_daemon =
             if let (Some(config), Some(gateway_port)) = (macos_cfg.as_ref(), macos_gateway_port) {
                 let fips_port = macos_fips_port.expect("macos FIPS port");
-                Some(DaemonChild::spawn_with_fips_peers(
+                Some(DaemonChild::spawn_with_fips_peers_and_rendezvous(
                     config.path(),
                     &relay.url,
                     config.path().join("macos.log"),
                     gateway_port,
                     fips_port,
                     &static_fips_peers_except(Client::MacOS, &fips_peers),
+                    local_rendezvous_port,
                 ))
             } else {
                 None
@@ -194,6 +199,7 @@ impl SyncCluster {
             windows_gateway_port,
             ubuntu_gateway_port,
             macos_gateway_port,
+            local_rendezvous_port,
             windows_daemon,
             ubuntu_daemon,
             macos_daemon,
@@ -493,6 +499,7 @@ impl SyncCluster {
     }
 
     async fn wait_for_convergence_from(&self, client: Client, label: &str) {
+        self.refresh_view_until_available(client, label).await;
         let expected = visible_dir_snapshot(self.path(client));
         self.wait_for_visible_snapshot(&expected, label).await;
     }
@@ -714,11 +721,12 @@ impl SyncCluster {
             ),
         };
         assert!(slot.is_none(), "daemon is already running");
-        *slot = Some(DaemonChild::spawn(
+        *slot = Some(DaemonChild::spawn_with_rendezvous(
             config_dir,
             &self.relay.url,
             log_path,
             gateway_port,
+            self.local_rendezvous_port,
         ));
     }
 

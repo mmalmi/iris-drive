@@ -81,21 +81,14 @@ impl SyncCluster {
         log_start: usize,
         operation: &str,
     ) -> String {
-        let root = self
-            .provider_command_published_root(
-                client,
-                &value,
-                previous_root.as_deref(),
-                log_start,
-                &format!("{} {operation} import", client.label()),
-            )
-            .await;
-        self.refresh_view_until_available(
+        self.provider_command_published_root(
             client,
-            &format!("{} {operation} refresh", client.label()),
+            &value,
+            previous_root.as_deref(),
+            log_start,
+            &format!("{} {operation} import", client.label()),
         )
-        .await;
-        root
+        .await
     }
 
     async fn provider_command_published_root(
@@ -140,10 +133,17 @@ impl SyncCluster {
     }
 
     fn status_current_root(&self, client: Client) -> Option<String> {
-        let status = run_json_result(self.config_path(client), &["status"]).ok()?;
-        status["hashtree"]["current_root_cid"]
-            .as_str()
-            .map(ToOwned::to_owned)
+        let config_path = iris_drive_core::paths::config_path_in(self.config_path(client));
+        let config =
+            iris_drive_core::AppConfig::load_or_default_cached_profile(config_path).ok()?;
+        let drive = config.drive(iris_drive_core::PRIMARY_DRIVE_ID)?;
+        drive.last_root_cid.clone().or_else(|| {
+            config
+                .profile
+                .as_ref()
+                .and_then(|profile| drive.app_key_roots.get(&profile.app_key_pubkey))
+                .map(|root| root.root_cid.clone())
+        })
     }
 }
 

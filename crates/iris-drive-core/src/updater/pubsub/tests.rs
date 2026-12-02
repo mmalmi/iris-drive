@@ -112,8 +112,31 @@ async fn shared_updater_routes_to_release_author_through_transit() {
     .await
     .unwrap();
     update_routes.set_application_peers(Vec::new()).unwrap();
-    let resolver = PubsubRootResolver::new(provider, Duration::from_secs(8));
-    let observed = resolver.resolve(&reference.resolver_key()).await;
+    tokio::time::timeout(Duration::from_secs(8), async {
+        loop {
+            let peers = transit.peers().await.unwrap();
+            let publisher_connected = peers
+                .iter()
+                .any(|p| p.connected && p.npub == publisher_endpoint.npub());
+            let app_connected = peers
+                .iter()
+                .any(|p| p.connected && p.npub == app_endpoint.npub());
+            if publisher_connected && app_connected {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("transit peer links did not establish");
+    let resolver = PubsubRootResolver::new(provider, Duration::from_millis(500));
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
+    let observed = loop {
+        let result = resolver.resolve(&reference.resolver_key()).await;
+        if result.as_ref().is_ok_and(Option::is_some) || tokio::time::Instant::now() >= deadline {
+            break result;
+        }
+    };
     let direct_provider_link = app_endpoint
         .peers()
         .await

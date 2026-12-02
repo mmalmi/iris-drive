@@ -77,7 +77,7 @@ JSON
     ;;
   "fake-core-test:") lane=core-tests; group=rust ;;
   "fake-cli-e2e:") lane=cli-tests; group=rust ;;
-  "fake-daemon-sync:--test-threads=1") lane=daemon-tests; group=rust ;;
+  "fake-daemon-sync:--test-threads=5") lane=daemon-tests; group=rust ;;
   "cargo:build --locked --workspace --release")
     for expected in release-workflow-tests local-release-tests fmt structure rust-compile core-tests cli-tests daemon-tests; do
       if [[ "\${IRIS_DRIVE_RELEASE_GATE_FAST_PRECHECKED:-0}" == "1" ]]; then

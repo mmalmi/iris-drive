@@ -1244,7 +1244,7 @@ echo "$DERIVED_DATA"
                         self.assertIn(fast_check, calls)
                 self.assertIn("cargo test --locked --workspace --no-run", calls)
                 self.assertIn("test-bin cli-e2e", calls)
-                self.assertIn("test-bin daemon-sync-matrix --test-threads=1", calls)
+                self.assertIn("test-bin daemon-sync-matrix --test-threads=5", calls)
                 self.assertIn("cargo build --locked --workspace --release", calls)
 
     def test_verify_full_reuses_fast_checks_only_after_success(self) -> None:

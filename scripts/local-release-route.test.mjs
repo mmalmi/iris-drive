@@ -26,6 +26,12 @@ test('the hosted products workflow still produces what staging downloads and ver
   assert.ok(workflow.includes(`/build-tools/${androidBuildToolsVersion}/apksigner`), 'signing uses the hosted build-tools version')
   const builder = read('scripts/build-hosted-products.mjs')
   assert.ok(builder.includes('`${platform}-products.tar.gz`') && builder.includes('build-receipt.json'))
+  assert.doesNotMatch(workflow, /source\/linux\/target/, 'Linux build reuses shared source/target cache')
+  assert.match(workflow, /path: ~\/\.gradle\/caches/, 'Android hosted build caches Gradle dependencies')
+  const localRelease = read('scripts/local-release.mjs')
+  const linuxBlock = localRelease.match(/function buildLinuxArtifacts[\s\S]*?\nfunction androidSigningIsComplete/)?.[0] ?? ''
+  assert.match(linuxBlock, /'--target', targetTriple, '--manifest-path', join\(repoRoot, 'linux', 'Cargo\.toml'\)/)
+  assert.match(linuxBlock, /stageLinuxDebBinary\(\{ sourcePath: linuxAppPath, name: 'iris-drive'/)
   assert.match(read('scripts/ios-build'), /IRIS_DRIVE_IOS_HOSTED_PRODUCT_DIR/)
   for (const command of Object.keys(iosPhases)) accessSync(join(root, 'scripts', command), constants.X_OK)
 })

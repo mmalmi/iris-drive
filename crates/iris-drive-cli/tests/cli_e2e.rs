@@ -20,7 +20,7 @@ use support::{LocalBlossomServer, LocalNostrRelay, add_config_relay, configure_l
 
 fn idrive(dir: &std::path::Path) -> Command {
     let mut cmd = Command::cargo_bin("idrive").unwrap();
-    cmd.env("IRIS_DRIVE_CONFIG_DIR", dir);
+    cmd.envs(support::isolated_fips_env(dir));
     cmd
 }
 

@@ -599,3 +599,22 @@ impl PausedRelayQueries {
         self.entered.recv_timeout(Duration::from_secs(5)).unwrap();
     }
 }
+
+#[allow(dead_code)]
+pub fn isolated_fips_env(dir: &std::path::Path) -> Vec<(&'static str, std::ffi::OsString)> {
+    vec![
+        ("IRIS_DRIVE_CONFIG_DIR", dir.as_os_str().to_os_string()),
+        (
+            "HTREE_CONFIG_DIR",
+            dir.join("shared-hashtree-config").into_os_string(),
+        ),
+        ("IRIS_DRIVE_FIPS_ENABLE_BOOTSTRAP", "false".into()),
+        ("IRIS_DRIVE_FIPS_ENABLE_LAN_DISCOVERY", "false".into()),
+        ("IRIS_DRIVE_FIPS_ENABLE_LOCAL_RENDEZVOUS", "false".into()),
+        ("IRIS_DRIVE_FIPS_ENABLE_NOSTR_DISCOVERY", "false".into()),
+        ("IRIS_DRIVE_FIPS_ENABLE_MESH_PUBSUB", "false".into()),
+        ("IRIS_DRIVE_FIPS_ENABLE_WEBRTC", "false".into()),
+        ("IRIS_FIPS_WEBSOCKET_SEED_URLS", String::new().into()),
+        ("IRIS_DRIVE_FIPS_STATIC_PEERS", String::new().into()),
+    ]
+}

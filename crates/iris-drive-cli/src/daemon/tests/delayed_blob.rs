@@ -88,7 +88,11 @@ async fn delayed_peer_download() {
             .contains(&source_key.pubkey_hex()),
         "delayed peer fixture must authorize its source in the signed profile roster"
     );
-    let source_store = Arc::new(DelayedStore(MemoryStore::new()));
+    let (release_tx, release_rx) = tokio::sync::watch::channel(false);
+    let source_store = Arc::new(DelayedStore {
+        store: MemoryStore::new(),
+        release: release_rx,
+    });
     let source_tree = HashTree::new(HashTreeConfig::new(source_store.clone()));
     let bytes = b"a valid peer response that arrives after the old three-second cutoff";
     let (root, _) = source_tree.put(bytes).await.unwrap();
@@ -122,7 +126,16 @@ async fn delayed_peer_download() {
             .await
             .map_err(|error| error.to_string())
     });
-    let blossom = Box::pin(async { Err("Blossom has no copy".to_string()) });
+    let blossom = Box::pin(async move {
+        // Return the Blossom miss first, then release the peer's response shortly
+        // afterwards so the race has definitely observed the backup failure while
+        // the peer download is still in flight.
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            let _ = release_tx.send(true);
+        });
+        Err("Blossom has no copy".to_string())
+    });
     let outcome = first_successful_block_download(Some(fips), Some(blossom)).await;
     reader.shutdown_endpoint().await.unwrap();
     source.shutdown_endpoint().await.unwrap();
@@ -137,29 +150,31 @@ async fn delayed_peer_download() {
     assert_eq!(tree.get(&root, None).await.unwrap().unwrap(), bytes);
 }
 
-struct DelayedStore(MemoryStore);
+struct DelayedStore {
+    store: MemoryStore,
+    release: tokio::sync::watch::Receiver<bool>,
+}
 
 #[async_trait]
 impl Store for DelayedStore {
     async fn put(&self, hash: Hash, data: Vec<u8>) -> Result<bool, StoreError> {
-        self.0.put(hash, data).await
+        self.store.put(hash, data).await
     }
 
     async fn get(&self, hash: &Hash) -> Result<Option<Vec<u8>>, StoreError> {
-        let data = self.0.get(hash).await?;
+        let data = self.store.get(hash).await?;
         if data.is_some() {
-            // Model bytes arriving within the transport's ten-second search
-            // window, but after the obsolete before-Blossom deadline.
-            tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+            let mut release = self.release.clone();
+            let _ = release.wait_for(|ready| *ready).await;
         }
         Ok(data)
     }
 
     async fn has(&self, hash: &Hash) -> Result<bool, StoreError> {
-        self.0.has(hash).await
+        self.store.has(hash).await
     }
 
     async fn delete(&self, hash: &Hash) -> Result<bool, StoreError> {
-        self.0.delete(hash).await
+        self.store.delete(hash).await
     }
 }
