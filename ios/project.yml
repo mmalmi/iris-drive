@@ -89,6 +89,7 @@ targets:
       - path: Sources/IrisDriveShareUpload.swift
       - path: Sources/IrisDriveNativeCore.swift
       - path: FileProvider/FileProviderStorage.swift
+      - path: FileProvider/DriveProviderThumbnail.swift
       - path: FileProvider/FileProviderItem.swift
     settings:
       base:

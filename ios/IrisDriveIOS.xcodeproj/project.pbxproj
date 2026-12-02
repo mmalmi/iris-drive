@@ -47,6 +47,7 @@
 		6D070FE16A7563F4606BA7A6 /* IrisDriveNativeCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A215568D3B9E51946DE326 /* IrisDriveNativeCore.swift */; };
 		6D1D9D55F60F25701702EE14 /* IrisDriveBackupViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2262CD0A76753FF6C6D773B /* IrisDriveBackupViews.swift */; };
 		7046184AD7A36A251D4BFED6 /* DriveProviderThumbnail.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0641ED3A7B83068EAD9F48A7 /* DriveProviderThumbnail.swift */; };
+		72BC1E3579CB319EB10F6557 /* DriveProviderThumbnail.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0641ED3A7B83068EAD9F48A7 /* DriveProviderThumbnail.swift */; };
 		72E63AFAFBA1D302B2CEBA08 /* IrisDrivePhotoBackup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AFAFBCCA53880654AA26EBE /* IrisDrivePhotoBackup.swift */; };
 		7416D3315363238D639AFF6E /* IrisDriveContentLinkDialog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 380C73AB07C0999D07F8E4ED /* IrisDriveContentLinkDialog.swift */; };
 		777C09C0F28FE77E52858395 /* PhysicalLinkUSBFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77EF1FC24BC2687673953EF2 /* PhysicalLinkUSBFixture.swift */; };
@@ -712,6 +713,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				72BC1E3579CB319EB10F6557 /* DriveProviderThumbnail.swift in Sources */,
 				43ED8C459203E2A04C503823 /* FileProviderItem.swift in Sources */,
 				89D8B799C3537B200EACD87A /* FileProviderStorage.swift in Sources */,
 				42DC352648243213A7638096 /* IrisDriveNativeCore.swift in Sources */,
