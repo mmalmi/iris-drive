@@ -6,6 +6,10 @@
   "name": "Iris Drive",
   "summary": "Sync private files across your devices.",
   "description": "Open My Drive in Finder, File Explorer or your Linux file manager. Add a document on one linked device and open it on another. You approve each new device that joins your drive.\n\nShare a folder with someone and choose whether they can view its files or edit them. You can also mirror a local folder into My Drive. Removing a file from the original folder keeps the copy in your drive.\n\nThe screenshot shows My Drive in Finder on macOS.",
+  "icon": {
+    "file": "media/iris-drive.png",
+    "url": "https://cdn.zapstore.dev/0d1f76566318f164a09c0b744face0dbecdcc319454f45417877936057506d94"
+  },
   "images": [
     {
       "file": "media/macos-finder.webp",

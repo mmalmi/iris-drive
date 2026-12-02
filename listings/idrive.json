@@ -5,5 +5,9 @@
   "id": "idrive",
   "name": "idrive",
   "summary": "Manage Iris Drive from the command line.",
-  "description": "Import a folder into My Drive, run the sync daemon and check which devices are connected. From the terminal you can approve a new device, share a folder and manage who can edit it.\n\nUse idrive mirror add to copy a local folder into My Drive and idrive mirror list to check its status. Removing a source file keeps the saved copy in My Drive."
+  "description": "Import a folder into My Drive, run the sync daemon and check which devices are connected. From the terminal you can approve a new device, share a folder and manage who can edit it.\n\nUse idrive mirror add to copy a local folder into My Drive and idrive mirror list to check its status. Removing a source file keeps the saved copy in My Drive.",
+  "icon": {
+    "file": "media/iris-drive.png",
+    "url": "https://cdn.zapstore.dev/0d1f76566318f164a09c0b744face0dbecdcc319454f45417877936057506d94"
+  }
 }
