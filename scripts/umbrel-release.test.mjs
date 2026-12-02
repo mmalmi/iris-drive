@@ -85,6 +85,7 @@ test('writeBundle creates all required files and refuses overwrite', () => {
     assert.equal(readFileSync(join(out, 'IMAGE.txt'), 'utf8').trim(), SAMPLE_REF)
     assert.match(readFileSync(join(out, 'docker-compose.yml'), 'utf8'), /APP_HOST: iris-drive_web_1/)
     assert.match(readFileSync(join(out, 'umbrel-app.yml'), 'utf8'), /id: iris-drive/)
+    assert.equal(readFileSync(join(out, 'data', '.gitkeep'), 'utf8'), '')
     assert.throws(() => writeBundle({ imageRef: SAMPLE_REF, outputDir: out, tag: 'v0.1.53' }))
   } finally {
     rmSync(tempRoot, { force: true, recursive: true })

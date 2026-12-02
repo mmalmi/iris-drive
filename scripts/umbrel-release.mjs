@@ -359,6 +359,8 @@ export function writeBundle({ imageRef, outputDir, publication = null, tag }) {
   const temporary = mkdtempSync(join(parent, `.${basename(outputDir)}.`))
   let completed = false
   try {
+    mkdirSync(join(temporary, 'data'), { recursive: true })
+    writeFileSync(join(temporary, 'data', '.gitkeep'), '')
     copyFileSync(baseIconPath, join(temporary, 'icon.svg'))
     copyFileSync(baseExportsPath, join(temporary, 'exports.sh'))
     writeFileSync(join(temporary, 'README.md'), renderBundleReadme({ imageRef, tag }))
