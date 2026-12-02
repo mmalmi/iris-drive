@@ -80,7 +80,7 @@ case "$tool:$RUNNER_OS" in
     ln -s pnpm.cjs "$bin/pnpm"
     ;;
   cargo-deb:*)
-    cargo install --locked --jobs 2 --path "$work/cargo-deb-3.8.0" --root "$work"
+    cargo install --locked --jobs "${CARGO_BUILD_JOBS:-4}" --path "$work/cargo-deb-3.8.0" --root "$work"
     bin="$work/bin"
     ;;
 esac

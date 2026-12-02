@@ -48,7 +48,7 @@ import { assertSignedTeam, selectMacosSigningIdentity } from './macos-signing-id
 import { releaseToolsEnv } from './release-tools.mjs'
 import { providerPublishEnv, requireProviderReady, verifyProviderHead } from './release-head-provider.mjs'
 import { stageHostedProduct } from './stage-hosted-product.mjs'
-import { loadReleaseEnv } from './release-env.mjs'
+import { loadReleaseEnv, runCommandAsync } from './release-env.mjs'
 import { ascAuth } from './asc-auth.mjs'
 import { preflightUmbrelPublication, publishUmbrelFromReleaseEnv } from './umbrel-release.mjs'
 import {
@@ -1256,7 +1256,7 @@ function resolveZapstoreSignWith(env) {
   return readFileSync(keyPath, 'utf8').trim()
 }
 
-function publishZapstore({ env, tag, assetDir, dryRun, plannedAssetNames = [] }) {
+async function publishZapstore({ env, tag, assetDir, dryRun, plannedAssetNames = [] }) {
   const signWith = resolveZapstoreSignWith(env)
   const zapstoreYaml = join(repoRoot, 'zapstore.yaml')
   const normalizedTag = normalizeTag(tag)
@@ -1276,10 +1276,11 @@ function publishZapstore({ env, tag, assetDir, dryRun, plannedAssetNames = [] })
   }
   mkdirSync(distDir, { recursive: true })
   linkOrCopyFile(plan.apkPath, plan.releaseSourcePath)
-  run(
+  await runCommandAsync(
     'zsp',
     ['publish', '--quiet', '--skip-preview', '--overwrite-release', zapstoreYaml],
     {
+      cwd: repoRoot,
       dryRun,
       env: { ...env, SIGN_WITH: plan.signWith },
     },
@@ -1375,12 +1376,14 @@ async function main() {
         dryRun: options.dryRun,
       })
     }
-    if (!options.draft) run('haps', [...hapsArgs, '--publish'], { env: toolEnv, dryRun: options.dryRun })
-    if (!options.draft && !options.skipZapstore) {
-      publishZapstore({ env, tag, assetDir, dryRun: options.dryRun, plannedAssetNames })
-    }
-    if (!options.draft && !options.skipUmbrel) {
-      await publishUmbrelFromReleaseEnv({ env, tag, assetDir, dryRun: options.dryRun })
+    if (!options.draft) {
+      const publishers = [
+        () => runCommandAsync('haps', [...hapsArgs, '--publish'], { cwd: repoRoot, env: toolEnv, dryRun: options.dryRun }),
+        ...(!options.skipZapstore ? [() => publishZapstore({ env, tag, assetDir, dryRun: options.dryRun, plannedAssetNames })] : []),
+        ...(!options.skipUmbrel ? [() => publishUmbrelFromReleaseEnv({ env, tag, assetDir, dryRun: options.dryRun })] : []),
+      ]
+      if (options.dryRun) { for (const publish of publishers) await publish() }
+      else await Promise.all(publishers.map((publish) => publish()))
     }
   } else if (!options.dryRun) {
     console.log(`Staged ${tag} at ${stageDir}`)

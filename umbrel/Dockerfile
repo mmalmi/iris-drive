@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
 
-FROM node:24-bookworm@sha256:cc20f01f0ea153efb1ec65804424f45637920784bba93874171d228c386fcb5f AS web-builder
+FROM --platform=$BUILDPLATFORM node:24-bookworm@sha256:cc20f01f0ea153efb1ec65804424f45637920784bba93874171d228c386fcb5f AS web-builder
 WORKDIR /work/web/control-panel
 
 COPY web/control-panel/package.json web/control-panel/pnpm-lock.yaml ./

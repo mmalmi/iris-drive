@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 
-export const labRevision = '9bb0e9361afa6b2b031c243af21cebbdefa1de4e'
+export const labRevision = '5c9262b616dce431a00e8f94b6b7ee593f2b0ce0'
 
 export function validateMeshReceipt(receipt, commit) {
   if (!/^[0-9a-f]{40}$/.test(commit) || receipt?.schema_version !== 1

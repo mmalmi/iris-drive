@@ -1,7 +1,7 @@
 // Local release settings for scripts that run from a linked release worktree.
 // The ignored .env.*.local files live in the main checkout, so read them from
 // there as well as from the release checkout itself.
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { parseEnvFile } from './local-release-lib.mjs'
@@ -57,6 +57,22 @@ export function runTool(command, args, { env = process.env, cwd, encoding = 'utf
     throw new Error(`${basename(command)} exited ${result.status ?? result.error?.code ?? result.signal}`)
   }
   return result.stdout
+}
+
+export function runCommandAsync(command, args, {
+  cwd, displayArgs = args, dryRun = false, env = process.env,
+} = {}) {
+  const quote = (arg) => (/[^\w./:@=-]/.test(String(arg)) ? JSON.stringify(String(arg)) : String(arg))
+  console.log(`$ ${[command, ...displayArgs].map(quote).join(' ')}`)
+  if (dryRun) return Promise.resolve('')
+  return new Promise((resolvePromise, reject) => {
+    const child = spawn(command, args, { cwd, env, stdio: 'inherit' })
+    child.on('error', reject)
+    child.on('close', (code, signal) => {
+      if (code === 0) resolvePromise('')
+      else reject(new Error(`${command} exited with status ${code ?? signal ?? 'unknown'}`))
+    })
+  })
 }
 
 export function gitHubRepository(repoRoot, remote = 'github') {

@@ -89,13 +89,6 @@ jobs:
     with:
       commit: ${{ inputs.commit }}
       product_run: ${{ inputs.release_run }}
-  linux-catalog-check:
-    if: inputs.platform == 'linux' || inputs.platform == 'release' || inputs.platform == 'all'
-    needs: products
-    uses: ./.github/workflows/release-catalog-check.yml
-    with:
-      commit: ${{ inputs.commit }}
-      product_run: ${{ github.run_id }}
   ios-check:
     if: inputs.platform == 'ios-check'
     uses: ./.github/workflows/release-ios-check.yml
@@ -197,10 +190,23 @@ jobs:
           python3 -B build-inputs/scripts/android-release-inputs.py --install \
             --work "$RUNNER_TEMP/iris-android" --rust-work "$RUNNER_TEMP/iris-rust"
           test -x "$RUNNER_TEMP/iris-android/sdk/build-tools/36.0.0/apksigner"
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        if: matrix.platform == 'linux'
+        id: cargo-deb-cache
+        with:
+          path: ~/.cache/iris-drive-cargo-deb
+          key: drive-cargo-deb-3.8.0-${{ runner.arch }}-201780f7056812fe4d8078b2772c1a222c56fa924cd2aafa1aaf74ff2777e188
       - name: Install verified Debian packager
         if: matrix.platform == 'linux'
         shell: bash
-        run: bash tooling/scripts/hosted-tool-archives.sh cargo-deb
+        run: |
+          if [[ -x "$HOME/.cache/iris-drive-cargo-deb/bin/cargo-deb" ]]; then
+            printf '%s\n' "$HOME/.cache/iris-drive-cargo-deb/bin" >> "$GITHUB_PATH"
+          else
+            bash tooling/scripts/hosted-tool-archives.sh cargo-deb
+            mkdir -p "$HOME/.cache/iris-drive-cargo-deb/bin"
+            cp "$(tail -n 1 "$GITHUB_PATH")/cargo-deb" "$HOME/.cache/iris-drive-cargo-deb/bin/cargo-deb"
+          fi
       - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         id: cache
         with:
@@ -250,3 +256,29 @@ jobs:
         with:
           path: ~/.gradle/caches
           key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        if: ${{ !cancelled() && matrix.platform == 'linux' && steps.cargo-deb-cache.outputs.cache-hit != 'true' }}
+        with:
+          path: ~/.cache/iris-drive-cargo-deb
+          key: ${{ steps.cargo-deb-cache.outputs.cache-primary-key }}
+      - name: Verify the catalog with the packaged Linux bridge
+        if: matrix.platform == 'linux' && (inputs.platform == 'linux' || inputs.platform == 'release' || inputs.platform == 'all')
+        env:
+          PRODUCT_INPUTS: ${{ github.workspace }}/products
+          CHECK_OUTPUT: ${{ github.workspace }}/catalog-check
+        shell: bash
+        run: |
+          bash tooling/scripts/hosted-tool-archives.sh pnpm
+          export PATH="$(tail -n 1 "$GITHUB_PATH"):$PATH"
+          node tooling/scripts/release-tools.mjs install
+          mkdir -p "$CHECK_OUTPUT"
+          node tooling/scripts/check-hosted-catalog.mjs 2>&1 | tee "$CHECK_OUTPUT/catalog.log"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always() && matrix.platform == 'linux' && (inputs.platform == 'linux' || inputs.platform == 'release' || inputs.platform == 'all')
+        with:
+          name: catalog-check-${{ env.SOURCE_COMMIT }}
+          path: |
+            catalog-check/receipt.json
+            catalog-check/catalog.log
+          if-no-files-found: ignore
+          retention-days: 7

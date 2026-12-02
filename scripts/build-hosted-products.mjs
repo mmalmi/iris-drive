@@ -158,7 +158,7 @@ if (platform.startsWith('macos') || platform.startsWith('ios')) {
   env = { ...env, CARGO_TARGET_DIR: join(root, 'target') }
   run('gradle', ['-p', join(root, 'android'), '--no-daemon', `--max-workers=${buildJobs}`,
     `-PirisDriveVersionName=${version}`, `-PirisDriveVersionCode=${release.buildNumberFromVersion(version)}`,
-    ':app:assembleRelease', ':app:bundleRelease', ':app:assembleUiTest', ':app:assembleUiTestAndroidTest'])
+    ':app:assembleRelease', ':app:bundleRelease', ':app:assembleUiTest'])
   helper.assertNoPrivateBuildMetadata([join(root, 'android/app/src/main/jniLibs/arm64-v8a/libiris_drive_app_core.so')], env, { repoRoot: root })
   cpSync(join(root, 'android/app/build/outputs/apk'), join(payload, 'apk'), { recursive: true })
   cpSync(join(root, 'android/app/build/outputs/bundle'), join(payload, 'bundle'), { recursive: true })

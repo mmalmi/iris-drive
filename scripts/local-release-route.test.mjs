@@ -28,6 +28,10 @@ test('the hosted products workflow still produces what staging downloads and ver
   assert.ok(builder.includes('`${platform}-products.tar.gz`') && builder.includes('build-receipt.json'))
   assert.doesNotMatch(workflow, /source\/linux\/target/, 'Linux build reuses shared source/target cache')
   assert.match(workflow, /path: ~\/\.gradle\/caches/, 'Android hosted build caches Gradle dependencies')
+  assert.match(workflow, /path: ~\/\.cache\/iris-drive-cargo-deb/, 'Linux hosted build caches verified cargo-deb')
+  assert.doesNotMatch(workflow, /\blinux-catalog-check:/, 'Catalog check runs inline in linux job instead of waiting on all platforms')
+  assert.match(workflow, /check-hosted-catalog\.mjs/, 'Linux hosted job runs the catalog check directly')
+  assert.doesNotMatch(builder, /:app:assembleUiTestAndroidTest/, 'Android hosted product build skips unused instrumentation test APK')
   const localRelease = read('scripts/local-release.mjs')
   const linuxBlock = localRelease.match(/function buildLinuxArtifacts[\s\S]*?\nfunction androidSigningIsComplete/)?.[0] ?? ''
   assert.match(linuxBlock, /'--target', targetTriple, '--manifest-path', join\(repoRoot, 'linux', 'Cargo\.toml'\)/)

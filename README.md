@@ -426,7 +426,8 @@ gh workflow run product-lab.yml -R irislib/iris-stack --ref master -f drive_rev=
 ```
 
    `platform=release` builds the five shipping platforms (`macos-release`,
-   `ios-release`, `android`, `linux`, `windows`) plus `linux-catalog-check`;
+   `ios-release`, `android`, `linux`, `windows`) and verifies the Iris Sites
+   catalog directly in the `linux` job once its packaged CLI is uploaded;
    use `platform=all` when you also need debug/simulator artifacts for hosted
    checks. The products run uploads unsigned `drive-<platform>-<sha>` archives with build
    receipts. It uses checksum-verified tool archives, a pinned Rust toolchain
@@ -491,7 +492,7 @@ IRIS_STACK_GATE_RECEIPT=<stack/receipt.json> IRIS_DRIVE_CATALOG_GATE_RECEIPT=<ca
    updaters (`IRIS_DRIVE_RELEASE_PROVIDER_CONFIG_DIR`, default the
    `to.iris.drive.release-publisher` launch agent's config); publishing stops
    unless that provider then serves the new root. Final publication requires the
-   [pinned Iris Stack process-gate receipt](https://github.com/irislib/iris-stack/blob/9bb0e9361afa6b2b031c243af21cebbdefa1de4e/docs/integration-lab.md)
+   [pinned Iris Stack process-gate receipt](https://github.com/irislib/iris-stack/blob/5c9262b616dce431a00e8f94b6b7ee593f2b0ce0/docs/integration-lab.md)
    for the exact annotated tag; it checks the source tuple, recovery, private
    blob protection and CPU/bandwidth budgets. The catalog receipt must match
    the same commit and the SHA-256 of the staged Linux CLI archive. Receipts

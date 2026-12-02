@@ -22,6 +22,7 @@ import process from 'node:process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import { normalizeTag, splitCsv } from './local-release-lib.mjs'
+import { runCommandAsync } from './release-env.mjs'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const repoRoot = resolve(__dirname, '..')
@@ -403,7 +404,7 @@ function sourceDateEpoch() {
     : String(Math.floor(Date.now() / 1000))
 }
 
-function buildAndPushImage({ builder = null, dryRun, imageRepo, platforms, tag }) {
+async function buildAndPushImage({ builder = null, dryRun, imageRepo, platforms, tag }) {
   if (!imageRepo) throw new Error('--image-repo is required with --push')
   if (!dryRun && !commandExists('docker')) {
     throw new Error('Missing docker; cannot build or push Umbrel image')
@@ -430,7 +431,7 @@ function buildAndPushImage({ builder = null, dryRun, imageRepo, platforms, tag }
     '.',
   )
   try {
-    run('docker', buildArgs, { cwd: repoRoot, dryRun })
+    await runCommandAsync('docker', buildArgs, { cwd: repoRoot, dryRun })
     if (dryRun) return null
     const digest = extractBuildxDigest(readFileSync(metadataPath, 'utf8'))
     return buildPinnedImageRef(imageRepo, tag, digest)
@@ -475,7 +476,7 @@ export async function publishVerifiedUmbrelRelease({
   const preflight = preflightUmbrelPublication({ dryRun, imageRepo, platforms })
   const normalizedTag = normalizeTag(tag)
   const targetDir = resolve(repoRoot, outputDir || defaultOutputDir(normalizedTag))
-  const imageRef = buildAndPushImage({
+  const imageRef = await buildAndPushImage({
     builder,
     dryRun,
     imageRepo: preflight.imageRepo,
