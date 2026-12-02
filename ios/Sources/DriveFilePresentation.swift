@@ -99,10 +99,20 @@ struct DriveFileLabel: View {
     }
 
     var body: some View {
-        if grid {
+        if grid && entry.isDirectory {
+            HStack(spacing: 10) {
+                symbol.font(.body)
+                Text(entry.displayName).font(.subheadline.weight(.medium))
+                    .foregroundStyle(.primary).lineLimit(2)
+            }
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+            .contentShape(Rectangle())
+        } else if grid {
             VStack(alignment: .leading, spacing: 0) {
                 ZStack {
-                    Color(uiColor: .secondarySystemGroupedBackground)
+                    Color(uiColor: .secondarySystemBackground)
                     if let thumbnail {
                         Image(uiImage: thumbnail).resizable().scaledToFit()
                     } else { symbol.font(.system(size: 36)) }
@@ -110,7 +120,7 @@ struct DriveFileLabel: View {
                 .frame(maxWidth: .infinity).frame(height: 106)
                 .clipped()
                 HStack(spacing: 7) {
-                    symbol.font(.footnote)
+                    if thumbnail != nil { symbol.font(.footnote) }
                     Text(entry.displayName).font(.subheadline.weight(.medium)).lineLimit(2)
                 }
                 .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
@@ -122,7 +132,8 @@ struct DriveFileLabel: View {
             .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(.quaternary) }
             .task(id: entry.version) {
                 thumbnail = nil
-                thumbnail = await thumbnails.image(for: entry, profile: profile, model: model, scale: scale)
+                let image = await thumbnails.image(for: entry, profile: profile, model: model, scale: scale)
+                if !Task.isCancelled { thumbnail = image }
             }
         } else {
             HStack(spacing: 12) {

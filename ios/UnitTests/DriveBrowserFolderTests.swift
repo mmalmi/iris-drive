@@ -12,6 +12,8 @@ final class DriveBrowserFolderTests: XCTestCase {
         ]
         for (name, kind) in cases {
             XCTAssertEqual(DriveFileKind(name: name, isDirectory: false), kind, name)
+            XCTAssertNotNil(UIImage(systemName: kind.symbol), name)
+            XCTAssertEqual(kind.previewsContent, [.image, .video, .pdf].contains(kind), name)
         }
         XCTAssertEqual(DriveFileKind(name: "Pictures.jpg", isDirectory: true), .folder)
     }
@@ -54,6 +56,8 @@ final class DriveBrowserFolderTests: XCTestCase {
         let rows = try folder.list().entries
         XCTAssertEqual(rows.map(\.path), [added])
         XCTAssertEqual(rows.first?.size, 18)
+        XCTAssertEqual(try root.recentEntries([added, "Gone", folder.path, "Gone/old.txt"]).map(\.path),
+                       [added, folder.path])
         let output = directory.appendingPathComponent("download.txt")
         _ = IrisDriveNativeProvider.read(dataDir: profileDir, path: added, outputPath: output.path)
         XCTAssertEqual(try Data(contentsOf: output), try Data(contentsOf: source))

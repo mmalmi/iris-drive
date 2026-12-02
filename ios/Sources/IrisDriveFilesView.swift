@@ -38,6 +38,7 @@ private struct DriveFolderView: View {
     @State private var listing: DriveBrowserListing?
     @State private var loadError: String?
     @State private var loadID = UUID()
+    @State private var recordedVisit = false
     @State private var showingFolderPrompt = false
     @State private var folderName = ""
     @State private var showingPicker = false
@@ -68,9 +69,12 @@ private struct DriveFolderView: View {
                             description: recent ? Text("Files and folders you open on this device appear here.")
                                 : listing.writable ? Text("Use Add to create a folder or upload a file.") : nil)
                     } else if grid {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 250 : 145),
-                                                          spacing: 12)], alignment: .leading, spacing: 12) {
-                            ForEach(listing.entries) { item($0) }
+                        if recent {
+                            gridItems(listing.entries[...])
+                        } else {
+                            let folders = listing.entries.prefix(while: \.isDirectory)
+                            gridItems(folders)
+                            gridItems(listing.entries.dropFirst(folders.count))
                         }
                     } else {
                         ForEach(listing.entries) { entry in
@@ -112,13 +116,15 @@ private struct DriveFolderView: View {
                         Button("Clear recent items", role: .destructive) { history.clear() }
                     } label: { Label("Recent actions", systemImage: "ellipsis.circle") }
                 }
-
             }
         }
         .task(id: RefreshKey(visible: isCurrent, folder: folder,
                              root: model.lastState?.ui.providerChangeKey, paths: recent ? history.paths : [], revision: transfers.revision,
                              connection: transfers.connection)) {
             if isCurrent { await loadFolder() }
+        }
+        .onChange(of: isCurrent) { _, visible in
+            if !visible { recordedVisit = false }
         }
         .refreshable { await loadFolder() }
         .alert("Create folder", isPresented: $showingFolderPrompt) {
@@ -147,32 +153,40 @@ private struct DriveFolderView: View {
         }
     }
 
+    @ViewBuilder private func gridItems(_ entries: ArraySlice<DriveBrowserListing.Entry>) -> some View {
+        if !entries.isEmpty {
+            let column = GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 250 : 145),
+                                  spacing: 12, alignment: .topLeading)
+            LazyVGrid(columns: [column], alignment: .leading, spacing: 12) {
+                ForEach(entries) { item($0) }
+            }
+        }
+    }
+
     @ViewBuilder private var notices: some View {
-            if let saving = transfers.saving { ProgressView(saving) }
-            if transfers.syncing { ProgressView("Syncing changes…") }
-            if !transfers.status.isEmpty {
-                Label(transfers.status, systemImage: "icloud")
-            } else if transfers.connection == .offline {
-                Label("Offline", systemImage: "icloud.slash")
-            }
-            if let message = actionError ?? transfers.saveError {
-                Label(message, systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.red)
-            }
-            if let loadError {
-                Section {
-                    Text(loadError)
-                    Button("Try again") { Task { await loadFolder() } }
-                } header: { Text("Couldn’t load this folder") }
-            }
-            if openingFile { ProgressView("Opening file…") }
+        if let saving = transfers.saving { ProgressView(saving) }
+        if transfers.syncing { ProgressView("Syncing changes…") }
+        if !transfers.status.isEmpty {
+            Label(transfers.status, systemImage: "icloud")
+        } else if transfers.connection == .offline {
+            Label("Offline", systemImage: "icloud.slash")
+        }
+        if let message = actionError ?? transfers.saveError {
+            Label(message, systemImage: "exclamationmark.triangle.fill")
+                .foregroundStyle(.red)
+        }
+        if let loadError {
+            Section {
+                Text(loadError)
+                Button("Try again") { Task { await loadFolder() } }
+            } header: { Text(recent ? "Couldn’t load recent items" : "Couldn’t load this folder") }
+        }
+        if openingFile { ProgressView("Opening file…") }
     }
 
     @ViewBuilder private func item(_ entry: DriveBrowserListing.Entry) -> some View {
-        let detail = recent ? ((entry.path as NSString).deletingLastPathComponent.isEmpty ? "My Drive" :
-            (entry.path as NSString).deletingLastPathComponent) : entry.isDirectory ? nil :
-            ByteCountFormatter.string(fromByteCount: Int64(clamping: entry.size), countStyle: .file)
-        let label = DriveFileLabel(entry: entry, grid: grid, profile: folder.profile, model: model, detail: detail)
+        let label = DriveFileLabel(entry: entry, grid: grid, profile: folder.profile, model: model,
+                                   detail: detail(for: entry))
         Group {
             if entry.isDirectory {
                 NavigationLink(value: entry.path) { label }
@@ -182,6 +196,15 @@ private struct DriveFolderView: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("driveItem-\(entry.path)")
+    }
+
+    private func detail(for entry: DriveBrowserListing.Entry) -> String? {
+        if recent {
+            let parent = (entry.path as NSString).deletingLastPathComponent
+            return parent.isEmpty ? "My Drive" : parent
+        }
+        guard !entry.isDirectory else { return nil }
+        return ByteCountFormatter.string(fromByteCount: Int64(clamping: entry.size), countStyle: .file)
     }
 
     @MainActor private func loadFolder() async {
@@ -200,7 +223,10 @@ private struct DriveFolderView: View {
             guard !Task.isCancelled, loadID == request else { return }
             listing = value
             loadError = nil
-            if !recent { history.opened(destination.path) }
+            if !recent && !recordedVisit {
+                recordedVisit = true
+                history.opened(destination.path)
+            }
         } catch {
             guard !Task.isCancelled, loadID == request else { return }
             listing = nil

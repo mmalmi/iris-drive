@@ -1412,6 +1412,7 @@ private struct ShareRow: View {
         } label: {
             VStack(alignment: .leading) {
                 Text(shareDisplayName(share))
+                    .foregroundStyle(.primary)
                 Text("\(share.participantCount) \(share.participantCount == 1 ? "person" : "people") · \(share.location.isEmpty ? "Not in My Drive" : "In My Drive")")
                     .font(.caption)
                     .foregroundStyle(.secondary)
