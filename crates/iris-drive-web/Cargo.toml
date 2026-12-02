@@ -1,0 +1,37 @@
+[package]
+name = "iris-drive-web"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Self-hosted web control panel and file server for Iris Drive"
+repository.workspace = true
+publish = false
+
+[[bin]]
+name = "idrive-web"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+axum.workspace = true
+clap.workspace = true
+dirs.workspace = true
+futures.workspace = true
+http.workspace = true
+iris-drive-app-core.workspace = true
+iris-drive-core.workspace = true
+mime_guess.workspace = true
+qrcode = { version = "0.14", default-features = false }
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+reqwest = { workspace = true, features = ["json"] }
+
+[lints]
+workspace = true

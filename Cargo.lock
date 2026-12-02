@@ -3386,6 +3386,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "iris-drive-web"
+version = "0.1.53"
+dependencies = [
+ "anyhow",
+ "axum",
+ "clap",
+ "dirs 6.0.0",
+ "futures",
+ "http",
+ "iris-drive-app-core",
+ "iris-drive-core",
+ "mime_guess",
+ "qrcode",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "is_terminal_polyfill"
 version = "1.70.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

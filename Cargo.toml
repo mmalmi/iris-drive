@@ -5,6 +5,7 @@ members = [
   "crates/iris-drive-cli",
   "crates/iris-drive-app-core",
   "crates/iris-drive-mac",
+  "crates/iris-drive-web",
 ]
 exclude = ["linux"]
 resolver = "2"

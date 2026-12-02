@@ -1,0 +1,26 @@
+services:
+  web:
+    image: ${IRIS_DRIVE_IMAGE:-iris-drive-umbrel:local}
+    build:
+      context: ..
+      dockerfile: umbrel/Dockerfile
+    restart: unless-stopped
+    stop_grace_period: 1m
+    command:
+      - --listen
+      - 0.0.0.0:38190
+      - --behind-trusted-proxy
+      - --data-dir
+      - /data/config/iris-drive
+    ports:
+      - 127.0.0.1:${IRIS_DRIVE_WEB_PORT:-38190}:38190
+    environment:
+      HOME: /data/home
+      XDG_CONFIG_HOME: /data/config
+      IRIS_DRIVE_CONFIG_DIR: /data/config/iris-drive
+      IDRIVE_CLI_PATH: /usr/local/bin/idrive
+      IDRIVE_WEB_STATIC_DIR: /usr/share/iris-drive/web
+      IDRIVE_DEFAULT_DEVICE_LABEL: Umbrel
+      RUST_LOG: info
+    volumes:
+      - ${IRIS_DRIVE_DATA_DIR:-./.data}:/data

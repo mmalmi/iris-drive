@@ -214,6 +214,15 @@ structure:
 docker-cli-e2e:
     ./scripts/docker-cli-e2e.sh
 
+umbrel-up:
+    docker compose -f umbrel/docker-compose.local.yml up --build -d
+
+umbrel-down:
+    docker compose -f umbrel/docker-compose.local.yml down
+
+web-build:
+    cd web/control-panel && pnpm run check && pnpm run build
+
 fmt:
     cargo fmt --all
 

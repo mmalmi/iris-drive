@@ -1,0 +1,90 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import os from 'node:os'
+import { join } from 'node:path'
+
+import {
+  buildPinnedImageRef,
+  parsePinnedImageRef,
+  readWorkspaceVersionTag,
+  renderUmbrelCompose,
+  renderUmbrelManifest,
+  validatePublishedImageIndex,
+  writeBundle,
+} from './umbrel-release.mjs'
+
+const SAMPLE_DIGEST = `sha256:${'a'.repeat(64)}`
+const SAMPLE_REF = buildPinnedImageRef('ghcr.io/mmalmi/iris-drive-umbrel', '0.1.53', SAMPLE_DIGEST)
+
+test('readWorkspaceVersionTag parses workspace version from Cargo.toml', () => {
+  const tag = readWorkspaceVersionTag('[workspace.package]\nversion = "0.1.53"\n')
+  assert.equal(tag, 'v0.1.53')
+})
+
+test('parsePinnedImageRef extracts repository, tag, and digest', () => {
+  const parsed = parsePinnedImageRef(SAMPLE_REF)
+  assert.equal(parsed.imageRepo, 'ghcr.io/mmalmi/iris-drive-umbrel')
+  assert.equal(parsed.tag, 'v0.1.53')
+  assert.equal(parsed.digest, SAMPLE_DIGEST)
+})
+
+test('renderUmbrelCompose pins the single web image reference', () => {
+  const rendered = renderUmbrelCompose(SAMPLE_REF)
+  assert.match(rendered, new RegExp(`image: ${SAMPLE_REF.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`))
+  assert.doesNotMatch(rendered, /iris-drive-umbrel:local/)
+})
+
+test('renderUmbrelManifest updates version and strips community-only icon and empty submission', () => {
+  const template = readFileSync(new URL('../umbrel/umbrel-app.yml', import.meta.url), 'utf8')
+  const rendered = renderUmbrelManifest(template, {
+    tag: 'v0.1.53',
+    releaseNotes: 'https://github.com/mmalmi/iris-drive/releases/tag/v0.1.53',
+  })
+  assert.match(rendered, /^version: "v0\.1\.53"$/m)
+  assert.match(rendered, /^releaseNotes: "https:\/\/github\.com\/mmalmi\/iris-drive\/releases\/tag\/v0\.1\.53"$/m)
+  assert.doesNotMatch(rendered, /^icon:/m)
+  assert.doesNotMatch(rendered, /^submission:\s*""/m)
+})
+
+test('validatePublishedImageIndex requires linux/amd64 and linux/arm64', () => {
+  const validIndex = JSON.stringify({
+    schemaVersion: 2,
+    manifests: [
+      { digest: SAMPLE_DIGEST, platform: { os: 'linux', architecture: 'amd64' } },
+      { digest: `sha256:${'b'.repeat(64)}`, platform: { os: 'linux', architecture: 'arm64' } },
+    ],
+  })
+  const result = validatePublishedImageIndex(validIndex, {
+    digest: SAMPLE_DIGEST,
+    imageRef: SAMPLE_REF,
+    platforms: ['linux/amd64', 'linux/arm64'],
+  })
+  assert.deepEqual(result.platforms, ['linux/amd64', 'linux/arm64'])
+
+  const singleArch = JSON.stringify({
+    schemaVersion: 2,
+    manifests: [{ digest: SAMPLE_DIGEST, platform: { os: 'linux', architecture: 'amd64' } }],
+  })
+  assert.throws(() =>
+    validatePublishedImageIndex(singleArch, {
+      digest: SAMPLE_DIGEST,
+      imageRef: SAMPLE_REF,
+      platforms: ['linux/amd64', 'linux/arm64'],
+    }),
+  )
+})
+
+test('writeBundle creates all required files and refuses overwrite', () => {
+  const tempRoot = mkdtempSync(join(os.tmpdir(), 'iris-drive-umbrel-test-'))
+  try {
+    const out = join(tempRoot, 'bundle')
+    writeBundle({ imageRef: SAMPLE_REF, outputDir: out, tag: 'v0.1.53' })
+    assert.equal(readFileSync(join(out, 'IMAGE.txt'), 'utf8').trim(), SAMPLE_REF)
+    assert.match(readFileSync(join(out, 'docker-compose.yml'), 'utf8'), /APP_HOST: iris-drive_web_1/)
+    assert.match(readFileSync(join(out, 'umbrel-app.yml'), 'utf8'), /id: iris-drive/)
+    assert.throws(() => writeBundle({ imageRef: SAMPLE_REF, outputDir: out, tag: 'v0.1.53' }))
+  } finally {
+    rmSync(tempRoot, { force: true, recursive: true })
+  }
+})

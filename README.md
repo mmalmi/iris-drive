@@ -253,6 +253,7 @@ See the platform READMEs for focused instructions:
 - [Windows](windows/README.md)
 - [Android](android/README.md)
 - [iOS](ios/README.md)
+- [Umbrel / Docker](umbrel/README.md)
 
 ## What Works Today
 
@@ -317,6 +318,7 @@ bytes, not the entire backup or physically independent storage.
 | Android arm64 | Compose shell with Shares/AppKeys/Backup plus SAF DocumentsProvider with create/read/write/rename/delete/list and folder share-dialog handoff support |
 | iOS | SwiftUI shell with Shares/AppKeys/Backup plus File Provider extension, simulator smoke, multi-app harness peer |
 | CLI | `idrive` create/restore/link, daemon, provider bridge, FIPS sync, Blossom/cache, backups, updater |
+| Umbrel / Docker | `idrive-web` + supervised `idrive daemon` with browser setup, file browser, devices, shares, friend backups, and Umbrel widget |
 
 See [Platform GUI parity](docs/PARITY.md) for the detailed cross-platform
 matrix and current e2e target.

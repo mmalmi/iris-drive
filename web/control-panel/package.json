@@ -1,0 +1,29 @@
+{
+  "name": "@iris-drive/control-panel",
+  "version": "0.1.53",
+  "private": true,
+  "type": "module",
+  "description": "Self-hosted web interface and control panel for Iris Drive on Umbrel",
+  "packageManager": "pnpm@10.28.2+sha512.41872f037ad22f7348e3b1debbaf7e867cfd448f2726d9cf74c08f19507c31d2c8e7a11525b983febc2df640b5438dee6023ebb1f84ed43cc2d654d2bc326264",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "svelte": "^5.39.6"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^6.2.1",
+    "@types/node": "^24.7.2",
+    "svelte-check": "^4.1.4",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.6"
+  },
+  "pnpm": {
+    "overrides": {
+      "devalue": "^5.9.3"
+    }
+  }
+}
