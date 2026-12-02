@@ -2,8 +2,9 @@
 
 Native SwiftUI shell for Iris Drive on iOS.
 
-The app is a mobile control surface with the same main destinations as the
-desktop shells: My Drive, Devices, Shares, Backup, and Settings. The bundled File
+After setup, the Files tab opens My Drive. People can browse folders, create
+a folder and upload a file in place. Devices, Shares, Backup and Settings are
+separate tabs. The bundled File
 Provider extension exposes a virtual Iris Drive domain to the Files app; it
 does not create a user-visible normal folder.
 

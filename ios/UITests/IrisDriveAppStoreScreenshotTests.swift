@@ -26,10 +26,18 @@ final class IrisDriveAppStoreScreenshotTests: XCTestCase {
         XCTAssertTrue(submit.waitForExistence(timeout: 10), app.debugDescription)
         submit.tap()
 
-        let myDrive = tabButton("My Drive", in: app)
+        let myDrive = tabButton("Files", in: app)
         XCTAssertTrue(myDrive.waitForExistence(timeout: 30), app.debugDescription)
         myDrive.tap()
-        XCTAssertTrue(app.staticTexts["Up to date"].waitForExistence(timeout: 15))
+        let addFolder = app.buttons["addDriveItem"]
+        XCTAssertTrue(addFolder.waitForExistence(timeout: 15))
+        for name in ["Family Photos", "Projects", "Travel"] {
+            addFolder.tap()
+            app.buttons["New folder"].tap()
+            app.textFields["Folder name"].typeText(name)
+            app.buttons["Create"].tap()
+            XCTAssertTrue(app.buttons["driveItem-\(name)"].waitForExistence(timeout: 15))
+        }
         settleAndCapture("01-my-drive")
 
         let devices = tabButton("Devices", in: app)

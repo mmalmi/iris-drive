@@ -125,7 +125,7 @@ final class IrisDriveShareJourneyUITests: XCTestCase {
         app.launchEnvironment["IRIS_DRIVE_DEBUG_ACTION"] = "reset-and-seed-provider-file"
         app.launchEnvironment["IRIS_DRIVE_DEBUG_PROVIDER_FILE_NAME"] = "Notes.txt"
         app.launch()
-        XCTAssertTrue(tab("My Drive", in: app).waitForExistence(timeout: 40), app.debugDescription)
+        XCTAssertTrue(tab("Files", in: app).waitForExistence(timeout: 40), app.debugDescription)
         return app
     }
 

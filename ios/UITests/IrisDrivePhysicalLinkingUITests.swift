@@ -241,11 +241,11 @@ final class IrisDrivePhysicalLinkingUITests: XCTestCase {
         app.terminate()
         app.launchEnvironment = appEnvironment()
         app.launch()
-        XCTAssertTrue(tabButton("My Drive").waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(tabButton("Files").waitForExistence(timeout: 20), app.debugDescription)
         XCTAssertFalse(app.descendants(matching: .any)["awaitingApprovalView"].exists)
         XCUIDevice.shared.press(.home)
         app.activate()
-        XCTAssertTrue(tabButton("My Drive").waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(tabButton("Files").waitForExistence(timeout: 10), app.debugDescription)
         PhysicalLinkMarker.emit("IRIS_IOS_LIFECYCLE_RESUMED=1")
     }
 
@@ -288,7 +288,7 @@ final class IrisDrivePhysicalLinkingUITests: XCTestCase {
 
     private func waitForJoinerAuthorization(marker: String, failure: String) {
         XCTAssertTrue(
-            tabButton("My Drive").waitForExistence(
+            tabButton("Files").waitForExistence(
                 timeout: PhysicalLinkTimeouts.camera + PhysicalLinkTimeouts.delivery
             ),
             failure
@@ -304,7 +304,7 @@ final class IrisDrivePhysicalLinkingUITests: XCTestCase {
         let submit = app.buttons["createProfileSubmit"]
         XCTAssertTrue(submit.waitForExistence(timeout: 10), app.debugDescription)
         submit.tap()
-        XCTAssertTrue(tabButton("My Drive").waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(tabButton("Files").waitForExistence(timeout: 20), app.debugDescription)
     }
 
     private func sharePostLinkFileThroughSystemExtension() {
@@ -325,7 +325,7 @@ final class IrisDrivePhysicalLinkingUITests: XCTestCase {
         source.terminate()
 
         app.activate()
-        XCTAssertTrue(tabButton("My Drive").waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(tabButton("Files").waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertTrue(waitForFileCount(atLeast: 1, timeout: 25), app.debugDescription)
         PhysicalLinkMarker.emit("IRIS_IOS_PROVIDER_WRITE_SHA256=\(PhysicalLinkMarker.sha256(content))")
     }
@@ -486,6 +486,12 @@ final class IrisDrivePhysicalLinkingUITests: XCTestCase {
     }
 
     private func waitForFileCount(atLeast expected: Int, timeout: TimeInterval) -> Bool {
+        if !app.navigationBars["Drive details"].exists {
+            tabButton("Files").tap()
+            let details = app.buttons["driveDetails"]
+            guard details.waitForExistence(timeout: 5) else { return false }
+            details.tap()
+        }
         let row = app.descendants(matching: .any)["filesSummaryRow"]
         guard row.waitForExistence(timeout: min(timeout, 10)) else { return false }
         let deadline = Date().addingTimeInterval(timeout)

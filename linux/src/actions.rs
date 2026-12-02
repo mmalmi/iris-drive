@@ -1174,29 +1174,13 @@ pub(crate) fn wait_for_mounted_dir(timeout: Duration) -> Option<PathBuf> {
     while std::time::Instant::now() < deadline {
         if let Ok(state) = desktop_state()
             && let Some(folder) = mounted_dir(&state)
-            && wait_for_path(&folder, Duration::from_millis(100))
         {
             return Some(folder);
         }
         std::thread::sleep(Duration::from_millis(100));
     }
 
-    let default_folder = default_drive_dir();
-    if wait_for_path(&default_folder, Duration::from_millis(100)) {
-        return Some(default_folder);
-    }
     None
-}
-
-pub(crate) fn wait_for_path(path: &Path, timeout: Duration) -> bool {
-    let deadline = std::time::Instant::now() + timeout;
-    while std::time::Instant::now() < deadline {
-        if path.exists() {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    path.exists()
 }
 
 pub(crate) fn copy_snapshot_link(model: &AppRef) {

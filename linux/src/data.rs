@@ -8,7 +8,16 @@ pub(crate) fn drive_mount_text(state: &NativeAppState) -> String {
 }
 
 pub(crate) fn mounted_dir(state: &NativeAppState) -> Option<PathBuf> {
-    (state.ui.setup_complete && !state.ui.revoked).then(default_drive_dir)
+    (state.ui.setup_complete && !state.ui.revoked)
+        .then(default_drive_dir)
+        .filter(|path| {
+            gio::UnixMountEntry::for_mount_path(path)
+                .0
+                .is_some_and(|mount| {
+                    let kind = mount.fs_type();
+                    (kind == "fuse" || kind.starts_with("fuse.")) && path.is_dir()
+                })
+        })
 }
 
 pub(crate) fn drive_name(state: &NativeAppState) -> String {

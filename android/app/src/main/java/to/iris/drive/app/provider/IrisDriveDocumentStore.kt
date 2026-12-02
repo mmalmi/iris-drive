@@ -251,12 +251,6 @@ internal class IrisDriveDocumentStore(
         return NativeCore.normalizedProviderPath(path) ?: throw FileNotFoundException(documentId)
     }
 
-    private fun documentIdForPath(path: String): String {
-        val normalized = NativeCore.normalizedProviderPath(path)
-            ?: throw FileNotFoundException(path)
-        return "$ROOT_DOCUMENT_ID/$normalized"
-    }
-
     private fun tempFile(prefix: String): File {
         val dir = File(dataDir, "provider-tmp")
         dir.mkdirs()
@@ -285,6 +279,12 @@ internal class IrisDriveDocumentStore(
         private const val ROOT_CHILD_PREFIX = "$ROOT_DOCUMENT_ID/"
         private const val DIRECTORY_MIME_TYPE = "vnd.android.document/directory"
         private const val DEFAULT_FILE_MIME_TYPE = "application/octet-stream"
+
+        fun documentIdForPath(path: String): String {
+            val normalized = NativeCore.normalizedProviderPath(path)
+                ?: throw FileNotFoundException(path)
+            return "$ROOT_DOCUMENT_ID/$normalized"
+        }
 
         fun inferMimeType(displayName: String): String =
             URLConnection.guessContentTypeFromName(displayName) ?: DEFAULT_FILE_MIME_TYPE

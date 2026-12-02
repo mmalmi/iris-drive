@@ -9,7 +9,7 @@ use super::*;
 fn native_provider_list_and_range_read_probe() {
     let dir = tempfile::tempdir().unwrap();
     let app = FfiApp::new(dir.path().display().to_string(), "test".to_owned());
-    let _ = app.dispatch(NativeAppAction::CreateProfile {
+    let state = app.dispatch(NativeAppAction::CreateProfile {
         app_key_label: "iPhone".to_owned(),
     });
     mark_daemon_live(dir.path());
@@ -54,6 +54,20 @@ fn native_provider_list_and_range_read_probe() {
     println!(
         "native_provider_list (1100 files, 1000 in Photos): median={} ms all={list_ms:?}",
         list_ms[list_ms.len() / 2]
+    );
+
+    let profile = state.ui.profile.unwrap().profile_id;
+    let mut browse_ms = Vec::new();
+    for _ in 0..5 {
+        let t0 = Instant::now();
+        let folder = crate::native_provider::browser::list_json(&data_dir, &profile, "");
+        browse_ms.push(t0.elapsed().as_millis());
+        assert_eq!(folder["entries"].as_array().unwrap().len(), 11);
+    }
+    browse_ms.sort_unstable();
+    println!(
+        "browser root (11 direct children): median={} ms all={browse_ms:?}",
+        browse_ms[browse_ms.len() / 2]
     );
 
     let mut resolve_ms = Vec::new();

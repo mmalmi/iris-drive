@@ -19,7 +19,7 @@ final class IrisDriveIOSUITests: XCTestCase {
 
         app.buttons["welcomeCreateProfile"].tap()
         app.buttons["createProfileSubmit"].tap()
-        XCTAssertTrue(tabButton("My Drive", in: app).waitForExistence(timeout: 15))
+        XCTAssertTrue(tabButton("Files", in: app).waitForExistence(timeout: 15))
 
         app.terminate()
         let resetApp = launchApp(environment: [
@@ -58,6 +58,7 @@ final class IrisDriveIOSUITests: XCTestCase {
             "IRIS_DRIVE_DEBUG_PROVIDER_FILE_CONTENT": "Files enumeration test\n",
         ])
         ensureMyDriveReady(in: app)
+        openDriveDetails(in: app)
         let row = app.descendants(matching: .any)["filesSummaryRow"]
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         XCTAssertTrue(
@@ -114,6 +115,7 @@ final class IrisDriveIOSUITests: XCTestCase {
         app.terminate()
         let refreshed = launchApp()
         ensureMyDriveReady(in: refreshed)
+        openDriveDetails(in: refreshed)
         let row = refreshed.descendants(matching: .any)["filesSummaryRow"]
         XCTAssertTrue(row.waitForExistence(timeout: 10), refreshed.debugDescription)
         XCTAssertTrue(
@@ -128,18 +130,6 @@ final class IrisDriveIOSUITests: XCTestCase {
         ensureMyDriveReady(in: app)
 
         assertOpenIrisAppsLoads(in: app)
-    }
-
-    func testMyDriveShowsSyncStatusWithoutMobilePauseControls() throws {
-        let app = launchApp()
-        ensureMyDriveReady(in: app)
-
-        for _ in 0..<6 where !app.staticTexts["Sync"].exists {
-            app.swipeUp()
-        }
-        XCTAssertTrue(app.staticTexts["Sync"].exists, app.debugDescription)
-        XCTAssertFalse(app.buttons["Pause sync"].exists)
-        XCTAssertFalse(app.buttons["Resume sync"].exists)
     }
 
     func testIrisWebFooterBrowserStyleScreenshots() throws {
@@ -338,6 +328,7 @@ final class IrisDriveIOSUITests: XCTestCase {
         file: StaticString = #filePath,
         line: UInt = #line
     ) {
+        openDriveDetails(in: app)
         let openIrisApps = app.buttons["openIrisAppsButton"].firstMatch
         makeHittable(openIrisApps, in: app)
         openIrisApps.tap()
@@ -379,6 +370,7 @@ final class IrisDriveIOSUITests: XCTestCase {
         let app = launchApp()
         ensureMyDriveReady(in: app)
 
+        openDriveDetails(in: app)
         let devicesSummary = app.buttons["devicesSummaryButton"]
         XCTAssertTrue(devicesSummary.waitForExistence(timeout: 10))
         let value = devicesSummary.value as? String ?? ""
@@ -479,6 +471,7 @@ final class IrisDriveIOSUITests: XCTestCase {
         let app = launchApp()
         ensureMyDriveReady(in: app)
 
+        openDriveDetails(in: app)
         let row = app.descendants(matching: .any)["filesSummaryRow"]
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         let deadline = Date().addingTimeInterval(45)
@@ -493,7 +486,7 @@ final class IrisDriveIOSUITests: XCTestCase {
     func testApprovedLinkedDeviceLeavesWaiting() throws {
         let app = launchApp()
 
-        XCTAssertTrue(tabButton("My Drive", in: app).waitForExistence(timeout: 45))
+        XCTAssertTrue(tabButton("Files", in: app).waitForExistence(timeout: 45))
         XCTAssertFalse(app.descendants(matching: .any)["awaitingApprovalView"].exists)
         XCTAssertTrue(tabButton("Devices", in: app).waitForExistence(timeout: 10))
         tabButton("Devices", in: app).tap()
@@ -608,7 +601,7 @@ final class IrisDriveIOSUITests: XCTestCase {
         line: UInt = #line
     ) {
         let welcomeCreateProfile = app.buttons["welcomeCreateProfile"]
-        let myDrive = tabButton("My Drive", in: app)
+        let myDrive = tabButton("Files", in: app)
         let awaitingApproval = app.descendants(matching: .any)["awaitingApprovalView"]
         let deadline = Date().addingTimeInterval(30)
 

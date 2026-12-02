@@ -4,6 +4,7 @@ import SwiftUI
 @main
 struct IrisDriveIOSApp: App {
     @StateObject private var model = IrisDriveMobileModel()
+    @StateObject private var transfers = IrisDriveFileTransfers()
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -23,6 +24,12 @@ struct IrisDriveIOSApp: App {
         }
     }
 
+    private var publication: IrisDriveFileTransfers.Publication {
+        .init(active: scenePhase == .active && model.isSetupComplete, profile: model.localProfileId,
+              enabled: model.syncRunning, cellular: model.syncOverCellular,
+              connection: transfers.connection, revision: transfers.revision)
+    }
+
     var body: some Scene {
         WindowGroup {
             IrisDriveRootView(model: model)
@@ -38,13 +45,13 @@ struct IrisDriveIOSApp: App {
                     model.updateGatewayScenePhase(phase)
                     model.reconcileForegroundWork(isActive: phase == .active)
                 }
-                .task(id: scenePhase == .active && model.syncRunning) {
-                    guard scenePhase == .active, model.syncRunning else { return }
-                    let upload = IrisDriveShareUpload()
-                    let directory = IrisDriveSharedContainer.baseDirectory.path
-                    await withTaskCancellationHandler {
-                        _ = await Task.detached(priority: .utility) { upload.publish(in: directory) }.value
-                    } onCancel: { upload.cancel() }
+                .environmentObject(transfers)
+                .onChange(of: publication.active, initial: true) { _, active in
+                    transfers.monitorConnection(active)
+                }
+                .onChange(of: model.localProfileId) { _, _ in transfers.profileChanged() }
+                .task(id: publication) {
+                    await transfers.publish(publication, in: model.sharedContainerPath)
                 }
                 .onOpenURL { url in
                     model.handle(url: url)

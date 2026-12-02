@@ -57,15 +57,10 @@ struct IrisDriveRootView: View {
             }
         } else {
             TabView(selection: $selectedTab) {
-                NavigationStack {
-                    DriveHomeView(model: model) {
-                        selectedTab = .devices
-                    }
-                }
-                .tabItem {
-                    Label("My Drive", systemImage: "externaldrive.fill")
-                }
-                .tag(MainTab.drive)
+                IrisDriveFilesView(model: model) { selectedTab = .devices }
+                    .id(model.localProfileId)
+                    .tabItem { Label("Files", systemImage: "folder.fill") }
+                    .tag(MainTab.drive)
 
                 NavigationStack {
                     DevicesView(model: model)
@@ -703,7 +698,7 @@ private struct RestoreSecretKeySetupView: View {
     }
 }
 
-private struct DriveHomeView: View {
+struct DriveDetailsView: View {
     @ObservedObject var model: IrisDriveMobileModel
     let showDevices: () -> Void
 
@@ -796,7 +791,7 @@ private struct DriveHomeView: View {
                 LabeledContent("State", value: model.syncStateTitle)
             }
         }
-        .navigationTitle("My Drive")
+        .navigationTitle("Drive details")
     }
 }
 

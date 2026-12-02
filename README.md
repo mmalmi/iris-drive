@@ -55,6 +55,12 @@ just run-cli import /path/to/seed-folder
 just run-cli daemon
 ```
 
+### Browse your files
+
+After setup on iOS or Android, **Files** opens My Drive. Open a folder, then tap **+** on iOS or **New** on Android to create a folder or upload a file there. Files saved on this device can sync when a connection is available. The file browser’s Drive details include the shortcut to the system file manager.
+
+On Mac, choose **Open in Finder**. On Windows or Linux, choose **Open Drive Folder** to browse the mounted Drive in your system file manager.
+
 ### Back up photos and videos
 
 On iOS or Android, open **Backup** and enable **Back up photos and videos** to copy originals into **My Drive → Photos**. Photo backup starts off. Choose which photos and videos Iris Drive may read in the system permission prompt. The app catches up when opened and can also run when the operating system grants background time. Removing a picture from the device or turning off backup keeps its Drive copy.

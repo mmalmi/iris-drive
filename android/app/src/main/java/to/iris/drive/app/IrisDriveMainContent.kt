@@ -31,6 +31,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -107,19 +110,23 @@ internal fun AuthenticatedContent(
     onCancelShareJoin: (String) -> Unit,
     onRepairShareWraps: (String) -> Unit,
 ) {
+    val filesState = rememberSaveableStateHolder()
+    val profileId = requireNotNull(state.profile).profileId
+    var details by rememberSaveable(profileId) { mutableStateOf(false) }
     when (selectedTab) {
-        MainTab.MyDrive -> DriveContent(
-            padding = padding,
-            state = state,
-            selfUpdateState = selfUpdateState,
-            selfUpdateActions = selfUpdateActions,
-            isOpeningIrisApps = isOpeningIrisApps,
-            onShowDevices = { onSelectTab(MainTab.Devices) },
-            onCopySnapshotLink = onCopySnapshotLink,
-            onOpenSnapshotLink = onOpenSnapshotLink,
-            onOpenIrisApps = onOpenIrisApps,
-            onOpenDriveFolder = onOpenDriveFolder,
-        )
+        MainTab.MyDrive -> if (details) {
+            BackHandler { details = false }
+            DriveDetails(
+                padding, state, selfUpdateState, selfUpdateActions, isOpeningIrisApps,
+                onShowDevices = { onSelectTab(MainTab.Devices) },
+                onCopySnapshotLink, onOpenSnapshotLink, onOpenIrisApps, onOpenDriveFolder,
+                onBack = { details = false },
+            )
+        } else {
+            filesState.SaveableStateProvider(profileId) {
+                DriveFilesBrowser(padding, state, onDetails = { details = true })
+            }
+        }
         MainTab.Devices -> DevicesContent(
             padding = padding,
             state = state,
@@ -177,7 +184,7 @@ internal fun AuthenticatedContent(
 }
 
 @Composable
-private fun DriveContent(
+private fun DriveDetails(
     padding: PaddingValues,
     state: AppState,
     selfUpdateState: AndroidSelfUpdateState,
@@ -188,15 +195,17 @@ private fun DriveContent(
     onOpenSnapshotLink: () -> Unit,
     onOpenIrisApps: () -> Unit,
     onOpenDriveFolder: () -> Unit,
+    onBack: () -> Unit,
 ) {
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .padding(padding)
-            .testTag("driveContent"),
+            .testTag("driveDetails"),
         contentPadding = PaddingValues(18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        item { TextButton(onClick = onBack) { Text("Back to files") } }
         if (state.error.isNotBlank()) {
             item { Notice(state.error) }
         }
@@ -1298,7 +1307,7 @@ private fun statusColor(status: String): Color =
         else -> Muted
     }
 
-private fun byteString(bytes: Long): String {
+internal fun byteString(bytes: Long): String {
     if (bytes <= 0L) return "0 bytes"
     val units = listOf("bytes", "KB", "MB", "GB", "TB")
     var value = bytes.toDouble()

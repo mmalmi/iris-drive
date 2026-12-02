@@ -24,7 +24,7 @@ impl PendingUpload {
         Ok(())
     }
 
-    fn path(&self, dir: &Path, profile: &str) -> PathBuf {
+    pub(super) fn path(&self, dir: &Path, profile: &str) -> PathBuf {
         let id = hashtree_core::to_hex(&hashtree_core::sha256(profile.as_bytes()));
         let prefix = match self {
             Self::Photos => "photo-backup",
@@ -66,7 +66,12 @@ impl PendingUpload {
         };
         let current = state.profile_id.to_string();
         if let Some(expected) = profile {
-            iris_drive_core::photo_backup::check_profile(daemon.config(), expected)?;
+            match self {
+                Self::Photos => {
+                    iris_drive_core::photo_backup::check_profile(daemon.config(), expected)?
+                }
+                Self::SharedFiles => super::browser::check_profile(daemon.config(), expected)?,
+            }
         }
         let path = self.path(dir, &current);
         let generation = match fs::read(&path) {

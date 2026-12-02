@@ -689,7 +689,7 @@ final class IrisDriveMobileModel: ObservableObject {
         }
     }
 
-    private func irisDriveFileProviderDomain() -> NSFileProviderDomain {
+    func irisDriveFileProviderDomain() -> NSFileProviderDomain {
         let domain = NSFileProviderDomain(
             identifier: irisDriveDomainIdentifier,
             displayName: irisDriveFileProviderDisplayName
@@ -2439,7 +2439,7 @@ final class IrisDriveMobileModel: ObservableObject {
         }
     }
 
-    private func fileProviderIdentifier(for path: String) -> NSFileProviderItemIdentifier {
+    func fileProviderIdentifier(for path: String) -> NSFileProviderItemIdentifier {
         guard !path.isEmpty else { return .rootContainer }
         return NSFileProviderItemIdentifier(
             "\(fileProviderPathIdentifierPrefix)\(fileProviderEncodedPath(path))"

@@ -9,7 +9,7 @@ final class IrisDriveDeviceApprovalUITests: XCTestCase {
         let request = try requiredEnvironment("IRIS_DRIVE_UI_TEST_DEEP_LINK_REQUEST")
         let linkedDeviceLabel = try requiredEnvironment("IRIS_DRIVE_UI_TEST_LINKED_DEVICE_LABEL")
         let app = launchApp()
-        XCTAssertTrue(tabButton("My Drive", in: app).waitForExistence(timeout: 15))
+        XCTAssertTrue(tabButton("Files", in: app).waitForExistence(timeout: 15))
 
         let openedAt = Date()
         app.open(try XCTUnwrap(URL(string: request)))
@@ -28,7 +28,7 @@ final class IrisDriveDeviceApprovalUITests: XCTestCase {
         let request = try requiredEnvironment("IRIS_DRIVE_UI_TEST_DEEP_LINK_REQUEST")
         let linkedDeviceLabel = try requiredEnvironment("IRIS_DRIVE_UI_TEST_LINKED_DEVICE_LABEL")
         let app = launchApp()
-        XCTAssertTrue(tabButton("My Drive", in: app).waitForExistence(timeout: 15))
+        XCTAssertTrue(tabButton("Files", in: app).waitForExistence(timeout: 15))
 
         app.open(try XCTUnwrap(URL(string: request)))
         let alert = app.alerts["Approve this device?"]

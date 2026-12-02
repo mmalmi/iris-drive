@@ -4,6 +4,12 @@ Performance and integration experiments log. Omit identifying information
 (pubkeys, secrets, IPs, private hostnames, exact repo names, raw hashes)
 unless the user explicitly asks otherwise.
 
+## 2026-12-02 Mobile folder listing
+
+The existing provider scaling probe compares listing the entire Drive with listing the browser’s root folder on the same local profile. The fixture has 1,100 files across 11 folders, including 1,000 photos. Across five warm reads in the host Rust test profile, the full provider response took a median of 144 ms. The browser returned the 11 root rows in a median of 97 ms. Both paths use the same merged Drive projection. These timings cover the provider call through JSON construction. Phone startup and screen rendering require a device measurement.
+
+Repeat with `cargo test --locked -p iris-drive-app-core --lib native_provider_list_and_range_read_probe -- --ignored --nocapture`.
+
 ## 2026-12-01 Release gate and hosted release pipeline optimization
 
 Profiling the local release gate and hosted release workflow exposed four remaining bottlenecks after the 2026-11-30 `verify-fast` work:

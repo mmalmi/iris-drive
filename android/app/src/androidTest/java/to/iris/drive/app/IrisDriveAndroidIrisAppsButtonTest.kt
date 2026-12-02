@@ -4,6 +4,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -42,7 +43,8 @@ class IrisDriveAndroidIrisAppsButtonTest {
             },
         )
 
-        compose.onNodeWithTag("driveContent").performScrollToNode(hasText("Open Iris Apps"))
+        compose.onNodeWithContentDescription("Drive details").performClick()
+        compose.onNodeWithTag("driveDetails").performScrollToNode(hasText("Open Iris Apps"))
         compose.onNodeWithText("Open Iris Apps").assertIsEnabled().performClick()
 
         assertEquals(1, opens)

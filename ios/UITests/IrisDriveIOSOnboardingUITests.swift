@@ -141,7 +141,7 @@ extension IrisDriveIOSUITests {
         app.buttons["welcomeCreateProfile"].tap()
         app.buttons["createProfileSubmit"].tap()
 
-        XCTAssertTrue(tabButton("My Drive", in: app).waitForExistence(timeout: 15))
+        XCTAssertTrue(tabButton("Files", in: app).waitForExistence(timeout: 15))
     }
 
     func testCreateProfileWithUsernameCanSkipProfilePhoto() throws {
@@ -158,10 +158,10 @@ extension IrisDriveIOSUITests {
         let photoSubmit = app.buttons["createPhotoSubmit"]
         XCTAssertTrue(photoSubmit.waitForExistence(timeout: 5), app.debugDescription)
         photoSubmit.tap()
-        if !tabButton("My Drive", in: app).waitForExistence(timeout: 8), photoSubmit.exists {
+        if !tabButton("Files", in: app).waitForExistence(timeout: 8), photoSubmit.exists {
             photoSubmit.tap()
         }
 
-        XCTAssertTrue(tabButton("My Drive", in: app).waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(tabButton("Files", in: app).waitForExistence(timeout: 20), app.debugDescription)
     }
 }

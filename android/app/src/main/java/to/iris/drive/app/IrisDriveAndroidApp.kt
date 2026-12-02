@@ -170,7 +170,7 @@ internal enum class MainTab(
     val testTag: String,
     val iconRes: Int,
 ) {
-    MyDrive("My Drive", "tabMyDrive", R.drawable.ic_drive),
+    MyDrive("Files", "tabMyDrive", R.drawable.ic_folder),
     Devices("Devices", "tabDevices", R.drawable.ic_devices),
     Shares("Shares", "tabShares", R.drawable.ic_shares),
     Backups("Backup", "tabBackups", R.drawable.ic_backup),
@@ -234,7 +234,7 @@ internal fun IrisDriveAndroidApp(
     val androidCalendarSyncEnabled by androidCalendarSyncEnabledFlow.collectAsState()
     val profile = state.profile
     var confirmLogout by remember(profile?.devicePubkey, state.setupState) { mutableStateOf(false) }
-    var selectedTab by remember { mutableStateOf(MainTab.MyDrive) }
+    var selectedTab by remember(profile?.profileId, state.isSetupComplete) { mutableStateOf(MainTab.MyDrive) }
     var showStartupLoading by remember { mutableStateOf(false) }
 
     LaunchedEffect(shareDialogRequest?.id, state.isSetupComplete) {
@@ -273,7 +273,7 @@ internal fun IrisDriveAndroidApp(
             modifier = Modifier.testTag("irisDriveApp"),
             containerColor = Background,
             topBar = {
-                if (state.isLoaded && state.isSetupComplete) {
+                if (state.isLoaded && state.isSetupComplete && selectedTab != MainTab.MyDrive) {
                     AppTopBar(title = selectedTab.label)
                 }
             },

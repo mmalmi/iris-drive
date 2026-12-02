@@ -27,6 +27,7 @@
 		43ED8C459203E2A04C503823 /* FileProviderItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = C789203391687925DEAB3576 /* FileProviderItem.swift */; };
 		4411E2E3911454A457C7E0CE /* IrisDriveShareUpload.swift in Sources */ = {isa = PBXBuildFile; fileRef = E06AE6518FA615175347A2CF /* IrisDriveShareUpload.swift */; };
 		45ACE487D08A90186C70D195 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACA849B0E0B0455493C3B441 /* ShareViewController.swift */; };
+		466F4C8F623888611BF32E6E /* IrisDriveFileBrowserUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D32AE1BCEFBB986F9AECC3D6 /* IrisDriveFileBrowserUITests.swift */; };
 		46FB7CC3A4BBDB15C3882988 /* IrisDriveMobileBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C21C908DBB23960AAC56A6 /* IrisDriveMobileBrowser.swift */; };
 		475352EA0C4DBE384F2485B0 /* IrisWebGatewayRetryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E4B164F4746113107B49D91 /* IrisWebGatewayRetryTests.swift */; };
 		4BEA90FF19E22C4AC1DBD5BF /* IrisDriveRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 050F38C17BF67B7645C1572B /* IrisDriveRootView.swift */; };
@@ -41,6 +42,7 @@
 		61CFFFD32B41C23910D234F7 /* PhotoBackupLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA82862F4179D55F8E649031 /* PhotoBackupLibrary.swift */; };
 		67DB67633A630D66C81425C8 /* IrisDriveShareLinks.swift in Sources */ = {isa = PBXBuildFile; fileRef = C316C3909E0EB1A1F95E66F8 /* IrisDriveShareLinks.swift */; };
 		67EC48DA8DFCEC820707F50B /* IrisDriveMobileBrowserDebug.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27F50A528A1A7D8F67198F84 /* IrisDriveMobileBrowserDebug.swift */; };
+		6CC3E8426D05B3B4EC461F76 /* IrisDriveFileBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B0866D3A476755E650F6C37 /* IrisDriveFileBrowser.swift */; };
 		6D070FE16A7563F4606BA7A6 /* IrisDriveNativeCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A215568D3B9E51946DE326 /* IrisDriveNativeCore.swift */; };
 		6D1D9D55F60F25701702EE14 /* IrisDriveBackupViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2262CD0A76753FF6C6D773B /* IrisDriveBackupViews.swift */; };
 		72E63AFAFBA1D302B2CEBA08 /* IrisDrivePhotoBackup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AFAFBCCA53880654AA26EBE /* IrisDrivePhotoBackup.swift */; };
@@ -60,9 +62,12 @@
 		A47AB4B03E75D356EDA7A09F /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 42FBB45ED5D614CBD642DF89 /* PrivacyInfo.xcprivacy */; };
 		AA158B7D94AE797B73C650B8 /* PhotoBackupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4134304A6A38E20AC5C0FFFF /* PhotoBackupTests.swift */; };
 		AE61E40E33A7E9D528A5979E /* PhysicalLinkedFileTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35AEA7B804FC3B517E06D9F5 /* PhysicalLinkedFileTests.swift */; };
+		B18793AC5A1611FEA2C092DF /* IrisDriveFilesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A5C36D42EF17C893DE0A60A /* IrisDriveFilesView.swift */; };
 		B53B434EB985CEF92C028364 /* ShareSaveView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1ED4CE5456B6960701BBD801 /* ShareSaveView.swift */; };
+		B7D4D718566B017FB04437CB /* IrisDriveFileTransfers.swift in Sources */ = {isa = PBXBuildFile; fileRef = D64EFA92CA609FE688BD66D9 /* IrisDriveFileTransfers.swift */; };
 		BCDFE7E8107DAF5CC4C726DC /* StartupLoadingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57ECD37803B00AFA445E6080 /* StartupLoadingView.swift */; };
 		BEECD6C5F03CCBE06A737006 /* IrisDriveShareJourneyUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6DA3018D10DF4950842CEA2 /* IrisDriveShareJourneyUITests.swift */; };
+		C7EA56840DFA54C7175B7832 /* DriveBrowserFolderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B5FAB08691F72DF5E11DD80 /* DriveBrowserFolderTests.swift */; };
 		C8FABF5C0BE446A56A7C65E0 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = FCFC0E0CEE626FB9B8A4F1D3 /* PrivacyInfo.xcprivacy */; };
 		CAE91FE838AF86B78E47EEB2 /* IrisDriveIOSApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09D6DB93662CEF48C0C9A246 /* IrisDriveIOSApp.swift */; };
 		CEA258A8460E637231AFB3BC /* ShareSaveModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CED4C5E84F31219B2961A1C /* ShareSaveModelTests.swift */; };
@@ -145,6 +150,7 @@
 		09D6DB93662CEF48C0C9A246 /* IrisDriveIOSApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IrisDriveIOSApp.swift; sourceTree = "<group>"; };
 		0E96F2F1C4DA9ED64AC63644 /* PhotoBackupSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoBackupSection.swift; sourceTree = "<group>"; };
 		0FAD09F152A81F2977621CC8 /* QRCodeScannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRCodeScannerView.swift; sourceTree = "<group>"; };
+		1A5C36D42EF17C893DE0A60A /* IrisDriveFilesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IrisDriveFilesView.swift; sourceTree = "<group>"; };
 		1AFAFBCCA53880654AA26EBE /* IrisDrivePhotoBackup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IrisDrivePhotoBackup.swift; sourceTree = "<group>"; };
 		1B2CF9D1A2FAD787D2E272A0 /* DeviceStorageDecodingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceStorageDecodingTests.swift; sourceTree = "<group>"; };
 		1ED4CE5456B6960701BBD801 /* ShareSaveView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareSaveView.swift; sourceTree = "<group>"; };
@@ -173,7 +179,9 @@
 		75CEF461BE73AC852CC85DE5 /* IrisDriveDeviceApproval.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IrisDriveDeviceApproval.swift; sourceTree = "<group>"; };
 		77EF1FC24BC2687673953EF2 /* PhysicalLinkUSBFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhysicalLinkUSBFixture.swift; sourceTree = "<group>"; };
 		78AFFB8E68F8FF140C442B9C /* IrisDriveClipboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IrisDriveClipboard.swift; sourceTree = "<group>"; };
+		7B0866D3A476755E650F6C37 /* IrisDriveFileBrowser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IrisDriveFileBrowser.swift; sourceTree = "<group>"; };
 		7CA3DF1C0E66C469EE9CCFB8 /* back-hit-test.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; path = "back-hit-test.html"; sourceTree = "<group>"; };
+		8B5FAB08691F72DF5E11DD80 /* DriveBrowserFolderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DriveBrowserFolderTests.swift; sourceTree = "<group>"; };
 		8D7AA29853DF8DF3A5364375 /* IrisDriveAppStoreScreenshotTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IrisDriveAppStoreScreenshotTests.swift; sourceTree = "<group>"; };
 		977A7BAB3E96F1AD9B1C5AB9 /* ShareExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = ShareExtension.entitlements; sourceTree = "<group>"; };
 		9E4B164F4746113107B49D91 /* IrisWebGatewayRetryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IrisWebGatewayRetryTests.swift; sourceTree = "<group>"; };
@@ -197,7 +205,9 @@
 		CD34040379476B1D40108C55 /* LICENSE */ = {isa = PBXFileReference; path = LICENSE; sourceTree = "<group>"; };
 		CE2C4253593D33F7F23D75FE /* ShareItemImporterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareItemImporterTests.swift; sourceTree = "<group>"; };
 		D087872557C2BC55EDB84930 /* IrisDriveMobileModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IrisDriveMobileModel.swift; sourceTree = "<group>"; };
+		D32AE1BCEFBB986F9AECC3D6 /* IrisDriveFileBrowserUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IrisDriveFileBrowserUITests.swift; sourceTree = "<group>"; };
 		D4FC18243848BE0ED14785D0 /* IrisDriveShareExtension.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = IrisDriveShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		D64EFA92CA609FE688BD66D9 /* IrisDriveFileTransfers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IrisDriveFileTransfers.swift; sourceTree = "<group>"; };
 		DBC171DD1C2DE89B561ADE85 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		DFFCB22B1FE65968BC0862BE /* ShareItemImporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareItemImporter.swift; sourceTree = "<group>"; };
 		E06AE6518FA615175347A2CF /* IrisDriveShareUpload.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IrisDriveShareUpload.swift; sourceTree = "<group>"; };
@@ -218,6 +228,7 @@
 			children = (
 				BB4F84F93BE16A87E321C9B7 /* ApprovalReceiptForegroundSyncTests.swift */,
 				1B2CF9D1A2FAD787D2E272A0 /* DeviceStorageDecodingTests.swift */,
+				8B5FAB08691F72DF5E11DD80 /* DriveBrowserFolderTests.swift */,
 				9E4B164F4746113107B49D91 /* IrisWebGatewayRetryTests.swift */,
 				604ABE544332ACE68B5CE09C /* MobilePresenceTests.swift */,
 				4134304A6A38E20AC5C0FFFF /* PhotoBackupTests.swift */,
@@ -289,6 +300,9 @@
 				75CEF461BE73AC852CC85DE5 /* IrisDriveDeviceApproval.swift */,
 				E6900D84600C036027662156 /* IrisDriveDeviceModel.swift */,
 				5E8E28295E7E7A9B101E555D /* IrisDriveDeviceStorageSection.swift */,
+				7B0866D3A476755E650F6C37 /* IrisDriveFileBrowser.swift */,
+				1A5C36D42EF17C893DE0A60A /* IrisDriveFilesView.swift */,
+				D64EFA92CA609FE688BD66D9 /* IrisDriveFileTransfers.swift */,
 				09D6DB93662CEF48C0C9A246 /* IrisDriveIOSApp.swift */,
 				31FD6FE77F71CF8F6241C514 /* IrisDriveMobileBackups.swift */,
 				B2C21C908DBB23960AAC56A6 /* IrisDriveMobileBrowser.swift */,
@@ -341,6 +355,7 @@
 			children = (
 				8D7AA29853DF8DF3A5364375 /* IrisDriveAppStoreScreenshotTests.swift */,
 				0616E47A31E4975C0669AE51 /* IrisDriveDeviceApprovalUITests.swift */,
+				D32AE1BCEFBB986F9AECC3D6 /* IrisDriveFileBrowserUITests.swift */,
 				A10112CB277D79C3C615B80A /* IrisDriveIOSOnboardingUITests.swift */,
 				2924EE6BC887DE0B5E1E045D /* IrisDriveIOSUITests.swift */,
 				03BE277DA51C880A3758714A /* IrisDrivePhysicalLinkingUITests.swift */,
@@ -605,6 +620,9 @@
 				3F3C6499B85CC69AEC87AE4C /* IrisDriveDeviceApproval.swift in Sources */,
 				2C6EA80FEA9DF3ABA0D77907 /* IrisDriveDeviceModel.swift in Sources */,
 				D81A65E0ED5E4FF643CA7739 /* IrisDriveDeviceStorageSection.swift in Sources */,
+				6CC3E8426D05B3B4EC461F76 /* IrisDriveFileBrowser.swift in Sources */,
+				B7D4D718566B017FB04437CB /* IrisDriveFileTransfers.swift in Sources */,
+				B18793AC5A1611FEA2C092DF /* IrisDriveFilesView.swift in Sources */,
 				CAE91FE838AF86B78E47EEB2 /* IrisDriveIOSApp.swift in Sources */,
 				0E0EA5ABF3A312874452F666 /* IrisDriveMobileBackups.swift in Sources */,
 				46FB7CC3A4BBDB15C3882988 /* IrisDriveMobileBrowser.swift in Sources */,
@@ -655,6 +673,7 @@
 			files = (
 				1F2E01B263322F0FABB999B0 /* ApprovalReceiptForegroundSyncTests.swift in Sources */,
 				D667425C2BFDF05FC7EEABD0 /* DeviceStorageDecodingTests.swift in Sources */,
+				C7EA56840DFA54C7175B7832 /* DriveBrowserFolderTests.swift in Sources */,
 				475352EA0C4DBE384F2485B0 /* IrisWebGatewayRetryTests.swift in Sources */,
 				0ACF8EF67A058135FDAC9E1D /* MobilePresenceTests.swift in Sources */,
 				AA158B7D94AE797B73C650B8 /* PhotoBackupTests.swift in Sources */,
@@ -687,6 +706,7 @@
 			files = (
 				601614B09B57DDD4F321FCAD /* IrisDriveAppStoreScreenshotTests.swift in Sources */,
 				58180F6A0DFE7A5CD8B32B6F /* IrisDriveDeviceApprovalUITests.swift in Sources */,
+				466F4C8F623888611BF32E6E /* IrisDriveFileBrowserUITests.swift in Sources */,
 				4FAE87EE45244E7FFAC7F1D4 /* IrisDriveIOSOnboardingUITests.swift in Sources */,
 				0657326FB44784D56F1EE4D5 /* IrisDriveIOSUITests.swift in Sources */,
 				02FD6AC29A536E415F19C2C0 /* IrisDrivePhysicalLinkingUITests.swift in Sources */,

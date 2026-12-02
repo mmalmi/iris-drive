@@ -262,6 +262,7 @@ pub extern "C" fn iris_drive_update_download_json(
     json_string(&result)
 }
 
+mod browser;
 mod mirrors;
 mod photo_backup;
 #[unsafe(no_mangle)]

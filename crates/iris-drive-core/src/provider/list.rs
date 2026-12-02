@@ -113,14 +113,26 @@ pub async fn list_provider_dir_entries<S: Store>(
     root: &Cid,
     parent_path: &str,
 ) -> Result<Vec<ProviderListEntry>> {
+    Ok(find_provider_dir_entries(tree, root, parent_path)
+        .await?
+        .unwrap_or_default())
+}
+
+/// A missing directory is distinct from an empty directory in a browser.
+/// Storage and connectivity errors propagate to the caller.
+pub async fn find_provider_dir_entries<S: Store>(
+    tree: &HashTree<S>,
+    root: &Cid,
+    parent_path: &str,
+) -> Result<Option<Vec<ProviderListEntry>>> {
     let mut current = root.clone();
     for segment in parent_path.split('/').filter(|part| !part.is_empty()) {
         let children = tree.list_directory_required(&current).await?;
         let Some(next) = children.into_iter().find(|entry| entry.name == segment) else {
-            return Ok(Vec::new());
+            return Ok(None);
         };
         if !matches!(next.link_type, LinkType::Dir | LinkType::Fanout) {
-            return Ok(Vec::new());
+            return Ok(None);
         }
         current = Cid {
             hash: next.hash,
@@ -130,7 +142,7 @@ pub async fn list_provider_dir_entries<S: Store>(
 
     let children = match tree.list_directory_required(&current).await {
         Ok(children) => children,
-        Err(HashTreeError::PathNotFound(_)) => return Ok(Vec::new()),
+        Err(HashTreeError::PathNotFound(_)) => return Ok(None),
         Err(error) => return Err(error.into()),
     };
     let mut entries = children
@@ -139,7 +151,7 @@ pub async fn list_provider_dir_entries<S: Store>(
         .collect::<Vec<_>>();
     entries.sort_by(|left, right| left.path.cmp(&right.path));
     filter_probable_os_placeholders(&mut entries);
-    Ok(entries)
+    Ok(Some(entries))
 }
 
 fn filter_probable_os_placeholders(entries: &mut Vec<ProviderListEntry>) {

@@ -37,6 +37,9 @@ internal object NativeCore {
         originalFilename: String,
         sourcePath: String,
     ): String
+    external fun browserListJson(dataDir: String, profileId: String, parent: String): String
+    external fun browserAddJson(dataDir: String, profileId: String, parent: String, name: String, source: String): String
+    external fun browserPublishJson(dataDir: String, profileId: String, allowNetwork: Boolean): String
     external fun providerListJson(dataDir: String): String
     external fun providerReadJson(dataDir: String, path: String, outputPath: String): String
     external fun providerWriteJson(dataDir: String, path: String, sourcePath: String): String

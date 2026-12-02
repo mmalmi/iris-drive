@@ -590,6 +590,7 @@ class IrisDriveAndroidGuiFlowTest {
         assertEquals(2, approved.authorizedDeviceCount)
 
         render(state = approved)
+        compose.onNodeWithContentDescription("Drive details").activate()
         compose.onNodeWithText("/2 devices", substring = true).assertIsDisplayed()
         compose.onNodeWithTag("tabDevices").activate()
         compose.onNodeWithTag("devicesContent")
@@ -604,7 +605,8 @@ class IrisDriveAndroidGuiFlowTest {
 
         val stateFlow = render(state = running)
 
-        compose.onNodeWithTag("driveContent").performScrollToNode(hasText("Sync on"))
+        compose.onNodeWithContentDescription("Drive details").activate()
+        compose.onNodeWithTag("driveDetails").performScrollToNode(hasText("Sync on"))
         compose.onNodeWithText("Sync on").assertIsDisplayed()
         compose.onAllNodesWithText("Pause").assertCountEquals(0)
         compose.onAllNodesWithText("Resume").assertCountEquals(0)
@@ -614,7 +616,7 @@ class IrisDriveAndroidGuiFlowTest {
         )
         compose.waitForIdle()
 
-        compose.onNodeWithTag("driveContent").performScrollToNode(hasText("Sync paused"))
+        compose.onNodeWithTag("driveDetails").performScrollToNode(hasText("Sync paused"))
         compose.onNodeWithText("Sync paused").assertIsDisplayed()
         compose.onAllNodesWithText("Pause").assertCountEquals(0)
         compose.onAllNodesWithText("Resume").assertCountEquals(0)

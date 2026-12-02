@@ -287,12 +287,7 @@ async fn import_provider_file(
             .to_string();
         let root = hashtree_core::Cid::parse(provider.anchor().await.as_str())
             .context("reading shared file root")?;
-        pending_upload::PendingUpload::SharedFiles.queue(
-            Path::new(data_dir),
-            &profile,
-            &root.hash,
-        )?;
-        persist_provider_root(&mut daemon, root, Some(visible_root)).await?;
+        stage_pending_root(&mut daemon, &profile, root, visible_root).await?;
         return Ok(json!({"path": path}));
     }
     import_provider_mutation(
@@ -303,6 +298,17 @@ async fn import_provider_file(
         config_lock,
     )
     .await
+}
+
+async fn stage_pending_root(
+    daemon: &mut iris_drive_core::Daemon,
+    profile: &str,
+    root: hashtree_core::Cid,
+    base: hashtree_core::Cid,
+) -> anyhow::Result<()> {
+    pending_upload::PendingUpload::SharedFiles.queue(daemon.config_dir(), profile, &root.hash)?;
+    persist_provider_root(daemon, root, Some(base)).await?;
+    Ok(())
 }
 
 fn source_len(source: &Path) -> anyhow::Result<u64> {
@@ -574,6 +580,7 @@ where
     commit_provider_root(daemon, root, tombstone_base_root, changed_path, config_lock).await
 }
 
+pub(crate) mod browser;
 mod delete;
 pub(crate) use delete::native_provider_delete_json;
 mod path;

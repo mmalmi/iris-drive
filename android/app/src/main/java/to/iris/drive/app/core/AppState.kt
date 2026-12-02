@@ -33,6 +33,7 @@ internal data class AppState(
     val isRevoked: Boolean = false,
     val authorizedDeviceCount: Int = 0,
     val onlineDeviceCount: Int = 0,
+    val providerChangeKey: String = "",
     val fileCount: Int = 0,
     val visibleFileBytes: Long = 0,
 ) {
@@ -72,6 +73,7 @@ internal data class AppState(
                 isRevoked = ui.optBoolean("revoked"),
                 authorizedDeviceCount = ui.optInt("authorized_app_key_count"),
                 onlineDeviceCount = ui.optInt("online_app_key_count"),
+                providerChangeKey = ui.optString("provider_change_key"),
                 fileCount = ui.optInt("file_count"),
                 visibleFileBytes = ui.optLong("visible_file_bytes"),
             )

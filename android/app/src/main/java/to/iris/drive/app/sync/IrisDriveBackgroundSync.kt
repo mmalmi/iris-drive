@@ -6,6 +6,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.util.Log
 import to.iris.drive.app.BuildConfig
+import to.iris.drive.app.DriveFilePublication
+import to.iris.drive.app.isDriveNetworkAvailable
 import to.iris.drive.app.calendar.AndroidCalendarAutoSync
 import to.iris.drive.app.core.AppState
 import to.iris.drive.app.core.NativeActions
@@ -84,6 +86,9 @@ internal class NativeSyncSession(context: Context) : AutoCloseable {
             BackgroundSyncAction.RestartSync -> dispatch(NativeActions.restartSync())
             BackgroundSyncAction.RefreshOnly -> refreshed
             BackgroundSyncAction.None -> refreshed
+        }
+        state.profile?.takeIf { state.isSetupComplete && !state.isRevoked && state.sync.running }?.let {
+            DriveFilePublication.publish(appContext.filesDir.absolutePath, it.profileId, isDriveNetworkAvailable(appContext))
         }
         AndroidCalendarAutoSync.syncIfEnabled(appContext, state)
         return state
