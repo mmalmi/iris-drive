@@ -1380,7 +1380,7 @@ async function main() {
       publishZapstore({ env, tag, assetDir, dryRun: options.dryRun, plannedAssetNames })
     }
     if (!options.draft && !options.skipUmbrel) {
-      publishUmbrelFromReleaseEnv({ env, tag, assetDir, dryRun: options.dryRun })
+      await publishUmbrelFromReleaseEnv({ env, tag, assetDir, dryRun: options.dryRun })
     }
   } else if (!options.dryRun) {
     console.log(`Staged ${tag} at ${stageDir}`)

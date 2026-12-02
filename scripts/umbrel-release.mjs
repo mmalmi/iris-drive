@@ -464,7 +464,7 @@ export function preflightUmbrelPublication({
   return normalized
 }
 
-export function publishVerifiedUmbrelRelease({
+export async function publishVerifiedUmbrelRelease({
   builder = process.env.IRIS_DRIVE_UMBREL_BUILDER || null,
   dryRun = false,
   imageRepo,
@@ -488,7 +488,7 @@ export function publishVerifiedUmbrelRelease({
     return { published: false, imageRef: null, outputDir: targetDir }
   }
   const parsed = parsePinnedImageRef(imageRef)
-  const inspection = inspectPublishedImage({
+  const inspection = await inspectPublishedImage({
     digest: parsed.digest,
     imageRepo: preflight.imageRepo,
     platforms: preflight.platforms,
@@ -515,8 +515,8 @@ export function publishVerifiedUmbrelRelease({
   }
 }
 
-export function publishUmbrelFromReleaseEnv({ env = process.env, tag, assetDir, dryRun = false } = {}) {
-  const umbrel = publishVerifiedUmbrelRelease({
+export async function publishUmbrelFromReleaseEnv({ env = process.env, tag, assetDir, dryRun = false } = {}) {
+  const umbrel = await publishVerifiedUmbrelRelease({
     builder: env.IRIS_DRIVE_UMBREL_BUILDER || null,
     dryRun,
     imageRepo: env.IRIS_DRIVE_UMBREL_IMAGE_REPO || 'ghcr.io/mmalmi/iris-drive-umbrel',
@@ -527,28 +527,72 @@ export function publishUmbrelFromReleaseEnv({ env = process.env, tag, assetDir, 
   return umbrel
 }
 
-function inspectPublishedImage({ digest, imageRepo, platforms, tag }) {
+export function parseWwwAuthenticateBearer(headerValue) {
+  if (!headerValue || !/^Bearer\s+/i.test(headerValue)) return null
+  const params = {}
+  for (const match of headerValue.matchAll(/([a-zA-Z0-9_-]+)="([^"]*)"/g)) {
+    params[match[1].toLowerCase()] = match[2]
+  }
+  return params.realm ? params : null
+}
+
+async function fetchAnonymousRegistryIndex(imageRepo, digest) {
+  const normalized = normalizeImageRepo(imageRepo)
+  const slash = normalized.indexOf('/')
+  const registry = normalized.slice(0, slash)
+  const repository = normalized.slice(slash + 1)
+  const manifestUrl = `https://${registry}/v2/${repository}/manifests/${digest}`
+  const accept = [
+    'application/vnd.oci.image.index.v1+json',
+    'application/vnd.docker.distribution.manifest.list.v2+json',
+  ].join(', ')
+
+  let response = await fetch(manifestUrl, { headers: { Accept: accept } })
+  if (response.status === 401) {
+    const challenge = parseWwwAuthenticateBearer(response.headers.get('www-authenticate'))
+    if (challenge) {
+      const tokenUrl = new URL(challenge.realm)
+      if (challenge.service) tokenUrl.searchParams.set('service', challenge.service)
+      if (challenge.scope) tokenUrl.searchParams.set('scope', challenge.scope)
+      const tokenResp = await fetch(tokenUrl)
+      if (!tokenResp.ok) {
+        throw new Error(
+          `Anonymous registry token request failed for ${normalized}@${digest} (HTTP ${tokenResp.status}). Ensure the container package visibility is Public.`,
+        )
+      }
+      const tokenJson = await tokenResp.json()
+      const token = tokenJson.token || tokenJson.access_token
+      if (!token) {
+        throw new Error(`Registry token response for ${normalized} did not include a token`)
+      }
+      response = await fetch(manifestUrl, {
+        headers: { Accept: accept, Authorization: `Bearer ${token}` },
+      })
+    }
+  }
+  if (!response.ok) {
+    throw new Error(
+      `Anonymous registry readback rejected for ${normalized}@${digest} (HTTP ${response.status}). Ensure the container package visibility is Public.`,
+    )
+  }
+  const indexText = await response.text()
+  const actualDigest = `sha256:${createHash('sha256').update(indexText).digest('hex')}`
+  if (actualDigest !== digest) {
+    throw new Error(
+      `Anonymous registry readback digest mismatch for ${normalized}: expected ${digest}, got ${actualDigest}`,
+    )
+  }
+  return indexText
+}
+
+async function inspectPublishedImage({ digest, imageRepo, platforms, tag }) {
   const imageRef = buildPinnedImageRef(imageRepo, tag, digest)
-  const digestRef = `${normalizeImageRepo(imageRepo)}@${digest}`
-  const buildxExecutable = resolveDockerCliPluginExecutable('buildx')
-  const anonymousDockerConfig = mkdtempSync(join(os.tmpdir(), 'iris-drive-umbrel-readback-'))
-  try {
-    const publicEnvironment = { ...process.env, DOCKER_CONFIG: anonymousDockerConfig }
-    for (const name of ['BUILDX_CONFIG', 'BUILDX_BUILDER', 'DOCKER_AUTH_CONFIG', 'REGISTRY_AUTH_FILE']) {
-      delete publicEnvironment[name]
-    }
-    const indexText = run(buildxExecutable, ['imagetools', 'inspect', '--raw', digestRef], {
-      capture: true,
-      env: publicEnvironment,
-    })
-    const validation = validatePublishedImageIndex(indexText, { digest, imageRef, platforms })
-    return {
-      ...validation,
-      anonymousReadback: true,
-      indexSha256: createHash('sha256').update(indexText).digest('hex'),
-    }
-  } finally {
-    rmSync(anonymousDockerConfig, { force: true, recursive: true })
+  const indexText = await fetchAnonymousRegistryIndex(imageRepo, digest)
+  const validation = validatePublishedImageIndex(indexText, { digest, imageRef, platforms })
+  return {
+    ...validation,
+    anonymousReadback: true,
+    indexSha256: createHash('sha256').update(indexText).digest('hex'),
   }
 }
 
@@ -560,7 +604,7 @@ export async function main(argv = process.argv.slice(2)) {
 
   let imageRef = options.imageRef ? validatePinnedImageRef(options.imageRef) : null
   if (!imageRef && options.push) {
-    const published = publishVerifiedUmbrelRelease({
+    const published = await publishVerifiedUmbrelRelease({
       builder: options.builder,
       dryRun: options.dryRun,
       imageRepo: options.imageRepo,
@@ -585,7 +629,7 @@ export async function main(argv = process.argv.slice(2)) {
   if (parsed.tag !== tag) {
     throw new Error(`Pinned Umbrel image tag ${parsed.tag} does not match release tag ${tag}`)
   }
-  const inspection = inspectPublishedImage({
+  const inspection = await inspectPublishedImage({
     digest: parsed.digest,
     imageRepo: parsed.imageRepo,
     platforms,

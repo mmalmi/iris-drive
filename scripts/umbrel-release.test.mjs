@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import {
   buildPinnedImageRef,
   parsePinnedImageRef,
+  parseWwwAuthenticateBearer,
   preflightUmbrelPublication,
   publishVerifiedUmbrelRelease,
   readWorkspaceVersionTag,
@@ -92,7 +93,7 @@ test('writeBundle creates all required files and refuses overwrite', () => {
   }
 })
 
-test('preflightUmbrelPublication and dryRun publication validate repo and platforms', () => {
+test('preflightUmbrelPublication and dryRun publication validate repo and platforms', async () => {
   const preflight = preflightUmbrelPublication({
     dryRun: true,
     imageRepo: 'ghcr.io/mmalmi/iris-drive-umbrel',
@@ -100,7 +101,7 @@ test('preflightUmbrelPublication and dryRun publication validate repo and platfo
   assert.equal(preflight.imageRepo, 'ghcr.io/mmalmi/iris-drive-umbrel')
   assert.deepEqual(preflight.platforms, ['linux/amd64', 'linux/arm64'])
 
-  const dry = publishVerifiedUmbrelRelease({
+  const dry = await publishVerifiedUmbrelRelease({
     dryRun: true,
     imageRepo: 'ghcr.io/mmalmi/iris-drive-umbrel',
     tag: 'v0.1.53',
@@ -108,6 +109,15 @@ test('preflightUmbrelPublication and dryRun publication validate repo and platfo
   assert.equal(dry.published, false)
   assert.equal(dry.imageRef, null)
   assert.match(dry.outputDir, /umbrel-v0\.1\.53$/)
+
+  assert.deepEqual(
+    parseWwwAuthenticateBearer('Bearer realm="https://ghcr.io/token",service="ghcr.io",scope="repository:mmalmi/iris-drive-umbrel:pull"'),
+    {
+      realm: 'https://ghcr.io/token',
+      service: 'ghcr.io',
+      scope: 'repository:mmalmi/iris-drive-umbrel:pull',
+    },
+  )
 
   const localRelease = readFileSync(new URL('./local-release.mjs', import.meta.url), 'utf8')
   assert.match(localRelease, /--skip-umbrel/)
