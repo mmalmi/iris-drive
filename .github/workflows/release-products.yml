@@ -176,9 +176,9 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: |
-          packages=(cmake pkg-config pkgconf pkgconf-bin)
+          packages=(cmake libdbus-1-dev pkg-config pkgconf pkgconf-bin)
           if [[ "$PRODUCT_PLATFORM" == linux ]]; then
-            packages+=(libdbus-1-dev protobuf-compiler libfuse3-dev libgtk-4-dev libadwaita-1-dev libxdo-dev)
+            packages+=(protobuf-compiler libfuse3-dev libgtk-4-dev libadwaita-1-dev libxdo-dev)
           fi
           cp tooling/linux/build-inputs/apt-snapshots.tsv build-inputs/linux/build-inputs/apt-snapshots.tsv
           sudo bash build-inputs/linux/scripts/pinned-apt.sh ubuntu-noble "${packages[@]}"
