@@ -90,4 +90,41 @@ class IrisCalendarModelsTest {
     fun nativeExportErrorsAreSurfaced() {
         parseIrisCalendarExportJson("""{"error":"calendar unavailable"}""")
     }
+
+    @Test
+    fun ignoresMalformedDatesAndUnsafeRRuleUntilValues() {
+        val snapshot = IrisCalendarSnapshot(
+            calendarId = "calendar-1",
+            title = "Calendar",
+            ownerNpub = "npub1owner",
+            timezone = "UTC",
+            events = listOf(
+                IrisCalendarEvent(
+                    id = "bad-date",
+                    title = "Broken",
+                    start = "not-a-date-at-all",
+                    end = "also-bad",
+                    allDay = true,
+                    location = "",
+                    notes = "",
+                    recurrence = null,
+                ),
+                IrisCalendarEvent(
+                    id = "injected-until",
+                    title = "Safe",
+                    start = "2026-06-23T09:00:00.000Z",
+                    end = "2026-06-23T10:00:00.000Z",
+                    allDay = false,
+                    location = "",
+                    notes = "",
+                    recurrence = IrisCalendarRecurrence("daily", 500, "2026-08-01;COUNT=1"),
+                ),
+            ),
+        )
+
+        val drafts = androidCalendarEventDrafts(snapshot)
+        assertEquals(1, drafts.size)
+        assertEquals("injected-until", drafts.single().syncId)
+        assertEquals("FREQ=DAILY;INTERVAL=99", drafts.single().rrule)
+    }
 }

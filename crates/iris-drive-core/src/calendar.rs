@@ -101,7 +101,39 @@ pub struct CalendarRecurrenceRule {
     pub until: Option<String>,
 }
 
+impl CalendarEvent {
+    #[must_use]
+    pub fn is_shown(&self) -> bool {
+        let declined = self.extra.get("rsvp").and_then(Value::as_str) == Some("declined");
+        let cancelled = self.extra.get("cancelled").and_then(Value::as_bool) == Some(true);
+        let has_organizer = self
+            .extra
+            .get("organizer")
+            .and_then(Value::as_str)
+            .is_some_and(|value| !value.is_empty());
+        !declined && (!cancelled || has_organizer)
+    }
+}
+
 impl CalendarData {
+    #[must_use]
+    pub fn for_native_export(mut self) -> Self {
+        self.events.retain(CalendarEvent::is_shown);
+        for event in &mut self.events {
+            event.extra.remove("inviteKey");
+        }
+        for key in [
+            "shareKey",
+            "bookingKey",
+            "sharedWith",
+            "subscriptions",
+            "shareWithdrawals",
+        ] {
+            self.extra.remove(key);
+        }
+        self
+    }
+
     #[must_use]
     pub fn new(owner_npub: &str, now_ms: i64) -> Self {
         Self {
@@ -151,7 +183,7 @@ fn default_availability() -> Value {
 #[must_use]
 pub fn calendar_to_ics(data: &CalendarData, now_ms: i64) -> String {
     let mut lines = calendar_header_lines(&data.title);
-    for event in &data.events {
+    for event in data.events.iter().filter(|event| event.is_shown()) {
         lines.extend(event_component_lines(event, now_ms));
     }
     lines.push("END:VCALENDAR".into());
@@ -552,18 +584,30 @@ struct ContentLine {
 fn event_content_lines(ics: &str) -> Result<Vec<ContentLine>, CalendarError> {
     let mut lines = Vec::new();
     let mut in_event = false;
+    let mut nested_depth = 0usize;
     for line in unfold_ics_lines(ics) {
         let Some(parsed) = parse_content_line(&line) else {
             continue;
         };
-        if parsed.name == "BEGIN" && parsed.value.eq_ignore_ascii_case("VEVENT") {
-            in_event = true;
+        if !in_event {
+            if parsed.name == "BEGIN" && parsed.value.eq_ignore_ascii_case("VEVENT") {
+                in_event = true;
+            }
             continue;
         }
-        if parsed.name == "END" && parsed.value.eq_ignore_ascii_case("VEVENT") {
+        if parsed.name == "END" && parsed.value.eq_ignore_ascii_case("VEVENT") && nested_depth == 0
+        {
             return Ok(lines);
         }
-        if in_event {
+        if parsed.name == "BEGIN" {
+            nested_depth += 1;
+            continue;
+        }
+        if parsed.name == "END" {
+            nested_depth = nested_depth.saturating_sub(1);
+            continue;
+        }
+        if nested_depth == 0 {
             lines.push(parsed);
         }
     }
@@ -613,10 +657,40 @@ fn value_for(lines: &[ContentLine], name: &str) -> Option<String> {
     line_for(lines, name).map(|line| line.value.clone())
 }
 
+fn parse_ascii_digits(value: &str, range: std::ops::Range<usize>) -> Option<u32> {
+    let slice = value.get(range)?;
+    if !slice.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    slice.parse::<u32>().ok()
+}
+
+fn is_valid_calendar_date(value: &str) -> bool {
+    let Some(month) = parse_ascii_digits(value, 4..6) else {
+        return false;
+    };
+    let Some(day) = parse_ascii_digits(value, 6..8) else {
+        return false;
+    };
+    parse_ascii_digits(value, 0..4).is_some()
+        && (1..=12).contains(&month)
+        && (1..=31).contains(&day)
+}
+
+fn is_valid_iso_date(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    bytes.len() == 10
+        && bytes[4] == b'-'
+        && bytes[7] == b'-'
+        && parse_ascii_digits(value, 0..4).is_some()
+        && parse_ascii_digits(value, 5..7).is_some_and(|month| (1..=12).contains(&month))
+        && parse_ascii_digits(value, 8..10).is_some_and(|day| (1..=31).contains(&day))
+}
+
 fn parse_ics_date(raw: &str, all_day: bool) -> Result<String, CalendarError> {
     let value = raw.trim();
     if all_day || value.len() == 8 {
-        if value.len() != 8 {
+        if value.len() != 8 || !is_valid_calendar_date(value) {
             return Err(CalendarError::Data(format!(
                 "invalid all-day date: {value}"
             )));
@@ -629,10 +703,16 @@ fn parse_ics_date(raw: &str, all_day: bool) -> Result<String, CalendarError> {
         ));
     }
     let value = value.trim_end_matches('Z');
-    if value.len() < 13 {
+    let valid_len = value.len() == 13 || value.len() == 15;
+    let valid_sep = value.as_bytes().get(8) == Some(&b'T');
+    let valid_time = parse_ascii_digits(value, 9..11).is_some_and(|hour| hour <= 23)
+        && parse_ascii_digits(value, 11..13).is_some_and(|minute| minute <= 59)
+        && (value.len() == 13
+            || parse_ascii_digits(value, 13..15).is_some_and(|second| second <= 60));
+    if !valid_len || !valid_sep || !is_valid_calendar_date(value) || !valid_time {
         return Err(CalendarError::Data(format!("invalid datetime: {raw}")));
     }
-    let second = if value.len() >= 15 {
+    let second = if value.len() == 15 {
         &value[13..15]
     } else {
         "00"
@@ -685,7 +765,7 @@ fn recurrence_from_rrule(value: &str) -> Option<CalendarRecurrenceRule> {
         .unwrap_or(1)
         .max(1);
     let until = parts.get("UNTIL").and_then(|value| {
-        if value.len() >= 8 {
+        if value.len() >= 8 && is_valid_calendar_date(value) {
             Some(format!(
                 "{}-{}-{}",
                 &value[0..4],
@@ -715,7 +795,7 @@ fn recurrence_to_rrule(rule: &CalendarRecurrenceRule) -> Option<String> {
     if rule.interval > 1 {
         parts.push(format!("INTERVAL={}", rule.interval));
     }
-    if let Some(until) = rule.until.as_ref() {
+    if let Some(until) = rule.until.as_ref().filter(|value| is_valid_iso_date(value)) {
         parts.push(format!("UNTIL={}", until.replace('-', "")));
     }
     Some(format!("RRULE:{}", parts.join(";")))
@@ -728,7 +808,8 @@ fn property_line(name: &str, value: &str) -> String {
 fn escape_ics_text(value: &str) -> String {
     value
         .replace('\\', "\\\\")
-        .replace('\n', "\\n")
+        .replace("\r\n", "\\n")
+        .replace(['\r', '\n'], "\\n")
         .replace(';', "\\;")
         .replace(',', "\\,")
 }
@@ -756,10 +837,11 @@ fn optional_text(value: &str) -> Option<String> {
 }
 
 fn export_uid(id: &str) -> String {
-    if id.contains('@') {
-        id.to_string()
+    let clean = id.replace(['\r', '\n'], "");
+    if clean.contains('@') {
+        clean
     } else {
-        format!("{id}{CALENDAR_UID_SUFFIX}")
+        format!("{clean}{CALENDAR_UID_SUFFIX}")
     }
 }
 
@@ -767,24 +849,47 @@ fn fold_ics_line(line: String) -> String {
     if line.len() <= 74 {
         return line;
     }
-    let mut out = String::new();
-    for (index, chunk) in line.as_bytes().chunks(74).enumerate() {
-        if index > 0 {
+    let mut out = String::with_capacity(line.len() + (line.len() / 74) * 3);
+    let mut chunk_bytes = 0usize;
+    for ch in line.chars() {
+        let ch_len = ch.len_utf8();
+        if chunk_bytes > 0 && chunk_bytes + ch_len > 74 {
             out.push_str("\r\n ");
+            chunk_bytes = 0;
         }
-        out.push_str(std::str::from_utf8(chunk).unwrap_or_default());
+        out.push(ch);
+        chunk_bytes += ch_len;
     }
     out
 }
 
 fn iso_to_ics_utc(iso: &str) -> String {
-    let date = iso.get(0..10).unwrap_or("1970-01-01").replace('-', "");
-    let time = iso.get(11..19).unwrap_or("00:00:00").replace(':', "");
+    let date = iso
+        .get(0..10)
+        .filter(|value| is_valid_iso_date(value))
+        .unwrap_or("1970-01-01")
+        .replace('-', "");
+    let time = iso
+        .get(11..19)
+        .filter(|value| {
+            let bytes = value.as_bytes();
+            bytes.len() == 8
+                && bytes[2] == b':'
+                && bytes[5] == b':'
+                && parse_ascii_digits(value, 0..2).is_some_and(|hour| hour <= 23)
+                && parse_ascii_digits(value, 3..5).is_some_and(|minute| minute <= 59)
+                && parse_ascii_digits(value, 6..8).is_some_and(|second| second <= 60)
+        })
+        .unwrap_or("00:00:00")
+        .replace(':', "");
     format!("{date}T{time}Z")
 }
 
 fn iso_to_ics_date(iso: &str) -> String {
-    iso.get(0..10).unwrap_or("1970-01-01").replace('-', "")
+    iso.get(0..10)
+        .filter(|value| is_valid_iso_date(value))
+        .unwrap_or("1970-01-01")
+        .replace('-', "")
 }
 
 fn millis_to_ics_utc(ms: i64) -> String {

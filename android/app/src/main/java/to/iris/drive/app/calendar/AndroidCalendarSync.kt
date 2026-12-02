@@ -217,17 +217,19 @@ internal object AndroidCalendarSync {
             .build()
 }
 
+private val ISO_DATE_PATTERN = Regex("""^\d{4}-\d{2}-\d{2}$""")
+
 internal fun androidCalendarEventDrafts(snapshot: IrisCalendarSnapshot): List<AndroidCalendarEventDraft> =
-    snapshot.events.map { event ->
-        val startMillis = eventMillis(event.start, event.allDay)
-        val endMillis = eventMillis(event.end, event.allDay)
+    snapshot.events.mapNotNull { event ->
+        val startMillis = eventMillis(event.start, event.allDay) ?: return@mapNotNull null
+        val endMillis = eventMillis(event.end, event.allDay) ?: (startMillis + if (event.allDay) 86_400_000L else 1_800_000L)
         val durationMillis = max(1_000L, endMillis - startMillis)
         val rrule = event.recurrence?.toAndroidRRule()
         AndroidCalendarEventDraft(
             syncId = event.id,
             title = event.title.ifBlank { "Untitled event" },
             startMillis = startMillis,
-            endMillis = endMillis,
+            endMillis = max(startMillis + 1_000L, endMillis),
             allDay = event.allDay,
             timezone = if (event.allDay) "UTC" else snapshot.timezone.ifBlank { TimeZone.getDefault().id },
             location = event.location,
@@ -246,37 +248,39 @@ private fun IrisCalendarRecurrence.toAndroidRRule(): String? {
         else -> return null
     }
     val parts = mutableListOf("FREQ=$frequency")
-    if (interval > 1) {
-        parts += "INTERVAL=$interval"
+    val safeInterval = interval.coerceIn(1, 99)
+    if (safeInterval > 1) {
+        parts += "INTERVAL=$safeInterval"
     }
-    if (until.isNotBlank()) {
+    if (ISO_DATE_PATTERN.matches(until)) {
         parts += "UNTIL=${until.replace("-", "")}"
     }
     return parts.joinToString(";")
 }
 
-private fun eventMillis(raw: String, allDay: Boolean): Long {
+private fun eventMillis(raw: String, allDay: Boolean): Long? {
     val trimmed = raw.trim()
-    if (trimmed.isBlank()) return 0L
+    if (trimmed.isBlank()) return null
     if (allDay) {
         return eventLocalDate(trimmed)
-            .atStartOfDay(ZoneOffset.UTC)
-            .toInstant()
-            .toEpochMilli()
+            ?.atStartOfDay(ZoneOffset.UTC)
+            ?.toInstant()
+            ?.toEpochMilli()
     }
     return runCatching { Instant.parse(trimmed).toEpochMilli() }
         .recoverCatching { OffsetDateTime.parse(trimmed).toInstant().toEpochMilli() }
         .getOrElse {
-            eventLocalDate(trimmed).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+            eventLocalDate(trimmed)?.atStartOfDay(ZoneOffset.UTC)?.toInstant()?.toEpochMilli()
         }
 }
 
-private fun eventLocalDate(raw: String): LocalDate =
+private fun eventLocalDate(raw: String): LocalDate? = runCatching {
     if (raw.length >= 10) {
         LocalDate.parse(raw.substring(0, 10))
     } else {
         Instant.parse(raw).atZone(ZoneOffset.UTC).toLocalDate()
     }
+}.getOrNull()
 
 private fun androidDuration(durationMillis: Long, allDay: Boolean): String =
     if (allDay) {

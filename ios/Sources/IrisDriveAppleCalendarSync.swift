@@ -110,7 +110,7 @@ final class IrisDriveAppleCalendarSync {
 
         let snapshot = try parseIrisCalendarExportJson(exportJson)
         let calendar = try ensureCalendar()
-        let drafts = snapshot.events.map { AppleCalendarEventDraft(event: $0, snapshot: snapshot) }
+        let drafts = snapshot.events.compactMap { AppleCalendarEventDraft(event: $0, snapshot: snapshot) }
         let existing = existingIrisEvents(in: calendar)
         var synced = 0
 
@@ -263,7 +263,11 @@ private struct AppleCalendarEventDraft {
     var notes: String
     var recurrenceRule: EKRecurrenceRule?
 
-    init(event: IrisCalendarEvent, snapshot: IrisCalendarSnapshot) {
+    init?(event: IrisCalendarEvent, snapshot: IrisCalendarSnapshot) {
+        let localDay = event.allDay ? event.day : nil
+        guard let parsedStart = appleCalendarParsedDate(localDay ?? event.start, allDay: event.allDay) else {
+            return nil
+        }
         irisId = event.id
         title = event.title
         allDay = event.allDay
@@ -271,9 +275,7 @@ private struct AppleCalendarEventDraft {
         notes = event.notes ?? ""
         timeZone = event.allDay ? nil : TimeZone(identifier: snapshot.timezone) ?? .current
 
-        let localDay = event.allDay ? event.day : nil
-        let parsedStart = appleCalendarEventDate(localDay ?? event.start, allDay: event.allDay)
-        var parsedEnd = appleCalendarEventDate(event.end, allDay: event.allDay)
+        var parsedEnd = appleCalendarParsedDate(event.end, allDay: event.allDay) ?? parsedStart
         if localDay != nil {
             parsedEnd = Calendar.current.date(
                 byAdding: .day,
@@ -307,10 +309,11 @@ private enum AppleCalendarSyncError: LocalizedError {
     }
 }
 
-private func appleCalendarEventDate(_ raw: String, allDay: Bool) -> Date {
+private func appleCalendarParsedDate(_ raw: String, allDay: Bool) -> Date? {
     let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !value.isEmpty else { return nil }
     if allDay {
-        return appleCalendarLocalDate(value)
+        return appleCalendarParsedLocalDate(value)
     }
     if let date = internetDateFormatter.date(from: value) {
         return date
@@ -321,22 +324,22 @@ private func appleCalendarEventDate(_ raw: String, allDay: Bool) -> Date {
     if let date = offsetDateFormatter.date(from: value) {
         return date
     }
-    return appleCalendarLocalDate(value)
+    return appleCalendarParsedLocalDate(value)
 }
 
-private func appleCalendarLocalDate(_ raw: String) -> Date {
+private func appleCalendarParsedLocalDate(_ raw: String) -> Date? {
     let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
     let datePart = String(trimmed.prefix(10))
     let parts = datePart.split(separator: "-").compactMap { Int($0) }
-    if parts.count == 3 {
+    if parts.count == 3, (1...12).contains(parts[1]), (1...31).contains(parts[2]) {
         var components = DateComponents()
         components.calendar = Calendar(identifier: .gregorian)
         components.year = parts[0]
         components.month = parts[1]
         components.day = parts[2]
-        return components.date ?? Date(timeIntervalSince1970: 0)
+        return components.date
     }
-    return Date(timeIntervalSince1970: 0)
+    return nil
 }
 
 private func appleCalendarRecurrenceRule(
@@ -356,12 +359,13 @@ private func appleCalendarRecurrenceRule(
     default:
         return nil
     }
-    let end = recurrence.until.flatMap { until in
-        until.isEmpty ? nil : EKRecurrenceEnd(end: appleCalendarEventDate(until, allDay: allDay))
+    let end = recurrence.until.flatMap { until -> EKRecurrenceEnd? in
+        guard let date = appleCalendarParsedDate(until, allDay: allDay) else { return nil }
+        return EKRecurrenceEnd(end: date)
     }
     return EKRecurrenceRule(
         recurrenceWith: frequency,
-        interval: max(1, recurrence.interval),
+        interval: min(max(1, recurrence.interval), 99),
         daysOfTheWeek: nil,
         daysOfTheMonth: nil,
         monthsOfTheYear: nil,

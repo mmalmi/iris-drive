@@ -176,3 +176,95 @@ fn caldav_collection_tag_changes_when_events_change() {
     assert!(!empty.contains("event-123"));
     assert!(!with_event.contains("event-123"));
 }
+
+#[test]
+fn ics_parsing_and_export_handle_utf8_crlf_injection_and_valarm_safely() {
+    let bad_utf8_date = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:utf8\r\nDTSTART:éééé\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+    assert!(event_from_ics(bad_utf8_date, "utf8", 0).is_err());
+
+    let with_valarm_and_bad_until = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:alarm-1\r\nBEGIN:VALARM\r\nDESCRIPTION:Alarm text\r\nEND:VALARM\r\nSUMMARY:Real title\r\nDESCRIPTION:Real body\r\nDTSTART:20260622T100000Z\r\nDTEND:20260622T103000Z\r\nRRULE:FREQ=DAILY;UNTIL=éééé\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+    let parsed = event_from_ics(with_valarm_and_bad_until, "alarm-1", 0).unwrap();
+    assert_eq!(parsed.title, "Real title");
+    assert_eq!(parsed.notes.as_deref(), Some("Real body"));
+    assert_eq!(
+        parsed.recurrence.as_ref().and_then(|r| r.until.as_deref()),
+        None
+    );
+
+    let event = CalendarEvent {
+        id: "evt\r\nX-BAD:1".into(),
+        title: format!("{}äää🎉end\rEND:VEVENT\rBEGIN:VEVENT", "a".repeat(72)),
+        start: "2026-06-22T10:00:00.000Z".into(),
+        end: "2026-06-22T10:30:00.000Z".into(),
+        all_day: false,
+        color: "violet".into(),
+        location: Some("Room\r\nBEGIN:VALARM".into()),
+        notes: None,
+        recurrence: Some(CalendarRecurrenceRule {
+            frequency: "daily".into(),
+            interval: 1,
+            until: Some("20260101\r\nX-EVIL:1".into()),
+        }),
+        recurrence_source_id: None,
+        created_at: 1_782_070_400_000,
+        updated_at: 1_782_070_400_000,
+        extra: serde_json::Map::new(),
+    };
+    let ics = event_to_ics(&event, "Cal\r\nX-CAL:1", 1_782_070_400_000);
+    assert_eq!(
+        ics.split("\r\n")
+            .filter(|line| *line == "BEGIN:VEVENT")
+            .count(),
+        1
+    );
+    assert!(!ics.contains("\r\nX-BAD:1"));
+    assert!(!ics.contains("\r\nX-CAL:1"));
+    assert!(!ics.contains("\r\nX-EVIL:1"));
+    assert!(!ics.contains("\r\nBEGIN:VALARM"));
+    let round_tripped = event_from_ics(&ics, "fallback", 0).unwrap();
+    assert!(round_tripped.title.contains("äää🎉end"));
+}
+
+#[test]
+fn native_calendar_export_strips_capability_secrets_and_hidden_tombstones() {
+    let mut data = CalendarData::new("npub1owner", 1);
+    data.extra.insert("shareKey".into(), json!("a".repeat(64)));
+    data.extra
+        .insert("bookingKey".into(), json!("b".repeat(64)));
+    data.extra.insert(
+        "subscriptions".into(),
+        json!([{"npub": "npub1friend", "key": "c".repeat(64)}]),
+    );
+    data.events.push(
+        serde_json::from_value(json!({
+            "id": "visible", "title": "Lunch", "start": "2026-06-22T10:00:00.000Z",
+            "end": "2026-06-22T11:00:00.000Z", "allDay": false, "color": "violet",
+            "inviteKey": "d".repeat(64), "createdAt": 1, "updatedAt": 1
+        }))
+        .unwrap(),
+    );
+    data.events.push(
+        serde_json::from_value(json!({
+            "id": "declined", "title": "Declined", "start": "2026-06-22T12:00:00.000Z",
+            "end": "2026-06-22T13:00:00.000Z", "allDay": false, "color": "violet",
+            "organizer": "npub1other", "rsvp": "declined", "createdAt": 1, "updatedAt": 1
+        }))
+        .unwrap(),
+    );
+    data.events.push(
+        serde_json::from_value(json!({
+            "id": "cancelled-own", "title": "Deleted", "start": "2026-06-22T14:00:00.000Z",
+            "end": "2026-06-22T15:00:00.000Z", "allDay": false, "color": "violet",
+            "cancelled": true, "createdAt": 1, "updatedAt": 1
+        }))
+        .unwrap(),
+    );
+
+    let exported = data.for_native_export();
+    assert_eq!(exported.events.len(), 1);
+    assert_eq!(exported.events[0].id, "visible");
+    assert!(!exported.events[0].extra.contains_key("inviteKey"));
+    assert!(!exported.extra.contains_key("shareKey"));
+    assert!(!exported.extra.contains_key("bookingKey"));
+    assert!(!exported.extra.contains_key("subscriptions"));
+}

@@ -1849,6 +1849,7 @@ fn run_native_calendar_export(
     backup_actions::block_on_backup_operation(async {
         iris_drive_core::calendar::load_calendar_data(daemon.tree(), daemon.config(), &owner_npub)
             .await
+            .map(iris_drive_core::calendar::CalendarData::for_native_export)
             .context("loading Iris calendar")
     })
 }
