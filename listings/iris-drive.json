@@ -1,0 +1,15 @@
+{
+  "schema": "haps.listing.v1",
+  "channel": "haps",
+  "publisher": "336f319763657d6b0e65a5b5876719e8c8dcdcf9396852be71ee26b73368b29b",
+  "id": "iris-drive",
+  "name": "Iris Drive",
+  "summary": "Sync private files across your devices.",
+  "description": "Open My Drive in Finder, File Explorer or your Linux file manager. Add a document on one linked device and open it on another. You approve each new device that joins your drive.\n\nShare a folder with someone and choose whether they can view its files or edit them. You can also mirror a local folder into My Drive. Removing a file from the original folder keeps the copy in your drive.\n\nThe screenshot shows My Drive in Finder on macOS.",
+  "images": [
+    {
+      "file": "media/macos-finder.webp",
+      "url": "https://cdn.iris.to/6ede20dcb947bae01735250aefbd8f7d6fbe6525de44703f0d2e415bbddcf284.webp"
+    }
+  ]
+}

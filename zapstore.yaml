@@ -3,20 +3,16 @@ pubkey: npub1xdhnr9mrv47kkrn95k6cwecearydeh8e895990n3acntwvmgk2dsdeeycm
 release_source: dist/zapstore-current-android-arm64.apk
 
 name: Iris Drive
-summary: Private peer-aware file sync over local htree storage.
-description: |
-  Iris Drive is Drive-style sync built on local htree storage, Nostr identity,
-  and direct peer replication.
+summary: Sync private files between your phone and your other devices.
+description: |-
+  Use the Android file picker to open a file from Iris Drive or save a document to My Drive from another app. Link your phone using a QR code or a pairing link. Approve the new device from one you already use.
 
-  Current app capabilities:
-  - local-first file sync with content-addressed htree storage
-  - device invite and approval flows
-  - native provider surfaces on supported platforms
-  - direct hashtree-over-FIPS block transfer between authorized devices
-  - drive.iris.to links for browser viewing
+  Share a folder with view or edit access. If you turn on photo and video backup, Iris Drive copies the originals you allow it to read into My Drive’s Photos folder. Turning backup off keeps the copies you have already saved.
 
 website: https://irisdrive.iris.to/
 icon: windows/IrisDrive.png
+images:
+  - listings/media/android-my-drive.png
 license: MIT
 tags:
   - nostr

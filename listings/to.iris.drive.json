@@ -1,0 +1,15 @@
+{
+  "schema": "haps.listing.v1",
+  "channel": "zapstore",
+  "publisher": "336f319763657d6b0e65a5b5876719e8c8dcdcf9396852be71ee26b73368b29b",
+  "id": "to.iris.drive",
+  "name": "Iris Drive",
+  "summary": "Sync private files between your phone and your other devices.",
+  "description": "Use the Android file picker to open a file from Iris Drive or save a document to My Drive from another app. Link your phone using a QR code or a pairing link. Approve the new device from one you already use.\n\nShare a folder with view or edit access. If you turn on photo and video backup, Iris Drive copies the originals you allow it to read into My Drive’s Photos folder. Turning backup off keeps the copies you have already saved.",
+  "images": [
+    {
+      "file": "media/android-my-drive.png",
+      "url": "https://cdn.zapstore.dev/8e9c358467083ba21ee9d56d34933e463745972bd8742ffcaff2bbe4ac0bdfed"
+    }
+  ]
+}

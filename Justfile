@@ -178,6 +178,10 @@ e2e-macos-android-manual:
 release *args:
     node scripts/local-release.mjs --build {{args}}
 
+# Prepare a registry metadata update from its signed predecessor.
+listing-draft haps_source id signed_head expected_id:
+    @node {{quote(haps_source)}}/catalog-web/scripts/prepare-listing.mjs --source {{quote("listings/" + id + ".json")}} --head {{quote(signed_head)}} --expect-head {{quote(expected_id)}}
+
 release-gate *args:
     ./scripts/release-gate.sh {{args}}
 

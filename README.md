@@ -567,3 +567,24 @@ history, and then uploads the release. Package publication requires Nostr acknow
 A Haps failure fails the final release; byte-identical retries reuse the signed
 package versions. Iris Git, native updaters and Haps consume the same release
 artifacts; Android/iOS and native installer channels retain their existing gates.
+
+### Store listing updates
+
+The [listing sources](listings/) describe three products. `iris-drive` is the desktop
+app, `idrive` is the command-line client, and `to.iris.drive` is the Android app.
+The Finder image belongs to the desktop listing. The Android listing shows the
+released app with a sample drive. [zapstore.yaml](zapstore.yaml) carries the same
+Android copy and screenshot into full Android releases.
+
+Use the shared Haps listing preparer with the catalog's frozen dependencies.
+Fetch the current signed listing and verify its publisher, identifier and event
+ID. To prepare an Android metadata update, for example, run
+
+```sh
+just listing-draft "$HAPS_SOURCE" to.iris.drive "$SIGNED_HEAD" "$EXPECTED_HEAD_ID" > draft.json
+```
+
+An empty draft means the listing already matches. For a changed draft, verify
+each public image against its content hash, then follow the shared publisher
+handoff and live readback in the Haps publishing guide. After a product release
+regenerates a listing, use its new signed head to reapply the reviewed metadata.
