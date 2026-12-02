@@ -365,40 +365,24 @@ enum FileProviderStorage {
     static func thumbnailData(
         for identifier: NSFileProviderItemIdentifier,
         requestedSize size: CGSize
-    ) throws -> Data? {
+    ) async throws -> Data? {
         guard let item = try item(for: identifier) else {
             throw NSError.fileProviderErrorForNonExistentItem(withIdentifier: identifier)
         }
-        guard item.contentType.conforms(to: .image) else {
-            debugLog("thumbnail unsupported type identifier=\(identifier.rawValue)")
-            return nil
-        }
-
+        let type = item.contentType
+        guard DriveProviderThumbnail.supports(type, bytes: item.itemSize?.uint64Value) else { return nil }
+        try Task.checkCancellation()
         let url = try contentsURL(for: identifier)
-        let maxPixelSize = thumbnailMaxPixelSize(for: size)
-        guard let source = CGImageSourceCreateWithURL(
-            url as CFURL,
-            [kCGImageSourceShouldCache: false] as CFDictionary
-        ) else {
-            debugLog("thumbnail source unavailable identifier=\(identifier.rawValue)")
-            return nil
+        defer { try? FileManager.default.removeItem(at: url) }
+        let pixels = thumbnailMaxPixelSize(for: size)
+        let image: CGImage?
+        if type.conforms(to: .image) {
+            image = photoThumbnail(at: url, maxPixelSize: pixels)
+        } else {
+            image = try await DriveProviderThumbnail.documentOrMovie(at: url, type: type, pixels: pixels)
         }
-
-        let options: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageIfAbsent: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceShouldCacheImmediately: true,
-            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
-        ]
-        guard let image = CGImageSourceCreateThumbnailAtIndex(
-            source,
-            0,
-            options as CFDictionary
-        ) else {
-            debugLog("thumbnail image unavailable identifier=\(identifier.rawValue)")
-            return nil
-        }
-
+        try Task.checkCancellation()
+        guard let image else { return nil }
         let data = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(
             data,
@@ -414,6 +398,23 @@ enum FileProviderStorage {
         }
         debugLog("thumbnail generated identifier=\(identifier.rawValue) bytes=\(data.length)")
         return data as Data
+    }
+
+    private static func photoThumbnail(at url: URL, maxPixelSize: Int) -> CGImage? {
+        guard let source = CGImageSourceCreateWithURL(
+            url as CFURL,
+            [kCGImageSourceShouldCache: false] as CFDictionary
+        ) else {
+            return nil
+        }
+
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageIfAbsent: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
     }
 
     private static func loadProviderBackedState() throws -> ProviderState {

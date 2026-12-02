@@ -132,6 +132,7 @@ targets:
     platform: iOS
     sources:
       - path: UnitTests
+      - path: FileProvider/DriveProviderThumbnail.swift
       - path: ShareExtension/ShareItemImporter.swift
       - path: ShareExtension/ShareSaveView.swift
       - path: UITests/PhysicalLinkUSBFixture.swift

@@ -78,18 +78,14 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
         completionHandler: @escaping (Error?) -> Void
     ) -> Progress {
         let progress = Progress(totalUnitCount: Int64(itemIdentifiers.count))
-        progress.cancellationHandler = {
-            FileProviderStorage.debugLog("fetch thumbnails cancelled")
-        }
-
-        DispatchQueue.global(qos: .utility).async {
+        let work = Task.detached(priority: .utility) {
             FileProviderStorage.debugLog(
                 "fetch thumbnails count=\(itemIdentifiers.count) size=\(Int(size.width))x\(Int(size.height))"
             )
             for identifier in itemIdentifiers {
                 guard !progress.isCancelled else { break }
                 do {
-                    let thumbnail = try FileProviderStorage.thumbnailData(
+                    let thumbnail = try await FileProviderStorage.thumbnailData(
                         for: identifier,
                         requestedSize: size
                     )
@@ -104,6 +100,7 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
             }
             completionHandler(progress.isCancelled ? CocoaError(.userCancelled) : nil)
         }
+        progress.cancellationHandler = { work.cancel() }
         return progress
     }
 
