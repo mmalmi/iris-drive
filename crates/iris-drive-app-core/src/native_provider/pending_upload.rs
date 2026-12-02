@@ -68,7 +68,7 @@ impl PendingUpload {
         if let Some(expected) = profile {
             match self {
                 Self::Photos => {
-                    iris_drive_core::photo_backup::check_profile(daemon.config(), expected)?
+                    iris_drive_core::photo_backup::check_profile(daemon.config(), expected)?;
                 }
                 Self::SharedFiles => super::browser::check_profile(daemon.config(), expected)?,
             }
