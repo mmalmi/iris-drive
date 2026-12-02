@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.54 - 2026-12-02
+
+- Mobile Drive on iPhone and Android now opens directly into a native folder
+  browser with a Drive-aligned add menu.
+- Hardened native Calendar export, ICS parsing, and iPhone/Android date and
+  recurrence handling so private capability keys, declined or cancelled events,
+  nested alarms, and malformed dates or RRULE values are handled safely.
+- Added Umbrel packaging (`idrive-web` server, Svelte control panel, and
+  multi-arch container publishing) plus platform-specific store listings and
+  screenshots for Haps, Zapstore, and Umbrel.
+- Accelerated validation and release pipelines across local checks, hosted
+  product builds, the Iris Stack mesh gate, and concurrent final publishing.
+
 ## 0.1.53 - 2026-12-01
 
 - Save to Iris Drive on iPhone and the Files apps on iPhone and Android show
