@@ -1,5 +1,7 @@
 manifestVersion: 1
 id: iris-drive
+storage:
+  dataRoot: data
 category: files
 name: Iris Drive
 icon: https://raw.githubusercontent.com/mmalmi/iris-drive/master/umbrel/icon.svg
