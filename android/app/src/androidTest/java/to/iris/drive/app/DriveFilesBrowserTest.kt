@@ -70,7 +70,7 @@ class DriveFilesBrowserTest {
             }
             waitForText("This folder is empty")
             compose.onNodeWithText("New").performClick()
-            compose.onNodeWithText("New folder").performClick()
+            compose.onNodeWithText("Create folder").performClick()
             compose.onNodeWithText("Folder name").performTextInput("Projects")
             compose.onNodeWithText("Create").performClick()
             waitForText("Projects")

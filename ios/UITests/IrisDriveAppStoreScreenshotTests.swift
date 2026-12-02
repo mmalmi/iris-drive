@@ -33,7 +33,7 @@ final class IrisDriveAppStoreScreenshotTests: XCTestCase {
         XCTAssertTrue(addFolder.waitForExistence(timeout: 15))
         for name in ["Family Photos", "Projects", "Travel"] {
             addFolder.tap()
-            app.buttons["New folder"].tap()
+            app.buttons["Create folder"].tap()
             app.textFields["Folder name"].typeText(name)
             app.buttons["Create"].tap()
             XCTAssertTrue(app.buttons["driveItem-\(name)"].waitForExistence(timeout: 15))

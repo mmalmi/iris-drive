@@ -142,10 +142,6 @@ internal fun DriveFilesBrowser(padding: PaddingValues, state: AppState, onDetail
                     Text("New")
                 }
                 DropdownMenu(expanded = newMenu, onDismissRequest = { newMenu = false }) {
-                    DropdownMenuItem(text = { Text("New folder") }, onClick = {
-                        newMenu = false
-                        createIn = folder
-                    })
                     DropdownMenuItem(text = { Text("Upload file") }, onClick = {
                         newMenu = false
                         pickerFolder = folder
@@ -155,6 +151,10 @@ internal fun DriveFilesBrowser(padding: PaddingValues, state: AppState, onDetail
                             pickerFolder = null
                             openError = "No file picker is available"
                         }
+                    })
+                    DropdownMenuItem(text = { Text("Create folder") }, onClick = {
+                        newMenu = false
+                        createIn = folder
                     })
                 }
             }
@@ -216,7 +216,7 @@ internal fun DriveFilesBrowser(padding: PaddingValues, state: AppState, onDetail
     }
     createIn?.let { destination ->
         var name by rememberSaveable { mutableStateOf("") }
-        AlertDialog(onDismissRequest = { createIn = null }, title = { Text("New folder") },
+        AlertDialog(onDismissRequest = { createIn = null }, title = { Text("Create folder") },
             text = { OutlinedTextField(name, { name = it }, label = { Text("Folder name") }, singleLine = true) },
             confirmButton = {
                 TextButton(enabled = name.isNotBlank() && transfer.progress == null, onClick = {

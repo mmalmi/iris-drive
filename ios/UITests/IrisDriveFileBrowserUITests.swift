@@ -18,7 +18,7 @@ extension IrisDriveIOSUITests {
         let add = app.buttons["addDriveItem"]
         XCTAssertTrue(add.waitForExistence(timeout: 15))
         add.tap()
-        app.buttons["New folder"].tap()
+        app.buttons["Create folder"].tap()
         let field = app.textFields["Folder name"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.typeText(folder)

@@ -94,13 +94,13 @@ private struct DriveFolderView: View {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if listing?.writable == true && loadError == nil {
                     Menu {
-                        Button("New folder", systemImage: "folder.badge.plus") {
-                            folderName = ""
-                            showingFolderPrompt = true
-                        }
                         Button("Upload file", systemImage: "arrow.up.document") {
                             pickerDestination = folder
                             showingPicker = true
+                        }
+                        Button("Create folder", systemImage: "folder.badge.plus") {
+                            folderName = ""
+                            showingFolderPrompt = true
                         }
                     } label: { Label("Add", systemImage: "plus.circle.fill") }
                     .accessibilityIdentifier("addDriveItem")
@@ -118,7 +118,7 @@ private struct DriveFolderView: View {
             if isCurrent { await loadFolder() }
         }
         .refreshable { await loadFolder() }
-        .alert("New folder", isPresented: $showingFolderPrompt) {
+        .alert("Create folder", isPresented: $showingFolderPrompt) {
             TextField("Folder name", text: $folderName)
             Button("Cancel", role: .cancel) {}
             Button("Create") {
