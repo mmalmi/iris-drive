@@ -1,7 +1,36 @@
 import XCTest
+import UIKit
 @testable import IrisDriveIOS
 
 final class DriveBrowserFolderTests: XCTestCase {
+    func testFileKindsAndThumbnailEligibility() {
+        let cases: [(String, DriveFileKind)] = [
+            ("Photos.JPG", .image), ("Film.mov", .video), ("Contract.pdf", .pdf),
+            ("Budget.xlsx", .spreadsheet), ("Deck.pptx", .presentation),
+            ("Recording.m4a", .audio), ("Files.zip", .archive), ("Readme.txt", .text),
+            ("No extension", .file),
+        ]
+        for (name, kind) in cases {
+            XCTAssertEqual(DriveFileKind(name: name, isDirectory: false), kind, name)
+        }
+        XCTAssertEqual(DriveFileKind(name: "Pictures.jpg", isDirectory: true), .folder)
+    }
+
+    @MainActor
+    func testImageHasRealThumbnail() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let bytes = UIGraphicsImageRenderer(size: CGSize(width: 320, height: 160)).pngData { drawing in
+            UIColor.systemOrange.setFill()
+            drawing.fill(CGRect(x: 0, y: 0, width: 320, height: 160))
+        }
+        try bytes.write(to: url)
+        let representation = await DriveThumbnails.thumbnail(at: url, scale: 2)
+        let thumbnail = try XCTUnwrap(representation)
+        XCTAssertEqual(thumbnail.type, .thumbnail)
+        XCTAssertGreaterThan(thumbnail.cgImage.width, thumbnail.cgImage.height)
+    }
+
     func testImportUsesSelectedFolderAndSurvivesReopening() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

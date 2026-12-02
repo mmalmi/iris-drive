@@ -84,7 +84,8 @@ extension IrisDriveIOSUITests {
     func testSettingsLogoutRequiresConfirmation() throws {
         let app = launchApp(environment: try isolatedBaseEnvironment())
         ensureMyDriveReady(in: app)
-        let settings = tabButton("Settings", in: app)
+        app.openDriveMenu()
+        let settings = app.buttons["Settings"]
         let logout = app.buttons["Log out"]
         let confirmation = app.alerts["Log out of Iris Drive on this device?"]
         settings.tap()
@@ -92,7 +93,7 @@ extension IrisDriveIOSUITests {
         logout.tap()
         XCTAssertTrue(confirmation.waitForExistence(timeout: 5), app.debugDescription)
         confirmation.buttons["Cancel"].tap()
-        XCTAssertTrue(settings.exists, app.debugDescription)
+        XCTAssertTrue(app.navigationBars["Settings"].exists, app.debugDescription)
         logout.tap()
         confirmation.buttons["Log out"].tap()
         XCTAssertTrue(app.buttons["welcomeSignIn"].waitForExistence(timeout: 15), app.debugDescription)
@@ -141,7 +142,7 @@ extension IrisDriveIOSUITests {
         app.buttons["welcomeCreateProfile"].tap()
         app.buttons["createProfileSubmit"].tap()
 
-        XCTAssertTrue(tabButton("Files", in: app).waitForExistence(timeout: 15))
+        XCTAssertTrue(tabButton("My Drive", in: app).waitForExistence(timeout: 15))
     }
 
     func testCreateProfileWithUsernameCanSkipProfilePhoto() throws {
@@ -158,10 +159,10 @@ extension IrisDriveIOSUITests {
         let photoSubmit = app.buttons["createPhotoSubmit"]
         XCTAssertTrue(photoSubmit.waitForExistence(timeout: 5), app.debugDescription)
         photoSubmit.tap()
-        if !tabButton("Files", in: app).waitForExistence(timeout: 8), photoSubmit.exists {
+        if !tabButton("My Drive", in: app).waitForExistence(timeout: 8), photoSubmit.exists {
             photoSubmit.tap()
         }
 
-        XCTAssertTrue(tabButton("Files", in: app).waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(tabButton("My Drive", in: app).waitForExistence(timeout: 20), app.debugDescription)
     }
 }

@@ -8,17 +8,8 @@ private let irisWebBrowserExpandedFooterHeight: CGFloat = 58
 private let irisWebBrowserCollapsedFooterHeight: CGFloat = 51
 private let irisWebBrowserFooterClearance: CGFloat = 4
 
-private enum MainTab: Hashable {
-    case drive
-    case devices
-    case shares
-    case backup
-    case settings
-}
-
 struct IrisDriveRootView: View {
     @ObservedObject var model: IrisDriveMobileModel
-    @State private var selectedTab = MainTab.drive
     @State private var showStartupLoading = false
 
     var body: some View {
@@ -56,52 +47,7 @@ struct IrisDriveRootView: View {
                 SetupWelcomeView(model: model)
             }
         } else {
-            TabView(selection: $selectedTab) {
-                IrisDriveFilesView(model: model) { selectedTab = .devices }
-                    .id(model.localProfileId)
-                    .tabItem { Label("Files", systemImage: "folder.fill") }
-                    .tag(MainTab.drive)
-
-                NavigationStack {
-                    DevicesView(model: model)
-                }
-                .tabItem {
-                    Label("Devices", systemImage: "person.2.fill")
-                }
-                .tag(MainTab.devices)
-
-                NavigationStack {
-                    SharesView(model: model)
-                }
-                .tabItem {
-                    Label("Shares", systemImage: "person.3.fill")
-                }
-                .tag(MainTab.shares)
-
-                NavigationStack {
-                    BackupView(model: model)
-                }
-                .tabItem {
-                    Label("Backup", systemImage: "arrow.triangle.2.circlepath")
-                }
-                .tag(MainTab.backup)
-
-                NavigationStack {
-                    SettingsView(model: model)
-                }
-                .tabItem {
-                    Label("Settings", systemImage: "gearshape.fill")
-                }
-                .tag(MainTab.settings)
-            }
-            .onAppear {
-                if model.shareDialogRequestId > 0 {
-                    selectedTab = .shares
-                }
-            }
-            .onChange(of: model.shareDialogRequestId) { _, _ in
-                selectedTab = .shares
-            }
+            DriveHomeView(model: model).id(model.localProfileId)
         }
     }
 
@@ -795,7 +741,7 @@ struct DriveDetailsView: View {
     }
 }
 
-private struct DevicesView: View {
+struct DevicesView: View {
     @ObservedObject var model: IrisDriveMobileModel
     @State private var showingAddDevice = false
     @State private var showingAddRecoveryKey = false
@@ -1305,54 +1251,14 @@ private func iosUiTestValue(_ name: String) -> String {
     #endif
 }
 
-private struct SharesView: View {
+struct SharesView: View {
     @ObservedObject var model: IrisDriveMobileModel
+
+    @State private var creating = false
+    @State private var joining = false
 
     var body: some View {
         Form {
-            Section("Create Shared Folder") {
-                TextField("Folder in My Drive", text: $model.shareSourceInput)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .onSubmit { model.createShare() }
-                    .accessibilityIdentifier("shareSourceInput")
-                if !model.shareableFolders.isEmpty {
-                    Menu {
-                        ForEach(model.shareableFolders.prefix(200), id: \.self) { folder in
-                            Button(folder) { model.shareSourceInput = folder }
-                        }
-                    } label: {
-                        Label("Choose folder", systemImage: "folder.fill")
-                    }
-                    .accessibilityIdentifier("shareFolderMenu")
-                }
-                Button {
-                    model.createShare()
-                } label: {
-                    Label("Create Shared Folder", systemImage: "plus")
-                }
-                .disabled(model.shareSourceInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .accessibilityIdentifier("createShareButton")
-            }
-
-            Section("Join Shared Folder") {
-                PendingShareJoinRows(joins: model.pendingShareJoins) { join in
-                    model.cancelShareJoin(shareId: join.shareId)
-                }
-                TextField("Paste a share link", text: $model.shareInviteInput)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .onSubmit { model.acceptShareInvite() }
-                    .accessibilityIdentifier("shareInviteInput")
-                Button {
-                    model.acceptShareInvite()
-                } label: {
-                    Label("Join", systemImage: "tray.and.arrow.down.fill")
-                }
-                .disabled(model.shareInviteInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .accessibilityIdentifier("acceptShareInviteButton")
-            }
-
             Section("Shared Folders") {
                 if model.shares.isEmpty {
                     Text("No shared folders")
@@ -1362,8 +1268,63 @@ private struct SharesView: View {
                     ShareRow(model: model, share: share)
                 }
             }
+            if !model.pendingShareJoins.isEmpty {
+                Section("Waiting for access") {
+                PendingShareJoinRows(joins: model.pendingShareJoins) { join in
+                    model.cancelShareJoin(shareId: join.shareId)
+                }
+                }
+            }
+            Section {
+                DisclosureGroup("Share a folder", isExpanded: $creating) {
+                    TextField("Folder in My Drive", text: $model.shareSourceInput)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .onSubmit { model.createShare() }
+                        .accessibilityIdentifier("shareSourceInput")
+                    if !model.shareableFolders.isEmpty {
+                        Menu {
+                            ForEach(model.shareableFolders.prefix(200), id: \.self) { folder in
+                                Button(folder) { model.shareSourceInput = folder }
+                            }
+                        } label: {
+                            Label("Choose folder", systemImage: "folder.fill")
+                        }
+                        .accessibilityIdentifier("shareFolderMenu")
+                    }
+                    Button {
+                        model.createShare()
+                    } label: {
+                        Label("Create Shared Folder", systemImage: "plus")
+                    }
+                    .disabled(model.shareSourceInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .accessibilityIdentifier("createShareButton")
+                }
+                DisclosureGroup("Join with a link", isExpanded: $joining) {
+                    TextField("Paste a share link", text: $model.shareInviteInput)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .onSubmit { model.acceptShareInvite() }
+                        .accessibilityIdentifier("shareInviteInput")
+                    Button {
+                        model.acceptShareInvite()
+                    } label: {
+                        Label("Join", systemImage: "tray.and.arrow.down.fill")
+                    }
+                    .disabled(model.shareInviteInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .accessibilityIdentifier("acceptShareInviteButton")
+                }
+            }
+
         }
-        .navigationTitle("Shares")
+        .navigationTitle("Shared")
+        .onAppear { revealRequestedAction() }
+        .onChange(of: model.shareDialogRequestId) { _, _ in revealRequestedAction() }
+    }
+
+    private func revealRequestedAction() {
+        if !model.shareInviteInput.isEmpty { joining = true }
+        if !model.shareSourceInput.isEmpty { creating = true }
     }
 }
 
@@ -2457,7 +2418,7 @@ private struct IrisWebView: UIViewRepresentable {
     }
 }
 
-private struct SettingsView: View {
+struct SettingsView: View {
     @ObservedObject var model: IrisDriveMobileModel
 
     var body: some View {

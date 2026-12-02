@@ -9,12 +9,13 @@ final class IrisDriveShareJourneyUITests: XCTestCase {
 
     func testShareAFolderByLinkThenJoinAndCancelFromALink() throws {
         let app = launchFreshApp()
-        tab("Shares", in: app).tap()
-        XCTAssertTrue(app.navigationBars["Shares"].waitForExistence(timeout: 10))
+        tab("Shared", in: app).tap()
+        XCTAssertTrue(app.navigationBars["Shared"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["copyShareIdentityButton"].exists)
         keep("01-shares-empty")
 
         // Sharing a folder goes straight to its link.
+        app.buttons["Share a folder"].tap()
         let source = app.textFields["shareSourceInput"]
         XCTAssertTrue(source.waitForExistence(timeout: 10))
         source.tap()
@@ -52,6 +53,9 @@ final class IrisDriveShareJourneyUITests: XCTestCase {
         app.alerts["Stop sharing?"].buttons["Cancel"].tap()
 
         // Someone else's link: ask to join, see it waiting, then stop waiting.
+        let joinControl = app.buttons["Join with a link"]
+        for _ in 0..<4 where !joinControl.isHittable { app.swipeUp() }
+        joinControl.tap()
         let join = app.textFields["shareInviteInput"]
         scrollTo(join, in: app)
         join.tap()
@@ -69,7 +73,7 @@ final class IrisDriveShareJourneyUITests: XCTestCase {
 
     func testPhotoBackupShowsItsProgressAndLastBackup() throws {
         let app = launchFreshApp()
-        tab("Backup", in: app).tap()
+        app.openDriveTool("Backup")
         let toggle = app.switches["photoBackupToggle"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 10), app.debugDescription)
         keep("10-photo-backup-off")
@@ -125,7 +129,7 @@ final class IrisDriveShareJourneyUITests: XCTestCase {
         app.launchEnvironment["IRIS_DRIVE_DEBUG_ACTION"] = "reset-and-seed-provider-file"
         app.launchEnvironment["IRIS_DRIVE_DEBUG_PROVIDER_FILE_NAME"] = "Notes.txt"
         app.launch()
-        XCTAssertTrue(tab("Files", in: app).waitForExistence(timeout: 40), app.debugDescription)
+        XCTAssertTrue(tab("My Drive", in: app).waitForExistence(timeout: 40), app.debugDescription)
         return app
     }
 

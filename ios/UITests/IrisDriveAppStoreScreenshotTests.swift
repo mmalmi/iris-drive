@@ -26,7 +26,7 @@ final class IrisDriveAppStoreScreenshotTests: XCTestCase {
         XCTAssertTrue(submit.waitForExistence(timeout: 10), app.debugDescription)
         submit.tap()
 
-        let myDrive = tabButton("Files", in: app)
+        let myDrive = tabButton("My Drive", in: app)
         XCTAssertTrue(myDrive.waitForExistence(timeout: 30), app.debugDescription)
         myDrive.tap()
         let addFolder = app.buttons["addDriveItem"]
@@ -40,7 +40,8 @@ final class IrisDriveAppStoreScreenshotTests: XCTestCase {
         }
         settleAndCapture("01-my-drive")
 
-        let devices = tabButton("Devices", in: app)
+        app.openDriveMenu()
+        let devices = app.buttons["Devices"]
         devices.tap()
         XCTAssertTrue(app.staticTexts["Home server"].waitForExistence(timeout: 10))
         let offline = app.descendants(matching: .any).matching(
@@ -49,12 +50,14 @@ final class IrisDriveAppStoreScreenshotTests: XCTestCase {
         XCTAssertTrue(offline.waitForExistence(timeout: 5), app.debugDescription)
         settleAndCapture("02-devices")
 
-        let shares = tabButton("Shares", in: app)
+        app.buttons["closeDriveTool"].tap()
+        let shares = tabButton("Shared", in: app)
         shares.tap()
         XCTAssertTrue(app.staticTexts["Family Photos"].waitForExistence(timeout: 10))
         settleAndCapture("03-shares")
 
-        let backup = tabButton("Backup", in: app)
+        app.openDriveMenu()
+        let backup = app.buttons["Backup"]
         backup.tap()
         XCTAssertTrue(app.staticTexts["Iris Archive"].waitForExistence(timeout: 10))
         settleAndCapture("04-backup")

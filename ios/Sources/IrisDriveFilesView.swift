@@ -4,7 +4,9 @@ import UniformTypeIdentifiers
 
 struct IrisDriveFilesView: View {
     @ObservedObject var model: IrisDriveMobileModel
-    let showDevices: () -> Void
+    let recent: Bool
+    let visible: Bool
+    let openTools: (DriveUtility) -> Void
     @State private var folders: [String] = []
 
     var body: some View {
@@ -17,7 +19,8 @@ struct IrisDriveFilesView: View {
     private func folderView(_ path: String) -> some View {
         DriveFolderView(model: model, folder: .init(directory: model.sharedContainerPath,
                                                     profile: model.localProfileId, path: path),
-                        isCurrent: path == (folders.last ?? ""), showDevices: showDevices)
+                        isCurrent: visible && path == (folders.last ?? ""), recent: recent && path.isEmpty,
+                        openTools: openTools)
     }
 }
 
@@ -26,7 +29,11 @@ private struct DriveFolderView: View {
     @EnvironmentObject private var transfers: IrisDriveFileTransfers
     let folder: DriveBrowserFolder
     let isCurrent: Bool
-    let showDevices: () -> Void
+    let recent: Bool
+    let openTools: (DriveUtility) -> Void
+    @EnvironmentObject private var history: DriveRecentHistory
+    @AppStorage("drive.fileGrid") private var grid = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     @State private var listing: DriveBrowserListing?
     @State private var loadError: String?
@@ -44,54 +51,48 @@ private struct DriveFolderView: View {
         let visible: Bool
         let folder: DriveBrowserFolder
         let root: String?
+        let paths: [String]
         let revision: Int
         let connection: IrisDriveFileTransfers.Connection
     }
 
     var body: some View {
-        List {
-            if let saving = transfers.saving { ProgressView(saving) }
-            if transfers.syncing { ProgressView("Syncing changes…") }
-            if !transfers.status.isEmpty {
-                Label(transfers.status, systemImage: "icloud")
-            } else if transfers.connection == .offline {
-                Label("Offline", systemImage: "icloud.slash")
-            }
-            if let message = actionError ?? transfers.saveError {
-                Label(message, systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.red)
-            }
-            if let loadError {
-                Section {
-                    Text(loadError)
-                    Button("Try again") { Task { await loadFolder() } }
-                } header: { Text("Couldn’t load this folder") }
-            }
-            if openingFile { ProgressView("Opening file…") }
-            if let listing {
-                if !listing.writable { Label("View only", systemImage: "lock.fill") }
-                if listing.entries.isEmpty && loadError == nil {
-                    ContentUnavailableView("This folder is empty", systemImage: "folder",
-                        description: listing.writable ? Text("Use Add to create a folder or upload a file.") : nil)
-                } else {
-                    ForEach(listing.entries) { entry in
-                        if entry.isDirectory {
-                            NavigationLink(value: entry.path) { row(entry) }
-                                .accessibilityIdentifier("driveItem-\(entry.path)")
-                        } else {
-                            Button { openFile(entry) } label: { row(entry) }
-                                .disabled(openingFile)
-                                .accessibilityIdentifier("driveItem-\(entry.path)")
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 8) {
+                notices
+                if let listing {
+                    if !listing.writable && !recent { Label("View only", systemImage: "lock.fill") }
+                    if listing.entries.isEmpty && loadError == nil {
+                        ContentUnavailableView(recent ? "No recent items" : "This folder is empty",
+                            systemImage: recent ? "clock" : "folder",
+                            description: recent ? Text("Files and folders you open on this device appear here.")
+                                : listing.writable ? Text("Use Add to create a folder or upload a file.") : nil)
+                    } else if grid {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 250 : 145),
+                                                          spacing: 12)], alignment: .leading, spacing: 12) {
+                            ForEach(listing.entries) { item($0) }
+                        }
+                    } else {
+                        ForEach(listing.entries) { entry in
+                            item(entry)
+                            Divider().padding(.leading, 42)
                         }
                     }
-                }
-            } else if loadError == nil {
-                ProgressView("Loading folder…")
+                } else if loadError == nil { ProgressView(recent ? "Loading recent items…" : "Loading folder…") }
             }
+            .padding(.horizontal)
+            .padding(.vertical, 8)
         }
-        .navigationTitle(folder.title)
+        .navigationTitle(recent ? "Recent" : folder.title)
         .toolbar {
+            if folder.path.isEmpty {
+                ToolbarItem(placement: .topBarLeading) { DriveToolsMenu(open: openTools) }
+            }
             ToolbarItemGroup(placement: .topBarTrailing) {
+                Button { grid.toggle() } label: {
+                    Label(grid ? "Show list" : "Show grid", systemImage: grid ? "list.bullet" : "square.grid.2x2")
+                }
+                .accessibilityIdentifier("driveLayout")
                 if listing?.writable == true && loadError == nil {
                     Menu {
                         Button("Upload file", systemImage: "arrow.up.document") {
@@ -106,14 +107,16 @@ private struct DriveFolderView: View {
                     .accessibilityIdentifier("addDriveItem")
                     .disabled(transfers.saving != nil)
                 }
-                NavigationLink {
-                    DriveDetailsView(model: model, showDevices: showDevices)
-                } label: { Label("Drive details", systemImage: "info.circle") }
-                .accessibilityIdentifier("driveDetails")
+                if recent && !history.paths.isEmpty {
+                    Menu {
+                        Button("Clear recent items", role: .destructive) { history.clear() }
+                    } label: { Label("Recent actions", systemImage: "ellipsis.circle") }
+                }
+
             }
         }
         .task(id: RefreshKey(visible: isCurrent, folder: folder,
-                             root: model.lastState?.ui.providerChangeKey, revision: transfers.revision,
+                             root: model.lastState?.ui.providerChangeKey, paths: recent ? history.paths : [], revision: transfers.revision,
                              connection: transfers.connection)) {
             if isCurrent { await loadFolder() }
         }
@@ -144,15 +147,41 @@ private struct DriveFolderView: View {
         }
     }
 
-    private func row(_ entry: DriveBrowserListing.Entry) -> some View {
-        HStack {
-            Label(entry.displayName, systemImage: entry.isDirectory ? "folder.fill" : "doc.fill")
-            if !entry.isDirectory {
-                Spacer()
-                Text(ByteCountFormatter.string(fromByteCount: Int64(clamping: entry.size), countStyle: .file))
-                    .font(.caption).foregroundStyle(.secondary)
+    @ViewBuilder private var notices: some View {
+            if let saving = transfers.saving { ProgressView(saving) }
+            if transfers.syncing { ProgressView("Syncing changes…") }
+            if !transfers.status.isEmpty {
+                Label(transfers.status, systemImage: "icloud")
+            } else if transfers.connection == .offline {
+                Label("Offline", systemImage: "icloud.slash")
+            }
+            if let message = actionError ?? transfers.saveError {
+                Label(message, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.red)
+            }
+            if let loadError {
+                Section {
+                    Text(loadError)
+                    Button("Try again") { Task { await loadFolder() } }
+                } header: { Text("Couldn’t load this folder") }
+            }
+            if openingFile { ProgressView("Opening file…") }
+    }
+
+    @ViewBuilder private func item(_ entry: DriveBrowserListing.Entry) -> some View {
+        let detail = recent ? ((entry.path as NSString).deletingLastPathComponent.isEmpty ? "My Drive" :
+            (entry.path as NSString).deletingLastPathComponent) : entry.isDirectory ? nil :
+            ByteCountFormatter.string(fromByteCount: Int64(clamping: entry.size), countStyle: .file)
+        let label = DriveFileLabel(entry: entry, grid: grid, profile: folder.profile, model: model, detail: detail)
+        Group {
+            if entry.isDirectory {
+                NavigationLink(value: entry.path) { label }
+            } else {
+                Button { openFile(entry) } label: { label }.disabled(openingFile)
             }
         }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("driveItem-\(entry.path)")
     }
 
     @MainActor private func loadFolder() async {
@@ -160,12 +189,21 @@ private struct DriveFolderView: View {
         loadID = request
         let destination = folder
         do {
-            let value = try await Task.detached(priority: .userInitiated) { try destination.list() }.value
+            let paths = recent ? history.paths : nil
+            let work = Task.detached(priority: .userInitiated) {
+                if let paths {
+                    return try DriveBrowserListing(entries: destination.recentEntries(paths), writable: false)
+                }
+                return try destination.list()
+            }
+            let value = try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
             guard !Task.isCancelled, loadID == request else { return }
             listing = value
             loadError = nil
+            if !recent { history.opened(destination.path) }
         } catch {
             guard !Task.isCancelled, loadID == request else { return }
+            listing = nil
             loadError = error.localizedDescription
         }
     }
@@ -180,6 +218,7 @@ private struct DriveFolderView: View {
                 if model.localProfileId == folder.profile {
                     scopedPreview = DrivePreviewAccess(url)
                     preview = url
+                    history.opened(entry.path)
                 }
             } catch { actionError = error.localizedDescription }
         }

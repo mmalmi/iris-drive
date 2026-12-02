@@ -2,9 +2,12 @@
 
 Native SwiftUI shell for Iris Drive on iOS.
 
-After setup, the Files tab opens My Drive. People can browse folders, create
-a folder and upload a file in place. Devices, Shares, Backup and Settings are
-separate tabs. The bundled File
+After setup, My Drive opens the folder browser. Use the toolbar to switch
+between list and grid or add a file or folder. Recent shows items opened on
+this device. Shared contains shared folders and the actions to share or join
+one. The Drive menu holds Devices, Backup, Drive details and Settings.
+
+The bundled File
 Provider extension exposes a virtual Iris Drive domain to the Files app; it
 does not create a user-visible normal folder.
 
@@ -40,7 +43,7 @@ test harness; no normal-folder substitute is mounted for the mobile device.
 ## Sharing from the Files app
 
 The Files app has no "Share with Iris Drive" action on folders; sharing starts
-from the app's Shares tab. A File Provider custom action
+from the app's Shared tab. A File Provider custom action
 (`NSFileProviderCustomAction`) runs inside the non-UI extension, which can
 neither show a sheet nor open the app: iOS gives extensions no
 `UIApplication`, and a File Provider UI action extension's context only

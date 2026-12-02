@@ -58,7 +58,7 @@ struct DriveBrowserFolder: Hashable {
     }
 }
 
-private struct DriveBrowserError: Decodable, LocalizedError {
+struct DriveBrowserError: Decodable, LocalizedError {
     let error: String
     var errorDescription: String? { error }
 }
@@ -72,12 +72,15 @@ struct DriveBrowserListing: Decodable {
         let displayName: String
         let kind: String
         let size: UInt64
+        let version: String
+
+        var fileKind: DriveFileKind { DriveFileKind(name: displayName, isDirectory: isDirectory) }
 
         var id: String { path }
         var isDirectory: Bool { kind == "directory" }
 
         enum CodingKeys: String, CodingKey {
-            case path, kind, size
+            case path, kind, size, version
             case displayName = "display_name"
         }
     }

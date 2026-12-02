@@ -1,9 +1,51 @@
 import XCTest
 
 extension IrisDriveIOSUITests {
+    func testContentNavigationAndPersistentLayout() throws {
+        let environment = try isolatedBaseEnvironment()
+        let app = launchApp(environment: environment)
+        ensureMyDriveReady(in: app)
+        let bar = app.tabBars.firstMatch
+        for title in ["My Drive", "Recent", "Shared"] { XCTAssertTrue(bar.buttons[title].exists) }
+        for title in ["Devices", "Backup", "Settings"] { XCTAssertFalse(bar.buttons[title].exists) }
+
+        let toggle = app.buttons["driveLayout"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 10))
+        if toggle.label == "Show list" { toggle.tap() }
+        toggle.tap()
+        XCTAssertEqual(toggle.label, "Show list")
+        let add = app.buttons["addDriveItem"]
+        add.tap()
+        app.buttons["Create folder"].tap()
+        app.textFields["Folder name"].typeText("Grid folder")
+        app.buttons["Create"].tap()
+        let tile = app.buttons["driveItem-Grid folder"]
+        XCTAssertTrue(tile.waitForExistence(timeout: 10))
+        let gridShot = XCTAttachment(screenshot: app.screenshot())
+        gridShot.name = "My Drive grid"
+        gridShot.lifetime = .keepAlways
+        self.add(gridShot)
+        tile.tap()
+        XCTAssertTrue(app.navigationBars["Grid folder"].waitForExistence(timeout: 10))
+        bar.buttons["Recent"].tap()
+        XCTAssertTrue(app.buttons["driveItem-Grid folder"].waitForExistence(timeout: 10))
+        app.buttons["driveItem-Grid folder"].tap()
+        XCTAssertTrue(app.navigationBars["Grid folder"].waitForExistence(timeout: 10))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(toggle.waitForExistence(timeout: 15))
+        XCTAssertEqual(toggle.label, "Show list")
+        toggle.tap()
+        XCTAssertEqual(toggle.label, "Show grid")
+        let listShot = XCTAttachment(screenshot: app.screenshot())
+        listShot.name = "My Drive list"
+        listShot.lifetime = .keepAlways
+        self.add(listShot)
+    }
+
     func testBrowseCreateAndReturnToFolder() throws {
         let app = launchApp(environment: try isolatedBaseEnvironment())
-        let files = tabButton("Files", in: app)
+        let files = tabButton("My Drive", in: app)
         if !files.exists {
             let create = app.buttons["welcomeCreateProfile"]
             XCTAssertTrue(create.waitForExistence(timeout: 10), app.debugDescription)
@@ -54,8 +96,25 @@ extension IrisDriveIOSUITests {
 
     func openDriveDetails(in app: XCUIApplication) {
         if app.navigationBars["Drive details"].exists { return }
-        let details = app.buttons["driveDetails"]
+        app.openDriveMenu()
+        let details = app.buttons["Drive details"]
         XCTAssertTrue(details.waitForExistence(timeout: 5), app.debugDescription)
         details.tap()
+    }
+}
+
+extension XCUIApplication {
+    func openDriveMenu() {
+        let done = buttons["closeDriveTool"]
+        if done.exists { done.tap() }
+        let menu = buttons["driveMenu"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 10), debugDescription)
+        menu.tap()
+    }
+
+    func openDriveTool(_ title: String) {
+        if navigationBars[title].exists { return }
+        openDriveMenu()
+        buttons[title].tap()
     }
 }

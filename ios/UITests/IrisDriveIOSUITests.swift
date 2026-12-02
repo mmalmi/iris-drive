@@ -19,7 +19,7 @@ final class IrisDriveIOSUITests: XCTestCase {
 
         app.buttons["welcomeCreateProfile"].tap()
         app.buttons["createProfileSubmit"].tap()
-        XCTAssertTrue(tabButton("Files", in: app).waitForExistence(timeout: 15))
+        XCTAssertTrue(tabButton("My Drive", in: app).waitForExistence(timeout: 15))
 
         app.terminate()
         let resetApp = launchApp(environment: [
@@ -379,7 +379,7 @@ final class IrisDriveIOSUITests: XCTestCase {
 
         devicesSummary.tap()
         XCTAssertTrue(app.navigationBars["Devices"].waitForExistence(timeout: 10))
-        XCTAssertTrue(tabButton("Devices", in: app).isSelected)
+        XCTAssertTrue(app.buttons["closeDriveTool"].exists)
     }
 
     func testDevicesTabDoesNotWaitForInviteQrRendering() throws {
@@ -395,7 +395,8 @@ final class IrisDriveIOSUITests: XCTestCase {
         ])
         ensureMyDriveReady(in: app)
 
-        let devices = tabButton("Devices", in: app)
+        app.openDriveMenu()
+        let devices = app.buttons["Devices"]
         XCTAssertTrue(devices.waitForExistence(timeout: 10))
         let started = Date()
         devices.tap()
@@ -412,13 +413,16 @@ final class IrisDriveIOSUITests: XCTestCase {
         let app = launchApp()
         ensureMyDriveReady(in: app)
 
-        let sharesTab = tabButton("Shares", in: app)
+        let sharesTab = tabButton("Shared", in: app)
         XCTAssertTrue(sharesTab.waitForExistence(timeout: 10))
         sharesTab.tap()
 
-        XCTAssertTrue(app.navigationBars["Shares"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["Shared"].waitForExistence(timeout: 10))
+        app.buttons["Share a folder"].tap()
         XCTAssertTrue(app.textFields["shareSourceInput"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["createShareButton"].waitForExistence(timeout: 10))
+        app.buttons["Share a folder"].tap()
+        app.buttons["Join with a link"].tap()
         XCTAssertTrue(app.textFields["shareInviteInput"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["acceptShareInviteButton"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["copyShareIdentityButton"].exists, "Sharing is by link; no identity to copy")
@@ -436,7 +440,8 @@ final class IrisDriveIOSUITests: XCTestCase {
         ])
         ensureMyDriveReady(in: app)
 
-        let backupTab = tabButton("Backup", in: app)
+        app.openDriveMenu()
+        let backupTab = app.buttons["Backup"]
         XCTAssertTrue(backupTab.waitForExistence(timeout: 10))
         backupTab.tap()
 
@@ -452,7 +457,7 @@ final class IrisDriveIOSUITests: XCTestCase {
         let app = launchApp()
         ensureMyDriveReady(in: app)
 
-        tabButton("Settings", in: app).tap()
+        app.openDriveTool("Settings")
 
         let toggle = app.descendants(matching: .any)["appleCalendarSyncToggle"]
         let status = app.staticTexts["appleCalendarSyncStatus"]
@@ -486,10 +491,9 @@ final class IrisDriveIOSUITests: XCTestCase {
     func testApprovedLinkedDeviceLeavesWaiting() throws {
         let app = launchApp()
 
-        XCTAssertTrue(tabButton("Files", in: app).waitForExistence(timeout: 45))
+        XCTAssertTrue(tabButton("My Drive", in: app).waitForExistence(timeout: 45))
         XCTAssertFalse(app.descendants(matching: .any)["awaitingApprovalView"].exists)
-        XCTAssertTrue(tabButton("Devices", in: app).waitForExistence(timeout: 10))
-        tabButton("Devices", in: app).tap()
+        app.openDriveTool("Devices")
         XCTAssertTrue(
             waitForLinkedDeviceRow(in: app, timeout: 10),
             "Expected a linked device row. Static texts:\n\(staticTextLabels(in: app))"
@@ -514,8 +518,7 @@ final class IrisDriveIOSUITests: XCTestCase {
             return false
         }
 
-        XCTAssertTrue(tabButton("Devices", in: app).waitForExistence(timeout: 10))
-        tabButton("Devices", in: app).tap()
+        app.openDriveTool("Devices")
         approvedViaPrompt = approveDeviceConfirmationIfPresent(in: app) || approvedViaPrompt
 
         if !approvedViaPrompt {
@@ -601,7 +604,7 @@ final class IrisDriveIOSUITests: XCTestCase {
         line: UInt = #line
     ) {
         let welcomeCreateProfile = app.buttons["welcomeCreateProfile"]
-        let myDrive = tabButton("Files", in: app)
+        let myDrive = tabButton("My Drive", in: app)
         let awaitingApproval = app.descendants(matching: .any)["awaitingApprovalView"]
         let deadline = Date().addingTimeInterval(30)
 
