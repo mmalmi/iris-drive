@@ -23,7 +23,11 @@ RUNTIME_INPUTS=()
 if [[ $# -gt 0 ]]; then
   FRAMEWORKS="$(cd "$(dirname "$1")/../Frameworks" && pwd)"
   RUNTIME_INPUTS+=("$FRAMEWORKS/libiris_drive_macos_core.dylib")
-  INPUTS+=("$ROOT/macos/FileProvider/FileProviderNativeBridge.swift" "$ROOT/macos/Sources/IrisDriveDesktopCore.swift")
+  INPUTS+=(
+    "$ROOT/macos/FileProvider/FileProviderNativeBridge.swift"
+    "$ROOT/macos/Sources/IrisDriveDesktopCore.swift"
+    "$ROOT/macos/Sources/IrisDriveUpdateCheck.swift"
+  )
   LINK_FLAGS+=(-D PACKAGED_DRIVE_RUNTIME -L "$FRAMEWORKS" -liris_drive_macos_core -Xlinker -rpath -Xlinker "$FRAMEWORKS")
 fi
 CACHE_DIR="${CARGO_TARGET_DIR:-$ROOT/target}/swift-check-cache"
