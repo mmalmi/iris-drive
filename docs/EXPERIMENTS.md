@@ -33,9 +33,12 @@ Release artifacts across all platforms were inflated by three shared causes: def
 | Android AAB (total / excl. `proguard.map`) | 53.21 MB / 53.21 MB | 23.44 MB / 20.15 MB | −56.0% / −62.1% |
 | iOS IPA `Payload/` (compressed) | 47.53 MB (archive-stripped) | 33.09 MB (pre-archive build) | −30.4% (more after archive strip) |
 | Umbrel Rust binaries (raw combined) | ~168 MB (2 binaries) | 45.13 MB (1 binary + symlink) | ~−73% |
-| Combined `app-core` + `bundled-cli` cdylib (host arm64) | 175.7 MiB (Windows 2-binary raw) | 40.69 MB (single cdylib) | ~−77% Rust payload |
-
-Linux `.deb` (previously 43.1 MB `data.tar.xz`, 171.5 MB installed across two Rust binaries) and Windows `.zip` / `-setup.exe` (previously 135.3 MB / 86 MB; 352 MB installed) are built on hosted Linux/Windows runners; end-to-end Linux `.deb` and Windows installer final byte counts will be recorded from the next hosted release build.
+| Linux `.deb` (`x86_64`, hosted CI) | 43.14 MB | 13.69 MB | −68.3% (3.2×) |
+| Linux standalone `idrive` tarball (hosted CI) | 45.34 MB | 17.65 MB | −61.1% (2.6×) |
+| Windows `-setup.exe` (hosted CI) | 86.0 MB | 61.07 MB | −29.0% |
+| Windows `-windows-x64.zip` (hosted CI) | 135.3 MB | 83.80 MB | −38.1% |
+| Windows standalone `idrive` zip (hosted CI) | 37.0 MB | 16.94 MB | −54.2% (2.2×) |
+| Windows bundled `publish/idrive.exe` + `iris_drive_app_core.dll` | 175.7 MiB (105.1 + 70.6 MiB) | 52.88 MB (10.5 KB + 52.87 MB) | −71.3% |
 
 ## 2026-12-02 Mobile folder listing
 
