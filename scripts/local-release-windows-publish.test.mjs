@@ -314,5 +314,5 @@ test('the Windows app reports and update-checks its stamped version without a fa
   assert.match(appVersion[0], /throw\b/, 'A missing stamp must fail loudly')
   assert.doesNotMatch(appVersion[0], /GetName\(\)\.Version|"\d+\.\d+/, 'No assembly-version or hard-coded fallback')
   assert.match(updateSource, /CheckUpdate\(DefaultConfigDirectory,\s*AppVersion\)/)
-  assert.match(updateSource, /DownloadUpdate\(DefaultConfigDirectory,\s*AppVersion,/)
+  assert.match(updateSource, /DesktopUpdate\(action,\s*DefaultConfigDirectory,\s*AppVersion\)/)
 })

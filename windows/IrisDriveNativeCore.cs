@@ -124,41 +124,20 @@ public sealed class IrisDriveNativeCore : IDisposable
                 mode ?? "app")));
     }
 
-    public static IrisDriveUpdateResult DownloadUpdate(
+    /// Run an update action in the core (view, resume, install, retry or a
+    /// fallback such as open_installer) and return what to show.
+    public static DesktopUpdateView DesktopUpdate(
+        string action,
         string dataDirectory,
-        string currentVersion,
-        string downloadDirectory,
-        string mode = "app")
+        string currentVersion)
     {
-        if (string.IsNullOrWhiteSpace(dataDirectory))
+        var request = JsonSerializer.Serialize(new
         {
-            return IrisDriveUpdateResult.ErrorResult("profile is required");
-        }
-
-        return IrisDriveUpdateResult.FromJson(
-            TakeString(iris_drive_update_download_json(
-                dataDirectory,
-                currentVersion ?? "",
-                mode ?? "app",
-                downloadDirectory ?? "")));
-    }
-
-    public static IrisDriveUpdateProgress UpdateProgress(string dataDirectory)
-    {
-        return IrisDriveUpdateProgress.FromJson(
-            TakeString(iris_drive_update_progress_json(dataDirectory ?? "")));
-    }
-
-    public static IrisDriveUpdateProgress ReportUpdateStage(
-        string dataDirectory,
-        string stage,
-        string reason = "")
-    {
-        return IrisDriveUpdateProgress.FromJson(
-            TakeString(iris_drive_update_report_stage_json(
-                dataDirectory ?? "",
-                stage ?? "",
-                reason ?? "")));
+            currentVersion = currentVersion ?? "",
+            dataDir = dataDirectory ?? "",
+        });
+        return DesktopUpdateView.FromJson(
+            TakeString(iris_drive_desktop_update_json(action ?? "view", request)));
     }
 
     public void Dispose()
@@ -237,21 +216,9 @@ public sealed class IrisDriveNativeCore : IDisposable
         [MarshalAs(UnmanagedType.LPUTF8Str)] string mode);
 
     [DllImport("iris_drive_app_core", CallingConvention = CallingConvention.Cdecl)]
-    private static extern IntPtr iris_drive_update_download_json(
-        [MarshalAs(UnmanagedType.LPUTF8Str)] string dataDir,
-        [MarshalAs(UnmanagedType.LPUTF8Str)] string currentVersion,
-        [MarshalAs(UnmanagedType.LPUTF8Str)] string mode,
-        [MarshalAs(UnmanagedType.LPUTF8Str)] string downloadDir);
-
-    [DllImport("iris_drive_app_core", CallingConvention = CallingConvention.Cdecl)]
-    private static extern IntPtr iris_drive_update_progress_json(
-        [MarshalAs(UnmanagedType.LPUTF8Str)] string dataDir);
-
-    [DllImport("iris_drive_app_core", CallingConvention = CallingConvention.Cdecl)]
-    private static extern IntPtr iris_drive_update_report_stage_json(
-        [MarshalAs(UnmanagedType.LPUTF8Str)] string dataDir,
-        [MarshalAs(UnmanagedType.LPUTF8Str)] string stage,
-        [MarshalAs(UnmanagedType.LPUTF8Str)] string reason);
+    private static extern IntPtr iris_drive_desktop_update_json(
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string action,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string requestJson);
 
     [DllImport("iris_drive_app_core", CallingConvention = CallingConvention.Cdecl)]
     private static extern void iris_drive_string_free(IntPtr value);

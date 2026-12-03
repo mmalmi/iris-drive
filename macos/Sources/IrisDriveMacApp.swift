@@ -89,6 +89,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var updateProgressTimer: Timer?
     var startupUpdateCheckDone = false
     var installingAppUpdate = false
+    var updateQuitRequested = false
     let nativeCoreQueue = DispatchQueue(label: "to.iris.drive.macos.native-core", qos: .utility)
     var nativeStatusRefreshInFlight = false
     var nativeStatusRefreshPending = false
@@ -249,6 +250,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         statusRefreshTimer = nil
         updatePollTimer?.invalidate()
         updatePollTimer = nil
+        stopUpdateProgressPolling()
         stopExternalDaemonStatusWatcher()
         if let windowObserver {
             NotificationCenter.default.removeObserver(windowObserver)
@@ -1297,6 +1299,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         runtimePathsForMenu = paths
         guard localProfileExists(paths: paths) || adoptPreviousTeamDrive(paths: paths) else {
             return
+        }
+        DispatchQueue.main.async { [weak self] in
+            self?.performUpdateAction("resume")
         }
         do {
             try ensureDirectory(paths.configDirectory)

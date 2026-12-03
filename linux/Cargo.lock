@@ -3043,6 +3043,7 @@ name = "iris-drive-app-core"
 version = "0.1.54"
 dependencies = [
  "anyhow",
+ "dirs 6.0.0",
  "hashtree-core",
  "hashtree-fs",
  "hashtree-provider",
@@ -3055,6 +3056,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
  "tracing",
  "uniffi",

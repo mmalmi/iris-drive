@@ -1,6 +1,4 @@
 using System;
-using System.Diagnostics;
-using System.IO;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Threading;
@@ -9,12 +7,16 @@ namespace IrisDrive.WindowsShell;
 
 public partial class MainWindow
 {
-    private IrisDriveUpdateProgress updateProgress = IrisDriveUpdateProgress.Idle;
+    private DesktopUpdateView updateView = DesktopUpdateView.Idle;
     private DispatcherTimer? updateProgressTimer;
+    private bool updatePollingInFlight;
+    private bool updateQuitRequested;
+
+    private bool UpdateInstalling => updateView.Busy;
 
     private async Task CheckUpdatesAsync(bool manual = true)
     {
-        if (updateChecking || updateInstalling)
+        if (updateChecking || UpdateInstalling)
         {
             return;
         }
@@ -49,7 +51,6 @@ public partial class MainWindow
             else
             {
                 updateStatus = manual ? "Up to date" : "";
-                updateProgress = IrisDriveUpdateProgress.Idle;
             }
         }
         catch (Exception error)
@@ -66,112 +67,134 @@ public partial class MainWindow
         }
         if (shouldInstall)
         {
-            await InstallUpdateAsync();
+            await PerformUpdateActionAsync("install");
         }
     }
 
-    /// Every step after the press stays on screen until the installer opens or
-    /// the install fails with its reason and Try Again.
-    private async Task InstallUpdateAsync()
+    private Task InstallUpdateAsync()
     {
-        if (!CanInstallUpdate || updateInstalling)
+        if (updateView.Active)
+        {
+            return PerformUpdateActionAsync(updateView.PrimaryAction);
+        }
+        return CanInstallUpdate ? PerformUpdateActionAsync("install") : Task.CompletedTask;
+    }
+
+    /// Run an install step or fallback in the core, then follow its progress.
+    private async Task PerformUpdateActionAsync(string action)
+    {
+        if (string.IsNullOrWhiteSpace(action))
         {
             return;
         }
+        ApplyUpdateView(await service.DesktopUpdateAsync(action));
+    }
 
-        updateInstalling = true;
-        ReportUpdateStage("finding_release");
-        StartUpdateProgressPolling();
+    private async Task PollUpdateViewAsync()
+    {
+        if (updatePollingInFlight || !updateView.Busy)
+        {
+            return;
+        }
+        updatePollingInFlight = true;
         try
         {
-            var downloadDir = UpdateDownloadDirectory();
-            Directory.CreateDirectory(downloadDir);
-            var result = await service.DownloadUpdateAsync(downloadDir);
-            if (!string.IsNullOrWhiteSpace(result.Error))
-            {
-                throw new InvalidOperationException(result.Error);
-            }
-            if (string.IsNullOrWhiteSpace(result.Path))
-            {
-                throw new InvalidOperationException("Updater did not return a downloaded file.");
-            }
-
-            ReportUpdateStage("opening_installer");
-            if (!WindowsProfileEnvironment.IsTruthy(Environment.GetEnvironmentVariable("IRIS_DRIVE_UPDATE_SKIP_OPEN")))
-            {
-                _ = Process.Start(new ProcessStartInfo(result.Path) { UseShellExecute = true });
-            }
-            ReportUpdateStage("installer_opened");
-        }
-        catch (Exception error)
-        {
-            ReportUpdateStage("failed", error.Message);
+            ApplyUpdateView(await service.DesktopUpdateAsync("view"));
         }
         finally
         {
-            updateInstalling = false;
-            updateProgressTimer?.Stop();
-            RenderUpdateState();
+            updatePollingInFlight = false;
         }
     }
+
+    private void ApplyUpdateView(DesktopUpdateView view)
+    {
+        updateView = view;
+        RenderUpdateState();
+        if (view.Busy)
+        {
+            StartUpdateProgressPolling();
+        }
+        else
+        {
+            updateProgressTimer?.Stop();
+        }
+        if (view.Quit && !updateQuitRequested && !SkipUpdateOpen)
+        {
+            updateQuitRequested = true;
+            updateProgressTimer?.Stop();
+            Quit();
+        }
+    }
+
+    private static bool SkipUpdateOpen =>
+        WindowsProfileEnvironment.IsTruthy(Environment.GetEnvironmentVariable("IRIS_DRIVE_UPDATE_SKIP_OPEN"));
 
     private void StartUpdateProgressPolling()
     {
         updateProgressTimer ??= CreateUpdateProgressTimer();
-        updateProgressTimer.Start();
+        if (!updateProgressTimer.IsEnabled)
+        {
+            updateProgressTimer.Start();
+        }
     }
 
     private DispatcherTimer CreateUpdateProgressTimer()
     {
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
-        timer.Tick += (_, _) =>
-        {
-            if (!updateInstalling)
-            {
-                timer.Stop();
-                return;
-            }
-            updateProgress = service.UpdateProgress();
-            RenderUpdateState();
-        };
+        timer.Tick += async (_, _) => await PollUpdateViewAsync();
         return timer;
-    }
-
-    private void ReportUpdateStage(string stage, string reason = "")
-    {
-        updateProgress = service.ReportUpdateStage(stage, reason);
-        RenderUpdateState();
     }
 
     private void RenderUpdateState()
     {
-        var shown = updateProgress.Shown;
-        var fraction = updateProgress.Fraction;
-        UpdateBanner.Visibility = updateAvailable || shown ? Visibility.Visible : Visibility.Collapsed;
-        UpdateBannerText.Text = shown ? updateProgress.Text : UpdateStripeText();
-        UpdateBannerText.ToolTip = shown ? updateProgress.Text : null;
-        UpdateStatusText.Text = shown ? updateProgress.Text : updateStatus;
+        var view = updateView;
+        var active = view.Active;
+        var primaryVisible = !view.Busy && !string.IsNullOrEmpty(view.PrimaryAction);
+        var secondaryVisible = !string.IsNullOrEmpty(view.SecondaryAction);
+        var primaryEnabled = active ? !updateChecking && primaryVisible : CanInstallUpdate;
+
+        UpdateBanner.Visibility = updateAvailable || active ? Visibility.Visible : Visibility.Collapsed;
+        UpdateBannerIcon.Visibility = !view.IsFailed && !view.IsDone ? Visibility.Visible : Visibility.Collapsed;
+        UpdateBannerWarnIcon.Visibility = view.IsFailed ? Visibility.Visible : Visibility.Collapsed;
+        UpdateBannerDoneIcon.Visibility = view.IsDone ? Visibility.Visible : Visibility.Collapsed;
+        UpdateBannerText.Text = active ? view.Title : UpdateStripeText();
+        UpdateBannerText.ToolTip = string.IsNullOrWhiteSpace(view.Detail)
+            ? (active ? view.Title : null)
+            : view.Detail;
+        UpdateStatusText.Text = active ? view.Title : updateStatus;
+        UpdateDetailText.Text = active ? view.Detail : "";
+        UpdateDetailText.Visibility = active && !string.IsNullOrWhiteSpace(view.Detail)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
         foreach (var bar in new[] { UpdateBannerProgress, UpdateProgressBar })
         {
-            bar.Visibility = updateProgress.Active ? Visibility.Visible : Visibility.Collapsed;
-            bar.IsIndeterminate = fraction is null;
-            bar.Value = (fraction ?? 0) * 100;
+            bar.Visibility = view.Busy ? Visibility.Visible : Visibility.Collapsed;
+            bar.IsIndeterminate = view.Progress is null;
+            bar.Value = (view.Progress ?? 0) * 100;
         }
-        UpdateBannerAutoInstallCheckBox.Visibility = shown ? Visibility.Collapsed : Visibility.Visible;
-        UpdateBannerInstallButton.Visibility =
-            shown && !updateProgress.CanRetry ? Visibility.Collapsed : Visibility.Visible;
-        UpdateBannerInstallText.Text = updateProgress.CanRetry ? "Try Again" : "Install";
-        InstallUpdateText.Text = updateProgress.CanRetry ? "Try Again" : "Install Update";
-        CheckUpdatesButton.IsEnabled = !updateChecking && !updateInstalling;
-        InstallUpdateButton.IsEnabled = CanInstallUpdate;
-        UpdateBannerInstallButton.IsEnabled = CanInstallUpdate;
+        UpdateBannerAutoInstallCheckBox.Visibility = active ? Visibility.Collapsed : Visibility.Visible;
+        UpdateBannerSecondaryButton.Visibility = secondaryVisible ? Visibility.Visible : Visibility.Collapsed;
+        UpdateBannerSecondaryText.Text = view.SecondaryLabel;
+        UpdateSettingsSecondaryButton.Visibility = secondaryVisible ? Visibility.Visible : Visibility.Collapsed;
+        UpdateSettingsSecondaryText.Text = view.SecondaryLabel;
+        UpdateBannerInstallButton.Visibility = primaryVisible ? Visibility.Visible : Visibility.Collapsed;
+        UpdateBannerInstallIcon.Visibility = active ? Visibility.Collapsed : Visibility.Visible;
+        UpdateBannerInstallText.Text = string.IsNullOrEmpty(view.PrimaryLabel) ? "Install" : view.PrimaryLabel;
+        InstallUpdateButton.Visibility = primaryVisible ? Visibility.Visible : Visibility.Collapsed;
+        InstallUpdateText.Text = active
+            ? view.PrimaryLabel
+            : "Install Update";
+        CheckUpdatesButton.IsEnabled = !updateChecking && !UpdateInstalling;
+        InstallUpdateButton.IsEnabled = primaryEnabled;
+        UpdateBannerInstallButton.IsEnabled = primaryEnabled;
         settingsUpdating = true;
         UpdateBannerAutoInstallCheckBox.IsChecked = AutoInstallUpdatesCheckBox.IsChecked;
         settingsUpdating = false;
     }
 
 #if DEBUG
-    /// `IRIS_DRIVE_WINDOWS_UPDATE_FIXTURE=<stage>[:reason]` starts with an
+    /// `IRIS_DRIVE_WINDOWS_UPDATE_FIXTURE=<step>[:detail]` starts with an
     /// update offered and this install step shown, worded by the core.
     private void ApplyUpdateFixture()
     {
@@ -180,21 +203,19 @@ public partial class MainWindow
         {
             return;
         }
-        var parts = value.Split(':', 2);
-        updateAvailable = true;
+        var trimmed = value.Trim();
+        updateAvailable = trimmed != "updated" && trimmed != "up_to_date";
         latestUpdate = new IrisDriveUpdateResult(
-            true, service.AppVersion, "0.1.47", "v0.1.47", "iris-drive-v0.1.47-windows-x64.msi",
+            updateAvailable, service.AppVersion, "0.1.55", "v0.1.55", "iris-drive-v0.1.55-windows-x64-setup.exe",
             "", true, null, null, null, "");
-        ReportUpdateStage(parts[0], parts.Length > 1 ? parts[1] : "");
+        ApplyUpdateView(service.DesktopUpdate($"preview:{trimmed}"));
     }
 #endif
 
     private bool CanInstallUpdate =>
         updateAvailable &&
-        latestUpdate is not null &&
-        !string.IsNullOrWhiteSpace(latestUpdate.Asset) &&
         !updateChecking &&
-        !updateInstalling;
+        !UpdateInstalling;
 
     private string UpdateVersionText =>
         latestUpdate is null || string.IsNullOrWhiteSpace(latestUpdate.Tag)

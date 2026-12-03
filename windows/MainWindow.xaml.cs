@@ -41,7 +41,6 @@ public partial class MainWindow : Window
     private bool providerRefreshPending;
     private bool checkingBackups;
     private bool updateChecking;
-    private bool updateInstalling;
     private bool updateAvailable;
     private string updateStatus = "";
     private bool quitRequested;
@@ -111,6 +110,7 @@ public partial class MainWindow : Window
         WindowsShellTrace.Write("initial RefreshAsync completed");
         ApplyLaunchArguments(pendingLaunchArguments);
         WindowsShellTrace.Write("pending launch arguments applied");
+        _ = PerformUpdateActionAsync("resume");
         if (AutoCheckUpdatesCheckBox.IsChecked == true)
         {
             _ = CheckUpdatesAsync(manual: false);
@@ -192,6 +192,7 @@ public partial class MainWindow : Window
         statusWatcher?.Dispose();
         statusWatcher = null;
         updateTimer.Stop();
+        updateProgressTimer?.Stop();
         trayIcon?.Dispose();
         StopDaemon();
         WpfApplication.Current.Shutdown();
@@ -1553,6 +1554,11 @@ public partial class MainWindow : Window
     private async void InstallUpdate_Click(object sender, RoutedEventArgs e)
     {
         await InstallUpdateAsync();
+    }
+
+    private async void UpdateSecondary_Click(object sender, RoutedEventArgs e)
+    {
+        await PerformUpdateActionAsync(updateView.SecondaryAction);
     }
 
     private async void LocalNhashResolver_Changed(object sender, RoutedEventArgs e)

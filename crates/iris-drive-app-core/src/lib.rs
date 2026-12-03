@@ -1,6 +1,8 @@
 pub mod actions;
 pub mod app_data;
 pub mod c_abi;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub mod desktop_update;
 mod device_storage_ui;
 mod ffi;
 mod native_link_input;

@@ -196,34 +196,62 @@ struct IrisDriveControlPanel: View {
 
     @ViewBuilder
     private var updateStripe: some View {
-        if status.updateProgress.shown {
-            IrisDriveUpdateProgressRow(progress: status.updateProgress) {
-                controller.installUpdate()
-            }
-            .padding(.horizontal, 24)
-            .padding(.vertical, 8)
-            .background(Color(nsColor: .controlBackgroundColor))
-            Divider()
-        } else if status.updateAvailable {
-            HStack(spacing: 12) {
-                Label(status.updateStripeText, systemImage: "arrow.down.circle")
+        if status.updateBannerVisible {
+            let update = status.updateView
+            let iconName = update.isFailed
+                ? "exclamationmark.triangle.fill"
+                : (update.isDone ? "checkmark.circle.fill" : "arrow.down.circle.fill")
+            let iconColor: Color = update.isFailed
+                ? .orange
+                : (update.isDone ? .green : .secondary)
+            HStack(spacing: 10) {
+                Image(systemName: iconName)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(iconColor)
+                Text(status.updateStripeText)
                     .font(.callout.weight(.medium))
                     .lineLimit(1)
-                    .truncationMode(.middle)
-                Spacer()
-                Toggle(
-                    "Install automatically",
-                    isOn: Binding(
-                        get: { status.autoInstallUpdates },
-                        set: { controller.setAutoInstallUpdates($0) }
-                    )
-                )
-                .toggleStyle(.checkbox)
-                .font(.caption)
-                Button(status.updateAsset.lowercased().hasSuffix(".app.tar.gz") ? "Install" : "Download") {
-                    controller.installUpdate()
+                    .truncationMode(.tail)
+                    .help(update.detail.isEmpty ? status.updateStatus : update.detail)
+                if update.busy {
+                    if let progress = update.progress {
+                        ProgressView(value: progress)
+                            .progressViewStyle(.linear)
+                            .frame(width: 140)
+                    } else {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
                 }
-                .disabled(!status.updateCanInstall || status.updateChecking || status.updateInstalling)
+                Spacer(minLength: 12)
+                if !update.active {
+                    Toggle(
+                        "Install automatically",
+                        isOn: Binding(
+                            get: { status.autoInstallUpdates },
+                            set: { controller.setAutoInstallUpdates($0) }
+                        )
+                    )
+                    .toggleStyle(.checkbox)
+                    .font(.caption)
+                }
+                if !update.secondaryAction.isEmpty {
+                    Button(update.secondaryLabel) {
+                        controller.performUpdateAction(update.secondaryAction)
+                    }
+                    .controlSize(.small)
+                }
+                if !update.busy && !update.primaryAction.isEmpty {
+                    Button(update.primaryLabel) {
+                        if update.active {
+                            controller.performUpdateAction(update.primaryAction)
+                        } else {
+                            controller.installUpdate()
+                        }
+                    }
+                    .controlSize(.small)
+                    .disabled(update.active ? status.updateChecking : !status.updateInstallEnabled)
+                }
             }
             .padding(.horizontal, 24)
             .padding(.vertical, 8)
@@ -1579,19 +1607,21 @@ struct IrisDriveControlPanel: View {
                         )
                     }
                     .disabled(status.updateChecking || status.updateInstalling)
-                    Button {
-                        controller.installUpdate()
-                    } label: {
-                        Label(
-                            status.updateAsset.lowercased().hasSuffix(".app.tar.gz") ? "Install Update" : "Download Update",
-                            systemImage: "arrow.down.circle"
-                        )
+                    if !status.updateView.active {
+                        Button {
+                            controller.installUpdate()
+                        } label: {
+                            Label("Install Update", systemImage: "arrow.down.circle.fill")
+                        }
+                        .disabled(!status.updateInstallEnabled)
                     }
-                    .disabled(!status.updateCanInstall || status.updateChecking || status.updateInstalling)
                 }
-                if status.updateProgress.shown {
-                    IrisDriveUpdateProgressRow(progress: status.updateProgress) {
-                        controller.installUpdate()
+                if status.updateView.active {
+                    DesktopUpdateProgressRow(
+                        view: status.updateView,
+                        checking: status.updateChecking
+                    ) { action in
+                        controller.performUpdateAction(action)
                     }
                 } else if !status.updateStatus.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     LabeledContent("Status", value: status.updateStatus)

@@ -2,18 +2,40 @@ using System.Text.Json;
 
 namespace IrisDrive.WindowsShell;
 
-/// One step of an update install, worded by the core. The window only renders it.
-public sealed record IrisDriveUpdateProgress(
-    string Stage,
-    string Text,
-    double? Fraction,
+/// The update install step as the core words it. The window only renders it.
+public sealed record DesktopUpdateView(
+    string Step,
     bool Active,
-    bool Shown,
-    bool CanRetry)
+    bool Busy,
+    string Title,
+    string Detail,
+    double? Progress,
+    string PrimaryAction,
+    string PrimaryLabel,
+    string SecondaryAction,
+    string SecondaryLabel,
+    bool Quit,
+    string DownloadPath)
 {
-    public static readonly IrisDriveUpdateProgress Idle = new("idle", "", null, false, false, false);
+    public static readonly DesktopUpdateView Idle = new(
+        "idle",
+        false,
+        false,
+        "",
+        "",
+        null,
+        "install",
+        "Install",
+        "",
+        "",
+        false,
+        "");
 
-    public static IrisDriveUpdateProgress FromJson(string json)
+    public bool IsFailed => Step == "failed";
+
+    public bool IsDone => Step == "updated" || Step == "up_to_date";
+
+    public static DesktopUpdateView FromJson(string json)
     {
         using var document = JsonDocument.Parse(string.IsNullOrWhiteSpace(json) ? "{}" : json);
         var root = document.RootElement;
@@ -21,22 +43,21 @@ public sealed record IrisDriveUpdateProgress(
         {
             return Idle;
         }
-        // A snapshot has a stage; a failed call has only an error.
-        if (!root.TryGetProperty("stage", out _) &&
-            root.TryGetProperty("error", out var error) &&
-            error.ValueKind == JsonValueKind.String)
-        {
-            return new("failed", error.GetString() ?? "", null, false, true, true);
-        }
         return new(
-            String(root, "stage") ?? "idle",
-            String(root, "text") ?? "",
-            root.TryGetProperty("fraction", out var fraction) && fraction.ValueKind == JsonValueKind.Number
-                ? fraction.GetDouble()
-                : null,
+            String(root, "step") ?? "idle",
             Flag(root, "active"),
-            Flag(root, "shown"),
-            Flag(root, "can_retry"));
+            Flag(root, "busy"),
+            String(root, "title") ?? "",
+            String(root, "detail") ?? "",
+            root.TryGetProperty("progress", out var progress) && progress.ValueKind == JsonValueKind.Number
+                ? progress.GetDouble()
+                : null,
+            String(root, "primaryAction") ?? "",
+            String(root, "primaryLabel") ?? "",
+            String(root, "secondaryAction") ?? "",
+            String(root, "secondaryLabel") ?? "",
+            Flag(root, "quit"),
+            String(root, "downloadPath") ?? "");
     }
 
     private static string? String(JsonElement root, string name) =>

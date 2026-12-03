@@ -9,12 +9,13 @@ use std::time::{Duration, Instant};
 
 use adw::prelude::*;
 use gtk::{gio, glib};
+use iris_drive_app_core::desktop_update::{
+    ACTION_INSTALL, ACTION_VIEW, DesktopUpdateView, UpdateRequest, desktop_update,
+    desktop_update_restore_download,
+};
 use iris_drive_app_core::{
     LinkInputClassification, NativeAppAction, NativeAppState, UiState, UpdateAutoCheckPolicy,
     classify_link_input,
-};
-use iris_drive_core::updater::progress::{
-    UpdateProgress, UpdateStage, report_update_stage, update_progress,
 };
 
 mod actions;
@@ -58,12 +59,11 @@ thread_local! {
 struct Ui {
     sidebar: gtk::Box,
     update_bar: gtk::Box,
-    update_label: gtk::Label,
     update_auto_check: gtk::CheckButton,
-    update_auto_install: gtk::CheckButton,
-    update_install_button: gtk::Button,
-    update_progress: gtk::ProgressBar,
+    update_auto_download: gtk::CheckButton,
+    update_download_button: gtk::Button,
     update_check_button: gtk::Button,
+    update_settings_progress: gtk::Box,
     update_status: gtk::Label,
     setup: gtk::Box,
     stack: gtk::Stack,
@@ -470,83 +470,202 @@ fn first_non_empty(values: [&str; 3]) -> &str {
         .unwrap_or("")
 }
 
-fn render_update_state(model: &AppRef) {
-    let update = model.update.borrow();
-    let progress = &update.progress;
-    model
-        .ui
-        .update_bar
-        .set_visible(update.available || progress.shown);
-    if progress.shown {
-        model.ui.update_label.set_text(&progress.text);
+fn clear_gtk_box(container: &gtk::Box) {
+    while let Some(child) = container.first_child() {
+        container.remove(&child);
+    }
+}
+
+/// A determinate bar while the size is known, otherwise a spinner.
+fn update_progress_widget(view: &DesktopUpdateView) -> gtk::Widget {
+    if let Some(progress) = view.progress {
+        let bar = gtk::ProgressBar::new();
+        bar.set_fraction(progress);
+        bar.set_valign(gtk::Align::Center);
+        bar.set_hexpand(true);
+        bar.set_size_request(140, -1);
+        bar.upcast()
     } else {
-        model.ui.update_label.set_text(&update_stripe_text(
-            &update.version,
-            env!("CARGO_PKG_VERSION"),
-        ));
+        let spinner = gtk::Spinner::new();
+        spinner.start();
+        spinner.set_halign(gtk::Align::Start);
+        spinner.set_hexpand(true);
+        spinner.upcast()
     }
-    model.ui.update_progress.set_visible(progress.active);
-    match progress.fraction {
-        Some(fraction) => model.ui.update_progress.set_fraction(fraction),
-        None if progress.active => model.ui.update_progress.pulse(),
-        None => {}
+}
+
+/// The core's fallback and primary buttons (Retry, Show download, Download page).
+fn append_update_actions(model: &AppRef, row: &gtk::Box, update: &updater::UpdateState) {
+    let view = &update.view;
+    if !view.secondary_action.is_empty() {
+        let secondary = gtk::Button::with_label(&view.secondary_label);
+        let model = Rc::clone(model);
+        let action = view.secondary_action.clone();
+        secondary.connect_clicked(move |_| run_update_action(&model, &action));
+        row.append(&secondary);
     }
-    let install = &model.ui.update_install_button;
-    install.set_visible(!progress.shown || progress.can_retry);
-    if let Some(content) = install.child().and_downcast::<adw::ButtonContent>() {
-        content.set_label(if progress.can_retry {
-            "Try Again"
+    if view.busy || view.primary_action.is_empty() {
+        return;
+    }
+    let icon = if view.active {
+        "view-refresh-symbolic"
+    } else {
+        "folder-download-symbolic"
+    };
+    let primary = action_button(icon, &view.primary_label, &view.primary_label);
+    primary.set_sensitive(!update.checking && (view.active || update.available));
+    if view.step == "failed" {
+        primary.add_css_class("suggested-action");
+    }
+    let model = Rc::clone(model);
+    let action = view.primary_action.clone();
+    primary.connect_clicked(move |_| run_update_action(&model, &action));
+    row.append(&primary);
+}
+
+/// The install step, its detail and actions, as the core words them.
+fn populate_update_progress_row(model: &AppRef, column: &gtk::Box, update: &updater::UpdateState) {
+    let view = &update.view;
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    if view.step == "failed" {
+        let icon = gtk::Image::from_icon_name("dialog-warning-symbolic");
+        icon.add_css_class("warning");
+        row.append(&icon);
+    } else if view.step == "updated" || view.step == "up_to_date" {
+        let icon = gtk::Image::from_icon_name("emblem-ok-symbolic");
+        row.append(&icon);
+    }
+    let title = gtk::Label::new(Some(&view.title));
+    title.set_xalign(0.0);
+    title.set_wrap(true);
+    title.set_hexpand(!view.busy);
+    row.append(&title);
+    if view.busy {
+        row.append(&update_progress_widget(view));
+    }
+    append_update_actions(model, &row, update);
+    column.append(&row);
+    if !view.detail.is_empty() {
+        let detail = gtk::Label::new(Some(&view.detail));
+        detail.add_css_class("caption");
+        detail.add_css_class("dim-label");
+        detail.set_xalign(0.0);
+        detail.set_wrap(true);
+        detail.set_selectable(true);
+        column.append(&detail);
+    }
+}
+
+fn render_update_state(model: &AppRef) {
+    let update = model.update.borrow().clone();
+    let view = &update.view;
+
+    clear_gtk_box(&model.ui.update_bar);
+    let show_bar = update.available || view.active;
+    model.ui.update_bar.set_visible(show_bar);
+    if show_bar {
+        if view.step == "failed" {
+            let icon = gtk::Image::from_icon_name("dialog-warning-symbolic");
+            icon.add_css_class("warning");
+            model.ui.update_bar.append(&icon);
+        } else if view.step == "updated" || view.step == "up_to_date" {
+            let icon = gtk::Image::from_icon_name("emblem-ok-symbolic");
+            model.ui.update_bar.append(&icon);
+        }
+        let text = if view.active {
+            view.title.clone()
         } else {
-            "Download"
-        });
+            update_stripe_text(&update.version, env!("CARGO_PKG_VERSION"))
+        };
+        let title = gtk::Label::new(Some(&text));
+        title.set_xalign(0.0);
+        title.set_hexpand(!view.busy);
+        title.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        if !view.detail.is_empty() {
+            title.set_tooltip_text(Some(&view.detail));
+        }
+        model.ui.update_bar.append(&title);
+        if view.busy {
+            model.ui.update_bar.append(&update_progress_widget(view));
+        }
+        if !view.active {
+            let auto_download = gtk::CheckButton::with_label("Download automatically");
+            auto_download.set_active(update.auto_download);
+            let model_for_toggle = Rc::clone(model);
+            auto_download.connect_toggled(move |button| {
+                set_auto_download_updates(&model_for_toggle, button.is_active());
+            });
+            model.ui.update_bar.append(&auto_download);
+        }
+        append_update_actions(model, &model.ui.update_bar, &update);
     }
-    install.set_sensitive(
-        update.available && update.asset.is_some() && !update.checking && !update.downloading,
-    );
+
     model
         .ui
         .update_check_button
-        .set_sensitive(!update.checking && !update.downloading);
-    model.ui.update_status.set_text(if progress.shown {
-        &progress.text
-    } else {
-        &update.status
-    });
+        .set_sensitive(!update.checking && !view.busy);
+    model.ui.update_download_button.set_visible(!view.active);
+    model
+        .ui
+        .update_download_button
+        .set_sensitive(update.available && !update.checking && !view.busy);
+
+    clear_gtk_box(&model.ui.update_settings_progress);
+    model.ui.update_settings_progress.set_visible(view.active);
+    if view.active {
+        populate_update_progress_row(model, &model.ui.update_settings_progress, &update);
+    }
+    model
+        .ui
+        .update_status
+        .set_visible(!view.active && !update.status.is_empty());
+    model.ui.update_status.set_text(&update.status);
+
     model.settings_refreshing.set(true);
     model.ui.update_auto_check.set_active(update.auto_check);
-    model.ui.update_auto_install.set_active(update.auto_install);
+    model
+        .ui
+        .update_auto_download
+        .set_active(update.auto_download);
     model.settings_refreshing.set(false);
+}
+
+fn save_update_preferences(update: &mut updater::UpdateState) {
+    if let Err(error) = updater::save_preferences(&update_preferences_path(), update) {
+        update.status = format!("Could not save update preferences: {error}");
+    }
 }
 
 fn set_auto_check_updates(model: &AppRef, enabled: bool) {
     {
         let mut update = model.update.borrow_mut();
         update.auto_check = enabled;
+        save_update_preferences(&mut update);
     }
-    write_auto_check_updates(enabled);
     render_update_state(model);
     if enabled {
         check_updates_if_due(model);
     }
 }
 
-fn set_auto_install_updates(model: &AppRef, enabled: bool) {
+fn set_auto_download_updates(model: &AppRef, enabled: bool) {
     let should_download = {
         let mut update = model.update.borrow_mut();
-        update.auto_install = enabled;
-        enabled && update.available && update.asset.is_some()
+        update.auto_download = enabled;
+        save_update_preferences(&mut update);
+        update.should_auto_download()
     };
-    write_auto_install_updates(enabled);
-    render_update_state(model);
     if should_download {
-        download_update(model);
+        run_update_action(model, ACTION_INSTALL);
+    } else {
+        render_update_state(model);
     }
 }
 
 fn check_updates(model: &AppRef, manual: bool) {
     let (sender, config_dir) = {
         let mut update = model.update.borrow_mut();
-        if update.checking || update.downloading {
+        if update.checking || update.view.busy {
             return;
         }
         if manual {
@@ -583,50 +702,56 @@ fn check_updates_if_due(model: &AppRef) {
     }
 }
 
-fn download_update(model: &AppRef) {
-    let (asset, sender, config_dir) = {
+fn update_request() -> UpdateRequest {
+    UpdateRequest {
+        current_version: env!("CARGO_PKG_VERSION").to_string(),
+        data_dir: app_config_dir().display().to_string(),
+    }
+}
+
+/// Run an install step or fallback in the core and show the result.
+fn run_update_action(model: &AppRef, action: &str) {
+    let view = desktop_update(action, &update_request());
+    apply_update_view(model, view);
+}
+
+fn apply_update_view(model: &AppRef, view: DesktopUpdateView) {
+    {
         let mut update = model.update.borrow_mut();
-        if update.checking || update.downloading {
+        if update.view == view {
             return;
         }
-        let Some(asset) = update.asset.clone() else {
-            update.status = "No Linux update asset found".to_string();
-            render_update_state(model);
-            return;
-        };
-        update.downloading = true;
-        // Every step from here stays on screen until the installer opens or it
-        // fails with its reason and Try Again.
-        let config_dir = app_config_dir();
-        update.progress = report_update_stage(&config_dir, UpdateStage::FindingRelease, "");
-        (asset, model.update_sender.clone(), config_dir)
-    };
+        if view.step == "downloaded"
+            && !view.download_path.is_empty()
+            && let Some(asset) = update.asset.clone()
+        {
+            update.downloaded = Some(updater::DownloadedUpdate {
+                asset_name: asset.name,
+                source: asset.source,
+                path: PathBuf::from(&view.download_path),
+            });
+            save_update_preferences(&mut update);
+        }
+        update.view = view;
+    }
     render_update_state(model);
-    updater::download(
-        env!("CARGO_PKG_VERSION").to_string(),
-        config_dir,
-        asset,
-        sender,
-    );
 }
 
 fn drain_update_events(model: &AppRef) {
+    let polling = model.update.borrow().view.busy;
+    if polling {
+        run_update_action(model, ACTION_VIEW);
+    }
     let events = {
         let receiver = model.update_receiver.borrow();
         receiver.try_iter().collect::<Vec<_>>()
     };
-    let downloading = model.update.borrow().downloading;
-    if downloading {
-        model.update.borrow_mut().progress = update_progress(&app_config_dir());
-    }
     if events.is_empty() {
-        if downloading {
-            render_update_state(model);
-        }
         return;
     }
 
     let mut auto_download = false;
+    let mut restored_download: Option<(String, PathBuf)> = None;
     {
         let mut update = model.update.borrow_mut();
         for event in events {
@@ -647,16 +772,15 @@ fn drain_update_events(model: &AppRef) {
                                         check.tag
                                     )
                                 };
-                                auto_download = update.auto_install && update.asset.is_some();
-                            } else {
-                                if !update.downloading {
-                                    update.progress = UpdateProgress::default();
-                                }
-                                if manual {
-                                    update.status = "Up to date".to_string();
+                                if let Some(path) = update.downloaded_path() {
+                                    restored_download = Some((check.tag, path.to_path_buf()));
                                 } else {
-                                    update.status.clear();
+                                    auto_download = update.should_auto_download();
                                 }
+                            } else if manual {
+                                update.status = "Up to date".to_string();
+                            } else {
+                                update.status.clear();
                             }
                         }
                         Err(error) => {
@@ -668,17 +792,14 @@ fn drain_update_events(model: &AppRef) {
                         }
                     }
                 }
-                updater::UpdateEvent::Downloaded => {
-                    // The updater thread reported how it ended.
-                    update.downloading = false;
-                    update.progress = update_progress(&app_config_dir());
-                }
             }
         }
     }
 
-    if auto_download {
-        download_update(model);
+    if let Some((tag, path)) = restored_download {
+        apply_update_view(model, desktop_update_restore_download(&tag, &path));
+    } else if auto_download {
+        run_update_action(model, ACTION_INSTALL);
     } else {
         render_update_state(model);
     }
@@ -725,55 +846,6 @@ fn update_stripe_text(version: &str, current: &str) -> String {
 
 fn update_preferences_path() -> PathBuf {
     app_config_dir().join("linux-update-preferences")
-}
-
-fn read_auto_check_updates() -> bool {
-    read_update_preference("auto_check").unwrap_or(true)
-}
-
-fn write_auto_check_updates(enabled: bool) {
-    write_update_preference("auto_check", enabled);
-}
-
-fn read_auto_install_updates() -> bool {
-    read_update_preference("auto_install").unwrap_or(false)
-}
-
-fn write_auto_install_updates(enabled: bool) {
-    write_update_preference("auto_install", enabled);
-}
-
-fn read_update_preference(name: &str) -> Option<bool> {
-    let contents = std::fs::read_to_string(update_preferences_path()).ok()?;
-    contents.lines().find_map(|line| {
-        let (key, value) = line.split_once('=')?;
-        if key.trim() == name {
-            Some(value.trim() == "true")
-        } else {
-            None
-        }
-    })
-}
-
-fn write_update_preference(name: &str, enabled: bool) {
-    let path = update_preferences_path();
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let mut preferences = std::collections::BTreeMap::new();
-    if let Ok(contents) = std::fs::read_to_string(&path) {
-        for line in contents.lines() {
-            if let Some((key, value)) = line.split_once('=') {
-                preferences.insert(key.trim().to_string(), value.trim().to_string());
-            }
-        }
-    }
-    preferences.insert(name.to_string(), enabled.to_string());
-    let contents = preferences
-        .into_iter()
-        .map(|(key, value)| format!("{key}={value}\n"))
-        .collect::<String>();
-    let _ = std::fs::write(path, contents);
 }
 
 fn update_poll_interval_secs() -> u64 {

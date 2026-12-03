@@ -302,24 +302,20 @@ enum IrisDriveScreenshotFixtures {
         return output
     }
 
-    /// `IRIS_DRIVE_MACOS_SCREENSHOT_UPDATE=<stage>[:reason]` shows an install
+    /// `IRIS_DRIVE_MACOS_SCREENSHOT_UPDATE=<step>[:detail]` shows an install
     /// step, worded by the core, in the update banner and Settings.
     static func applyUpdateStep(to status: IrisDriveStatus) {
         let value = ProcessInfo.processInfo.environment["IRIS_DRIVE_MACOS_SCREENSHOT_UPDATE"] ?? ""
         guard !value.isEmpty else { return }
-        let parts = value.split(separator: ":", maxSplits: 1).map(String.init)
-        status.updateAvailable = true
-        status.updateCanInstall = true
-        status.updateVersion = "v0.1.47"
-        status.updateAsset = "iris-drive-v0.1.47-macos-arm64.app.tar.gz"
-        let dataDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("iris-drive-fixture-update", isDirectory: true).path
-        status.updateProgress = IrisDriveUpdateProgress(
-            IrisDriveDesktopCore.reportUpdateStage(
-                dataDir: dataDir,
-                stage: parts[0],
-                reason: parts.count > 1 ? parts[1] : ""
-            )
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        status.updateAvailable = trimmed != "updated" && trimmed != "up_to_date"
+        status.updateCanInstall = status.updateAvailable
+        status.updateVersion = "v0.1.55"
+        status.updateAsset = "iris-drive-v0.1.55-macos-arm64.app.tar.gz"
+        status.updateView = IrisDriveDesktopCore.desktopUpdate(
+            "preview:\(trimmed)",
+            dataDir: "",
+            currentVersion: "0.1.54"
         )
     }
 

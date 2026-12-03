@@ -322,37 +322,55 @@
                 BorderBrush="{StaticResource IrisBorderBrush}"
                 BorderThickness="0,1,0,1"
                 Padding="18,7"
-                Visibility="Collapsed">
+                Visibility="Collapsed"
+                AutomationProperties.AutomationId="UpdateBanner">
           <DockPanel LastChildFill="True">
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-              <ProgressBar x:Name="UpdateBannerProgress"
-                           Width="140"
-                           Height="6"
-                           Margin="0,0,12,0"
-                           VerticalAlignment="Center"
-                           Visibility="Collapsed" />
               <CheckBox x:Name="UpdateBannerAutoInstallCheckBox"
                         Content="Install automatically"
                         VerticalAlignment="Center"
                         Margin="0,0,12,0"
                         Checked="AutoInstallUpdates_Changed"
                         Unchecked="AutoInstallUpdates_Changed" />
+              <Button x:Name="UpdateBannerSecondaryButton"
+                      Click="UpdateSecondary_Click"
+                      MinHeight="26"
+                      Padding="10,3"
+                      Margin="0,0,8,0"
+                      Visibility="Collapsed"
+                      AutomationProperties.AutomationId="UpdateSecondary">
+                <TextBlock x:Name="UpdateBannerSecondaryText" Text="Download page" />
+              </Button>
               <Button x:Name="UpdateBannerInstallButton"
                       Click="InstallUpdate_Click"
                       MinWidth="78"
-                      Padding="10,3">
+                      MinHeight="26"
+                      Padding="10,3"
+                      AutomationProperties.AutomationId="UpdatePrimary">
                 <StackPanel Orientation="Horizontal">
-                  <TextBlock Text="&#xE896;" Style="{StaticResource IconGlyph}" Margin="0,0,7,0" />
+                  <TextBlock x:Name="UpdateBannerInstallIcon" Text="&#xE896;" Style="{StaticResource IconGlyph}" Margin="0,0,7,0" />
                   <TextBlock x:Name="UpdateBannerInstallText" Text="Install" />
                 </StackPanel>
               </Button>
             </StackPanel>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-              <TextBlock Text="&#xE946;" Style="{StaticResource IconGlyph}" Margin="0,0,8,0" />
+              <TextBlock x:Name="UpdateBannerIcon" Text="&#xE896;" Style="{StaticResource IconGlyph}" Foreground="{StaticResource IrisMutedBrush}" Margin="0,0,8,0" />
+              <TextBlock x:Name="UpdateBannerWarnIcon" Text="&#xE7BA;" Style="{StaticResource IconGlyph}" Foreground="{StaticResource IrisWarnBrush}" Margin="0,0,8,0" Visibility="Collapsed" />
+              <TextBlock x:Name="UpdateBannerDoneIcon" Text="&#xE73E;" Style="{StaticResource IconGlyph}" Foreground="{StaticResource IrisSuccessBrush}" Margin="0,0,8,0" Visibility="Collapsed" />
               <TextBlock x:Name="UpdateBannerText"
                          Text="Update available"
                          TextTrimming="CharacterEllipsis"
-                         VerticalAlignment="Center" />
+                         VerticalAlignment="Center"
+                         AutomationProperties.AutomationId="UpdateTitle" />
+              <ProgressBar x:Name="UpdateBannerProgress"
+                           Width="140"
+                           Height="6"
+                           Margin="12,0,0,0"
+                           Minimum="0"
+                           Maximum="100"
+                           VerticalAlignment="Center"
+                           Visibility="Collapsed"
+                           AutomationProperties.AutomationId="UpdateProgress" />
             </StackPanel>
           </DockPanel>
         </Border>
@@ -606,15 +624,29 @@
                     <TextBlock x:Name="InstallUpdateText" Text="Install Update" />
                   </StackPanel>
                 </Button>
+                <Button x:Name="UpdateSettingsSecondaryButton"
+                        Click="UpdateSecondary_Click"
+                        Margin="8,0,0,0"
+                        Visibility="Collapsed">
+                  <TextBlock x:Name="UpdateSettingsSecondaryText" Text="Download page" />
+                </Button>
               </StackPanel>
               <TextBlock x:Name="UpdateStatusText"
                          Foreground="{StaticResource IrisMutedBrush}"
                          TextWrapping="Wrap"
                          Margin="0,8,0,0" />
+              <TextBlock x:Name="UpdateDetailText"
+                         FontSize="12"
+                         Foreground="{StaticResource IrisMutedBrush}"
+                         TextWrapping="Wrap"
+                         Margin="0,4,0,0"
+                         Visibility="Collapsed" />
               <ProgressBar x:Name="UpdateProgressBar"
                            Width="240"
                            Height="6"
                            Margin="0,6,0,0"
+                           Minimum="0"
+                           Maximum="100"
                            HorizontalAlignment="Left"
                            Visibility="Collapsed" />
               <Button x:Name="RecoveryPhraseButton" Click="RecoveryPhrase_Click" Margin="0,16,0,0" HorizontalAlignment="Left">

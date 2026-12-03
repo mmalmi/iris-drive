@@ -9,21 +9,16 @@ public sealed partial class IrisDriveService
         return Task.Run(() => IrisDriveNativeCore.CheckUpdate(DefaultConfigDirectory, AppVersion));
     }
 
-    public Task<IrisDriveUpdateResult> DownloadUpdateAsync(string downloadDirectory)
+    /// Run an update action in the core (view, resume, install, retry or a
+    /// fallback such as open_installer) and return what to show.
+    public Task<DesktopUpdateView> DesktopUpdateAsync(string action)
     {
         return Task.Run(() =>
-            IrisDriveNativeCore.DownloadUpdate(DefaultConfigDirectory, AppVersion, downloadDirectory));
+            IrisDriveNativeCore.DesktopUpdate(action, DefaultConfigDirectory, AppVersion));
     }
 
-    /// The install step the core reports for this profile.
-    public IrisDriveUpdateProgress UpdateProgress()
+    public DesktopUpdateView DesktopUpdate(string action)
     {
-        return IrisDriveNativeCore.UpdateProgress(DefaultConfigDirectory);
-    }
-
-    /// Records a step only the window takes and returns what to show.
-    public IrisDriveUpdateProgress ReportUpdateStage(string stage, string reason = "")
-    {
-        return IrisDriveNativeCore.ReportUpdateStage(DefaultConfigDirectory, stage, reason);
+        return IrisDriveNativeCore.DesktopUpdate(action, DefaultConfigDirectory, AppVersion);
     }
 }
