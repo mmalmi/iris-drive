@@ -81,7 +81,7 @@ struct IrisDriveControlPanel: View {
 
     var body: some View {
         Group {
-            if !status.stateLoaded {
+            if status.startupPhase.showsStartup(stateLoaded: status.stateLoaded) {
                 startupLoading
             } else if !status.setupComplete {
                 setup
@@ -144,7 +144,8 @@ struct IrisDriveControlPanel: View {
     }
 
     private var startupLoading: some View {
-        StartupLoadingPanelView(showLabel: showStartupLoading)
+        StartupLoadingPanelView(showLabel: showStartupLoading, phase: status.startupPhase,
+                                retry: { controller.retryStartup() }, chooseFolder: controller.choosePreviousDriveFolder)
     }
 
     @MainActor
@@ -671,31 +672,10 @@ struct IrisDriveControlPanel: View {
             .background(Color(nsColor: .textBackgroundColor))
             .clipShape(RoundedRectangle(cornerRadius: 8))
 
-            Button(action: controller.showDriveFolder) {
-                Label(status.openingFinder ? "Opening Finder…" : "Open in Finder", systemImage: "folder.fill")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-            .disabled(status.openingFinder)
-
-            if status.localNhashResolverEnabled {
-                Button(action: controller.openSitesPortal) {
-                    Label("Open Iris Apps", systemImage: "safari")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.large)
-                .disabled(status.sitesPortalURL == nil)
-            }
-
-            Button(action: controller.openDriveLink) {
-                Label("View on drive.iris.to", systemImage: "safari")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.large)
-            .disabled(status.snapshotLinkURL == nil)
+            DriveHomeActions(openingFinder: status.openingFinder,
+                            appsAvailable: status.localNhashResolverEnabled && status.sitesPortalURL != nil,
+                            openFinder: controller.showDriveFolder, openApps: controller.openSitesPortal,
+                            openWeb: controller.openDriveLink)
         }
     }
 
@@ -1655,7 +1635,6 @@ struct IrisDriveControlPanel: View {
                 }
                     .disabled(status.snapshotLinkURL == nil)
                 Button("View on drive.iris.to") { controller.openDriveLink() }
-                    .disabled(status.snapshotLinkURL == nil)
                 LabeledContent(
                     "Storage",
                     value: byteString(status.visibleFileBytes ?? 0)

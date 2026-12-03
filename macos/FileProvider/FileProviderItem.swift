@@ -272,7 +272,9 @@ final class FileProviderStorage {
             guard let data = try? Data(contentsOf: url) else { continue }
             do {
                 let candidate = try JSONDecoder().decode(Runtime.self, from: data)
-                if profile.isDefault || runtimeIsUsable(candidate) { return candidate }
+                if runtimeIsUsable(candidate, requireReadable: !profile.isDefault) {
+                    return candidate
+                }
             } catch {
                 NSLog("Iris Drive FileProvider runtime decode failed at \(url.path): \(error)")
             }
@@ -280,14 +282,10 @@ final class FileProviderStorage {
         return nil
     }
 
-    private func runtimeIsUsable(_ runtime: Runtime) -> Bool {
-        guard let configDirectory = runtime.configDirectory,
-              !configDirectory.isEmpty
-        else {
-            return profile.isDefault
-        }
-        return profile.accepts(configDirectory: configDirectory)
-            && FileManager.default.isReadableFile(atPath: configDirectory)
+    private func runtimeIsUsable(_ runtime: Runtime, requireReadable: Bool = true) -> Bool {
+        guard profile.accepts(runtime, in: sharedSupportDirectory) else { return false }
+        guard let config = runtime.configDirectory, !config.isEmpty else { return profile.isDefault }
+        return !requireReadable || FileManager.default.isReadableFile(atPath: config)
     }
 
     private var runtimeDirectories: [URL] { [baseDirectory] }

@@ -507,17 +507,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc func openDriveLink() {
-        guard let link = currentSnapshotLink(),
-              let url = URL(string: link)
-        else {
-            NSSound.beep()
-            return
-        }
-        NSWorkspace.shared.open(url)
+        openInWebBrowser(IrisDriveStatus.shared.driveHomeURL)
     }
 
     @objc func openSitesPortal() {
-        guard let link = IrisDriveStatus.shared.sitesPortalURL,
+        guard IrisDriveStatus.shared.localNhashResolverEnabled,
+              let link = IrisDriveStatus.shared.sitesPortalURL,
               let url = URL(string: link)
         else {
             NSSound.beep()
@@ -1291,7 +1286,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return image
     }
 
-    private func bootstrapAndStartDaemon() {
+    func bootstrapAndStartDaemon() {
         let idrive = idriveExecutableURL()
         if idrive == nil {
             NSLog("Iris Drive bundled idrive helper not found; using PATH lookup")
@@ -1300,7 +1295,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let paths = runtimePaths()
         NSLog("Iris Drive runtime paths config=\(paths.configDirectory.path)")
         runtimePathsForMenu = paths
-        guard localProfileExists(paths: paths) || adoptPreviousTeamDrive(idrive, paths: paths) else {
+        guard localProfileExists(paths: paths) || adoptPreviousTeamDrive(paths: paths) else {
             return
         }
         do {
@@ -1320,15 +1315,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
         } catch {
             NSLog("Iris Drive daemon bootstrap failed: \(error)")
-            markStartupStateLoaded()
-            updateStatus("Sync failed")
+            reportStartupPhase(.failed(reason: error.localizedDescription, migrating: false))
         }
     }
 
     /// Copies the Drive of the previous signing team's app once. Reading it makes
     /// macOS ask whether Iris Drive may access data from other apps, so the copy
     /// waits for that answer. Without the copy this install would start empty.
-    private func adoptPreviousTeamDrive(_ idrive: URL?, paths: IrisDriveRuntimePaths) -> Bool {
+    private func adoptPreviousTeamDrive(paths: IrisDriveRuntimePaths) -> Bool {
         let customBase = ProcessInfo.processInfo.environment["IRIS_DRIVE_APP_BASE_DIR"] ?? ""
         guard customBase.isEmpty,
               let previous = IrisDriveSigningTeamMove.previousApplicationSupportDirectory(
@@ -1337,28 +1331,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         else {
             return true
         }
-        updateStatus("Moving your Drive to this version. Allow access if macOS asks.")
-        do {
-            let data = try runIDrive(
-                idrive,
-                arguments: [
-                    "app-data", "adopt",
-                    "--from", previous.path,
-                    "--to", paths.configDirectory.deletingLastPathComponent().path,
-                    "--json",
-                ],
-                paths: paths,
-                timeout: 600
-            )
-            irisDriveDebugLog("Iris Drive previous signing team data: \(String(decoding: data, as: UTF8.self))")
-            return true
-        } catch {
-            NSLog("Iris Drive could not move the previous Drive data: \(error)")
-            updateStatus(
-                "Iris Drive needs access to its data from the previous version. " +
-                "Allow it in System Settings › Privacy & Security, then reopen Iris Drive."
-            )
-            return false
+        return DriveStartupPhase.attemptMigration(report: reportStartupPhase) {
+            // The folder picker's read grant belongs to this process.
+            try IrisDriveDesktopCore.adoptPreviousAppData(from: previous, to: paths.configDirectory.deletingLastPathComponent())
         }
     }
 
@@ -1582,15 +1557,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func openFileProviderURL(_ url: URL, selectingItem: Bool) {
-        IrisDriveStatus.shared.openingFinder = false
         if selectingItem {
+            IrisDriveStatus.shared.openingFinder = false
             NSWorkspace.shared.activateFileViewerSelecting([url])
-            irisDriveDebugLog("Iris Drive mounted drive item revealed: \(url.path)")
-        } else {
-            // Opening FileProvider roots as plain file URLs can trip sandbox
-            // permission prompts. Hand off to Finder by revealing the root.
-            NSWorkspace.shared.activateFileViewerSelecting([url])
-            irisDriveDebugLog("Iris Drive mounted drive folder revealed: \(url.path)")
+            return
+        }
+        guard let finder = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.finder") else {
+            handleFileProviderOpenFailure("Finder is unavailable")
+            return
+        }
+        NSWorkspace.shared.open([url], withApplicationAt: finder, configuration: NSWorkspace.OpenConfiguration()) { _, error in
+            DispatchQueue.main.async {
+                if let error { self.handleFileProviderOpenFailure(error.localizedDescription) }
+                else {
+                    IrisDriveStatus.shared.openingFinder = false
+                    irisDriveDebugLog("Iris Drive mounted drive folder opened: \(url.path)")
+                }
+            }
         }
     }
 
@@ -1932,7 +1915,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
 
         if let runtime = persistedFileProviderRuntime(),
-           !runtime.configDirectory.isEmpty {
+           !runtime.configDirectory.isEmpty,
+           !IrisDriveSigningTeamMove.isPreviousConfig(runtime.configDirectory, currentSupport: fileProviderApplicationSupportDirectory()) {
             return IrisDriveRuntimePaths(
                 configDirectory: URL(fileURLWithPath: runtime.configDirectory, isDirectory: true)
             )
@@ -2234,6 +2218,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             status.configDirectory = json["config_dir"] as? String
 
             if let account = json["profile"] as? [String: Any] {
+                status.profileId = account["profile_id"] as? String
                 status.currentAppKeyNpub = account["current_app_key_npub"] as? String
                 status.deviceNpub = account["current_app_key_npub"] as? String
                 status.canAdminProfile =
@@ -2251,6 +2236,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     (account["inbound_app_key_link_requests"] as? [[String: Any]] ?? [])
                     .map(IrisDriveAppKeyLinkRequestStatus.init(json:))
             } else {
+                status.profileId = nil
                 status.currentAppKeyNpub = nil
                 status.deviceNpub = nil
                 status.appKeyLinkRequestURL = nil
@@ -2323,14 +2309,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
             if let settings = json["settings"] as? [String: Any] {
                 status.localNhashResolverEnabled =
-                    settings["local_nhash_resolver_enabled"] as? Bool ?? true
+                    settings["local_nhash_resolver_enabled"] as? Bool ?? status.localNhashResolverEnabled
                 status.launchOnStartup = settings["launch_on_startup"] as? Bool ?? true
                 self.syncLaunchAgentIfNeeded(enabled: status.launchOnStartup)
-            } else if let hashtree = json["hashtree"] as? [String: Any],
-                      let gateway = hashtree["local_gateway"] as? [String: Any] {
-                status.localNhashResolverEnabled = gateway["enabled"] as? Bool ?? true
-            } else {
-                status.localNhashResolverEnabled = true
             }
 
             if let peers = json["peers"] as? [[String: Any]] {
@@ -2489,13 +2470,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private static func applyGatewayStatus(_ gateway: [String: Any], to status: IrisDriveStatus) {
-        if let enabled = gateway["enabled"] as? Bool {
-            status.localNhashResolverEnabled = enabled
-            if !enabled {
-                status.primaryDriveGatewayURL = nil
-                status.sitesPortalURL = nil
-                status.caldavURL = nil
-            }
+        if gateway["enabled"] as? Bool == false {
+            status.primaryDriveGatewayURL = nil
+            status.sitesPortalURL = nil
+            status.caldavURL = nil
+            return
         }
         if let portalURL = gateway["portal_url"] as? String,
            !portalURL.isEmpty {

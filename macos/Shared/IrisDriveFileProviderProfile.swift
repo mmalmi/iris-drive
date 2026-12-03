@@ -42,6 +42,12 @@ struct IrisDriveFileProviderProfile {
             .deletingLastPathComponent().path).domainIdentifier == domainIdentifier
     }
 
+    func accepts(_ runtime: Runtime, in supportDirectory: URL) -> Bool {
+        guard let config = runtime.configDirectory, !config.isEmpty else { return isDefault }
+        return accepts(configDirectory: config)
+            && !(isDefault && IrisDriveSigningTeamMove.isPreviousConfig(config, currentSupport: supportDirectory))
+    }
+
     func storageDirectory(in applicationSupport: URL) -> URL {
         if isDefault { return applicationSupport }
         return applicationSupport.appendingPathComponent("FileProviderDomains", isDirectory: true)

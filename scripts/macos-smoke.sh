@@ -1037,6 +1037,7 @@ if [[ -z "$IDRIVE_CLI" || ! -x "$IDRIVE_CLI" ]]; then
   echo "FAIL: idrive CLI was not built." >&2
   exit 1
 fi
+"$ROOT/scripts/check-macos-profile-isolation.sh" "$APP_PATH/Contents/MacOS/idrive"
 if run_user_journey_smoke; then
   start_macos_smoke_blossom
   start_macos_smoke_relay

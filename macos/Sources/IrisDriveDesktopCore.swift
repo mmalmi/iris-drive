@@ -1,5 +1,8 @@
 import Foundation
 
+@_silgen_name("iris_drive_adopt_previous_app_data_json")
+private func irisDriveAdoptPreviousAppDataJson(_ from: UnsafePointer<CChar>, _ to: UnsafePointer<CChar>) -> UnsafeMutablePointer<CChar>?
+
 @_silgen_name("iris_drive_mirror_json")
 private func irisDriveMirrorJson(_ dir: UnsafePointer<CChar>, _ request: UnsafePointer<CChar>) -> UnsafeMutablePointer<CChar>?
 
@@ -310,6 +313,17 @@ final class IrisDriveDesktopCore {
 
     private func takeString(_ pointer: UnsafeMutablePointer<CChar>?) -> String {
         Self.takeString(pointer)
+    }
+
+    static func adoptPreviousAppData(from: URL, to: URL) throws {
+        let response = from.path.withCString { source in
+            to.path.withCString { target in takeString(irisDriveAdoptPreviousAppDataJson(source, target)) }
+        }
+        let result = try JSONSerialization.jsonObject(with: Data(response.utf8)) as? [String: Any]
+        if let message = result?["error"] as? String {
+            throw NSError(domain: "IrisDriveMigration", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
+        }
+        guard result?["success"] as? Bool == true else { throw CocoaError(.coderInvalidValue) }
     }
 
     static func mirror(_ request: [String: Any], in directory: String) throws -> [String: Any] {

@@ -21,7 +21,7 @@ class FinderSmokeLogs(unittest.TestCase):
             root = Path(folder)
             log = root / "owner.stderr"
             path = "/CloudStorage/Iris Drive profile-ä"
-            log.write_text("Iris Drive[123] Iris Drive mounted drive folder revealed: " + path + "\n")
+            log.write_text("Iris Drive[123] Iris Drive mounted drive folder opened: " + path + "\n")
             result = self.revealed_path(log, root / "unwritable-debug.log")
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout.strip(), path)
@@ -30,9 +30,9 @@ class FinderSmokeLogs(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             debug = root / "initial-debug.log"
-            debug.write_text("Iris Drive mounted drive folder revealed: /old-profile\n")
+            debug.write_text("Iris Drive mounted drive folder opened: /old-profile\n")
             owner = root / "owner.stderr"
-            owner.write_text("Iris Drive mounted drive folder revealed: /owner-profile\n")
+            owner.write_text("Iris Drive mounted drive folder opened: /owner-profile\n")
             self.assertEqual(self.revealed_path(owner, debug).stdout.strip(), "/owner-profile")
 
     def test_missing_owner_reveal_is_a_failure(self):
@@ -41,7 +41,7 @@ class FinderSmokeLogs(unittest.TestCase):
             owner = root / "owner.stderr"
             owner.write_text("Iris Drive started\n")
             debug = root / "initial-debug.log"
-            debug.write_text("Iris Drive mounted drive folder revealed: /old-profile\n")
+            debug.write_text("Iris Drive mounted drive folder opened: /old-profile\n")
             result = self.revealed_path(owner, debug)
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(result.stdout, "")

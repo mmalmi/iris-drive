@@ -32,6 +32,7 @@ final class IrisDriveStatus: ObservableObject {
     @Published var serviceBinaryVersion = ""
     @Published var expectedDaemonBinaryVersion = ""
     @Published var expectedServiceBinaryVersion = ""
+    @Published var startupPhase = DriveStartupPhase.loading
     @Published var stateLoaded = false
     @Published var initialized = false
     @Published var driveName = "Iris Drive"
@@ -87,6 +88,8 @@ final class IrisDriveStatus: ObservableObject {
     @Published var lastUpload: IrisDriveUploadStatus?
     @Published var lastEvent: String?
     @Published var copyStatus: String?
+
+    var driveHomeURL: URL { IrisDriveWebHome.url(profileId: profileId) }
 
     var snapshotLinkURL: String? {
         guard let snapshotURL, !snapshotURL.isEmpty else {

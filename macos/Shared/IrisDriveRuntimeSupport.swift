@@ -19,6 +19,18 @@ enum IrisDriveEnvironment {
 enum IrisDriveSigningTeamMove {
     static let previousTeam = "J8PPJKD7TA"
 
+    /// A restored domain registration may still refer to the sibling group owned
+    /// by the old signing team, even after its configuration has been copied.
+    static func isPreviousConfig(_ path: String, currentSupport: URL) -> Bool {
+        let group = currentSupport.deletingLastPathComponent()
+        guard group.lastPathComponent.hasSuffix(".to.iris.drive"),
+              group.lastPathComponent != "\(previousTeam).to.iris.drive",
+              currentSupport.lastPathComponent == "Iris Drive" else { return false }
+        let previous = group.deletingLastPathComponent()
+            .appendingPathComponent("\(previousTeam).to.iris.drive/Iris Drive/Config")
+        return previous.standardizedFileURL.path == URL(fileURLWithPath: path).standardizedFileURL.path
+    }
+
     static func previousApplicationSupportDirectory(currentTeam: String?) -> URL? {
         guard let team = currentTeam?.trimmingCharacters(in: .whitespacesAndNewlines),
               !team.isEmpty, team != previousTeam,

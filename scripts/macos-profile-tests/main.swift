@@ -108,6 +108,38 @@ let unavailableMainBytes = try JSONSerialization.data(withJSONObject: ["config_d
 try unavailableMainBytes.write(to: shared.appendingPathComponent("fileprovider-runtime.json"))
 check(mainStorage.configDirectory.path == unavailableMainConfig.path, "default runtime lookup behavior changed")
 
+// A prior signing team's reachable, empty configuration can outlive an upgrade.
+let oldGroup = root.appendingPathComponent("Library/Group Containers/\(IrisDriveSigningTeamMove.previousTeam).to.iris.drive/Iris Drive")
+let newGroup = root.appendingPathComponent("Library/Group Containers/NEWTEAM.to.iris.drive/Iris Drive")
+for base in [oldGroup, newGroup] {
+    try files.createDirectory(at: base.appendingPathComponent("Config"), withIntermediateDirectories: true)
+}
+let staleConfig = oldGroup.appendingPathComponent("Config").path
+let currentConfig = newGroup.appendingPathComponent("Config").path
+let staleMapping = try JSONSerialization.data(withJSONObject: ["config_dir": staleConfig])
+try staleMapping.write(to: newGroup.appendingPathComponent("fileprovider-runtime.json"))
+let upgradedDomain = domain(main)
+if #available(macOS 15.0, *) { upgradedDomain.userInfo = ["config_dir": staleConfig] }
+let upgradedStorage = FileProviderStorage(domain: upgradedDomain, applicationSupportDirectory: newGroup)
+check(upgradedStorage.configDirectory.path == currentConfig, "Finder selected the previous team's empty configuration")
+
+let testProfileId = "550e8400-e29b-41d4-a716-446655440000"
+check(IrisDriveWebHome.url(profileId: testProfileId).absoluteString == "https://drive.iris.to/#/\(testProfileId)/main",
+      "View on drive.iris.to did not open the editable profile route")
+for noProfile in [nil, "", "nhash1-opaque-snapshot"] as [String?] {
+    check(IrisDriveWebHome.url(profileId: noProfile).absoluteString == "https://drive.iris.to/",
+          "missing profile should open web sign-in or the browser's active My Drive")
+}
+
+var phases: [DriveStartupPhase] = []
+let denied = NSError(domain: NSPOSIXErrorDomain, code: Int(EACCES))
+let firstLaunch = DriveStartupPhase.attemptMigration(report: { phases.append($0) }) { throw denied }
+check(!firstLaunch && phases == [.migrating, .failed(reason: denied.localizedDescription, migrating: true)],
+      "denied migration stranded the panel on Loading or advanced into new-account setup")
+check(phases.last?.showsStartup(stateLoaded: true) == true, "an incidental status update hid recovery")
+check(DriveStartupPhase.attemptMigration(report: { phases.append($0) }) {} && phases.last == .loading,
+      "retry did not resume startup")
+
 // "Share with Iris Drive…" in Finder: the extension's link carries the folder
 // and a one-time token only that profile's app accepts.
 let shareStorage = first.storageDirectory(in: shared)
@@ -141,3 +173,8 @@ check(offersShare([shareFolder]), "Share is not offered on a folder that can be 
 check(!offersShare([plainFolder]), "Share is offered on a folder inside or around a share")
 check(!offersShare([shareFolder, folder("Other", canShare: true)]), "Share is offered on several folders at once")
 print("macOS profile isolation passed: stable domains, scoped ownership, runtime mappings, concurrent storage, snapshots, and fail-closed custom configuration")
+
+if CommandLine.arguments.count > 2 {
+    try MainActor.assumeIsolated { try checkHomePanels() }
+    try checkMigratedDrive(helper: URL(fileURLWithPath: CommandLine.arguments[2]), root: root)
+}

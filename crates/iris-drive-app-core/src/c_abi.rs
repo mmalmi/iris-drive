@@ -262,6 +262,8 @@ pub extern "C" fn iris_drive_update_download_json(
     json_string(&result)
 }
 
+#[cfg(target_os = "macos")]
+mod app_data;
 mod browser;
 mod mirrors;
 mod photo_backup;

@@ -12,6 +12,10 @@ INPUTS=(
   "$ROOT/macos/FileProvider/FileProviderItem.swift"
   "$ROOT/macos/FileProvider/FileProviderEnumerator.swift"
   "$ROOT/macos/FileProvider/FileProviderExtension.swift"
+  "$ROOT/macos/Sources/DriveHomeActions.swift"
+  "$ROOT/macos/Sources/StartupLoadingPanelView.swift"
+  "$ROOT/scripts/macos-profile-tests/HomePanels.swift"
+  "$ROOT/scripts/macos-profile-tests/MigratedDrive.swift"
   "$ROOT/scripts/macos-profile-tests/main.swift"
 )
 CACHE_DIR="${CARGO_TARGET_DIR:-$ROOT/target}/swift-check-cache"
@@ -26,4 +30,4 @@ if [[ ! -x "$BIN" ]]; then
   trap - EXIT
   find "$CACHE_DIR" -maxdepth 1 -name 'profile-tests-*' ! -name "profile-tests-$KEY" -delete 2>/dev/null || true
 fi
-"$BIN" "$ROOT/macos/FileProvider/Info.plist"
+"$BIN" "$ROOT/macos/FileProvider/Info.plist" "$@"

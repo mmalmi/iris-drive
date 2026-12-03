@@ -1,4 +1,5 @@
 pub mod actions;
+pub mod app_data;
 pub mod c_abi;
 mod device_storage_ui;
 mod ffi;

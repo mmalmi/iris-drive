@@ -110,6 +110,10 @@ if (platform.startsWith('macos') || platform.startsWith('ios')) {
         cpSync(cliPath, join(appPath, 'Contents/MacOS/idrive'))
         cpSync(cliPath, join(appPath, 'Contents/PlugIns/IrisDriveFileProvider.appex/Contents/MacOS/idrive'))
       }
+      if (debug) {
+        run('cargo', ['test', '--locked', '--target', target, '-p', 'iris-drive-app-core', 'app_data::'])
+        run('bash', ['scripts/check-macos-profile-isolation.sh', join(appPath, 'Contents/MacOS/idrive')])
+      }
       cpSync(appPath, join(payload, 'Iris Drive.app'), { recursive: true })
       cpSync(cliPath, join(payload, 'idrive'))
     } else {

@@ -3,6 +3,44 @@ import Darwin
 import Foundation
 
 extension AppDelegate {
+    func reportStartupPhase(_ phase: DriveStartupPhase) {
+        DispatchQueue.main.async {
+            IrisDriveStatus.shared.startupPhase = phase
+        }
+    }
+
+    func retryStartup(selectedDirectory: URL? = nil) {
+        let status = IrisDriveStatus.shared
+        guard case .failed = status.startupPhase else { return }
+        status.stateLoaded = false
+        status.startupPhase = .loading
+        let scoped = selectedDirectory?.startAccessingSecurityScopedResource() == true
+        nativeCoreQueue.async {
+            defer { if scoped { selectedDirectory?.stopAccessingSecurityScopedResource() } }
+            self.bootstrapAndStartDaemon()
+        }
+    }
+
+    func choosePreviousDriveFolder() {
+        guard let previous = IrisDriveSigningTeamMove.previousApplicationSupportDirectory(
+            currentTeam: IrisDriveCodeSigning.currentTeamIdentifier()
+        ) else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.directoryURL = previous.deletingLastPathComponent()
+        panel.message = "Choose the Iris Drive folder from the previous version to allow the move."
+        panel.prompt = "Use This Folder"
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            guard url.standardizedFileURL.resolvingSymlinksInPath().path == previous.standardizedFileURL.resolvingSymlinksInPath().path else {
+                IrisDriveStatus.shared.startupPhase = .failed(reason: "Choose the original Iris Drive folder shown in the folder picker.", migrating: true)
+                return
+            }
+            self.retryStartup(selectedDirectory: url)
+        }
+    }
+
     var launchedHidden: Bool {
         CommandLine.arguments.contains(irisDriveHiddenLaunchArgument)
     }
