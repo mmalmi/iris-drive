@@ -1532,12 +1532,11 @@ with_macos_keychain_only() {
 
 xcodebuild_macos_app() {
   local iris_repo="$1" rust_lib_dir
-  ensure_build_space "$iris_repo" "macOS app-core build"; log "building macOS app-core library"
-  (cd "$iris_repo" && cargo_dev_build -p iris-drive-app-core)
+  ensure_build_space "$iris_repo" "macOS core library build"; log "building macOS shared core library"
+  (cd "$iris_repo" && cargo_dev_build -p iris-drive-macos-core)
   rust_lib_dir="$(cd "$iris_repo" && cargo metadata --no-deps --format-version 1 | python3 -c 'import json, sys; print(json.load(sys.stdin)["target_directory"])')/debug"
   local args=(xcodebuild -project macos/IrisDriveMac.xcodeproj -scheme IrisDriveMac -configuration Debug -derivedDataPath macos/.build/DerivedData
     "LIBRARY_SEARCH_PATHS=$rust_lib_dir"
-    "OTHER_LDFLAGS=$rust_lib_dir/libiris_drive_app_core.a"
   )
 
   if macos_fileprovider_required; then
@@ -1614,10 +1613,11 @@ run_macos() {
       config_dir="$app_base/Config"
     fi
   fi
-  cp "$idrive" "$app/Contents/MacOS/idrive"
-  cp "$idrive" "$appex/Contents/MacOS/idrive"
-  chmod +x "$app/Contents/MacOS/idrive"
-  chmod +x "$appex/Contents/MacOS/idrive"
+  mkdir -p "$app/Contents/Frameworks"
+  cp "$iris_repo/target/debug/libiris_drive_macos_core.dylib" \
+    "$app/Contents/Frameworks/libiris_drive_macos_core.dylib"
+  chmod +x "$app/Contents/Frameworks/libiris_drive_macos_core.dylib"
+  rm -f "$appex/Contents/MacOS/idrive"
   sign_macos_app "$iris_repo" "$app" "$appex"
   check_macos_fileprovider_signing "$app" "$appex"
   register_macos_app_bundle "$app" "$built_app"
@@ -1822,6 +1822,9 @@ EOF
   local helper_codesign_base=("${codesign_base[@]}")
   helper_codesign_base+=(--identifier "$helper_identifier")
 
+  if [[ -f "$app/Contents/Frameworks/libiris_drive_macos_core.dylib" ]]; then
+    "${codesign_base[@]}" "$app/Contents/Frameworks/libiris_drive_macos_core.dylib" >/dev/null
+  fi
   "${helper_codesign_base[@]}" \
     --entitlements "$helper_entitlements" \
     "$app/Contents/MacOS/idrive" >/dev/null

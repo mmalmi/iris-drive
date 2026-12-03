@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { macosDmgSizeMiB } from './macos-release-dmg.mjs'
+import { createMacosDmg, macosDmgSizeMiB } from './macos-release-dmg.mjs'
 
 test('DMG sizing counts sparse logical data and leaves filesystem reserve', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'iris-drive-dmg-size-'))
@@ -27,4 +27,20 @@ test('DMG sizing does not traverse Applications, cyclic, or dangling symlinks', 
   symlinkSync(join(root, 'missing'), join(root, 'dangling'))
   assert.equal(macosDmgSizeMiB(root), 65)
   assert.throws(() => macosDmgSizeMiB(join(root, 'missing')), { code: 'ENOENT' })
+})
+
+test('DMG creation uses native ULMO (LZMA) compression', () => {
+  const calls = []
+  createMacosDmg({
+    appPath: '/tmp/Iris Drive.app',
+    dmgPath: '/tmp/iris-drive.dmg',
+    dryRun: true,
+    env: {},
+    repoRoot: '/tmp/repo',
+    run: (command, args) => calls.push([command, ...args]),
+  })
+  const hdiutil = calls.find(([command]) => command === 'hdiutil')
+  assert.ok(hdiutil, 'expected hdiutil invocation')
+  const formatIndex = hdiutil.indexOf('-format')
+  assert.equal(hdiutil[formatIndex + 1], 'ULMO')
 })

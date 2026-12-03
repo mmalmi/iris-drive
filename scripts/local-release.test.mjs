@@ -668,8 +668,10 @@ test('local-release dry-run wires restricted entitlement scrubbing and macOS rel
     result.stdout,
     /Would prepare entitlements .*Release\.entitlements.*strip.*com\.apple\.developer\.associated-domains/s,
   )
-  assert.match(result.stdout, /\$ strip -S .*Iris Drive[\s\S]*\$ codesign/)
-  assert.match(result.stdout, /\$ strip -S .*IrisDriveFileProvider[\s\S]*\$ codesign/)
+  assert.match(result.stdout, /\$ strip -x .*Iris Drive[\s\S]*\$ codesign/)
+  assert.match(result.stdout, /\$ strip -x .*IrisDriveFileProvider[\s\S]*\$ codesign/)
+  assert.match(result.stdout, /\$ strip -x .*libiris_drive_macos_core\.dylib[\s\S]*\$ codesign/)
+  assert.match(result.stdout, /codesign .*libiris_drive_macos_core\.dylib/)
   assert.match(result.stdout, /codesign .*IrisDriveFileProvider\.appex/)
   assert.match(result.stdout, /scripts\/macos-release-smoke\.sh/)
   assert.match(result.stdout, /--app .*Iris Drive\.app/)

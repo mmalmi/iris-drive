@@ -25,7 +25,12 @@ test('macOS release smoke can run on a reserved host with all signed artifacts',
   assert.match(result.stdout, /\/test\/reserved-macos-smoke --app .* --archive .* --dmg /)
 })
 
-function fixture({ extension = true, leakedResource = false } = {}) {
+function fixture({
+  extension = true,
+  leakedResource = false,
+  staleAppexCli = false,
+  prebuiltFramework = false,
+} = {}) {
   const root = mkdtempSync(join(tmpdir(), 'iris-drive-macos-binaries-'))
   const appPath = join(root, 'Iris Drive.app')
   const appMacos = join(appPath, 'Contents', 'MacOS')
@@ -39,18 +44,29 @@ function fixture({ extension = true, leakedResource = false } = {}) {
   )
   mkdirSync(appMacos, { recursive: true })
   writeFileSync(join(appMacos, 'Iris Drive'), 'app')
+  writeFileSync(join(appMacos, 'idrive'), 'launcher')
   if (extension) {
     mkdirSync(appexMacos, { recursive: true })
     writeFileSync(join(appexMacos, 'IrisDriveFileProvider'), 'extension')
+    if (staleAppexCli) {
+      writeFileSync(join(appexMacos, 'idrive'), 'stale-duplicate-cli')
+    }
   }
   if (leakedResource) {
     const resources = join(appPath, 'Contents', 'Resources')
     mkdirSync(resources, { recursive: true })
     writeFileSync(join(resources, 'helper.sh'), `#!/bin/sh\n# ${root}/source.swift\n`)
   }
-  const cliPath = join(root, 'idrive')
-  writeFileSync(cliPath, 'cli')
-  return { appPath, cliPath, root }
+  let dylibPath = null
+  if (prebuiltFramework) {
+    const frameworks = join(appPath, 'Contents', 'Frameworks')
+    mkdirSync(frameworks, { recursive: true })
+    writeFileSync(join(frameworks, 'libiris_drive_macos_core.dylib'), 'prebuilt-dylib')
+  } else {
+    dylibPath = join(root, 'libiris_drive_macos_core.dylib')
+    writeFileSync(dylibPath, 'dylib')
+  }
+  return { appPath, dylibPath, root }
 }
 
 function prepare(paths, { dryRun = false } = {}) {
@@ -65,16 +81,27 @@ function prepare(paths, { dryRun = false } = {}) {
   return { calls, result }
 }
 
-test('macOS release strips, installs, and audits the complete app bundle', () => {
-  const paths = fixture()
+test('macOS release installs shared dylib, drops stale appex idrive, strips, and audits the bundle', () => {
+  const paths = fixture({ staleAppexCli: true })
   const { calls, result } = prepare(paths)
 
   assert.deepEqual(calls, [
-    ['strip', '-S', join(paths.appPath, 'Contents', 'MacOS', 'Iris Drive')],
-    ['strip', '-S', join(result.appexPath, 'Contents', 'MacOS', 'IrisDriveFileProvider')],
+    ['strip', '-x', join(paths.appPath, 'Contents', 'MacOS', 'Iris Drive')],
+    ['strip', '-x', join(result.appexPath, 'Contents', 'MacOS', 'IrisDriveFileProvider')],
+    ['strip', result.appCliPath],
+    ['strip', '-x', result.frameworkDylibPath],
   ])
-  assert.equal(readFileSync(result.appCliPath, 'utf8'), 'cli')
-  assert.equal(readFileSync(result.appexCliPath, 'utf8'), 'cli')
+  assert.equal(readFileSync(result.appCliPath, 'utf8'), 'launcher')
+  assert.equal(readFileSync(result.frameworkDylibPath, 'utf8'), 'dylib')
+  assert.equal(existsSync(join(result.appexPath, 'Contents', 'MacOS', 'idrive')), false)
+})
+
+test('macOS release accepts a prebuilt app bundle that already embeds the shared dylib', () => {
+  const paths = fixture({ prebuiltFramework: true })
+  const { result } = prepare(paths)
+
+  assert.equal(readFileSync(result.frameworkDylibPath, 'utf8'), 'prebuilt-dylib')
+  assert.equal(readFileSync(result.appCliPath, 'utf8'), 'launcher')
 })
 
 test('macOS release rejects a private path in any bundled file', () => {
@@ -99,11 +126,11 @@ test('macOS release requires the File Provider before stripping', () => {
   assert.deepEqual(calls, [])
 })
 
-test('macOS release dry-run plans both strips without touching disk', () => {
+test('macOS release dry-run plans all strips without touching disk', () => {
   const root = join(mkdtempSync(join(tmpdir(), 'iris-drive-macos-dry-run-')), 'missing')
   const appPath = join(root, 'Iris Drive.app')
-  const { calls } = prepare({ appPath, cliPath: '', root }, { dryRun: true })
+  const { calls } = prepare({ appPath, dylibPath: null, root }, { dryRun: true })
 
-  assert.equal(calls.length, 2)
+  assert.equal(calls.length, 4)
   assert.equal(existsSync(appPath), false)
 })

@@ -32,11 +32,23 @@ targets:
         ENABLE_DEBUG_DYLIB: NO
         INFOPLIST_FILE: Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: Iris Drive
+        LD_RUNPATH_SEARCH_PATHS:
+          - "$(inherited)"
+          - "@loader_path/../Frameworks"
+        OTHER_LDFLAGS:
+          - "$(inherited)"
+          - "-liris_drive_macos_core"
       configs:
         Release:
           CODE_SIGN_ENTITLEMENTS: Release.entitlements
+          DEAD_CODE_STRIPPING: YES
     dependencies:
       - target: IrisDriveFileProvider
+      - target: IrisDriveLauncher
+        embed: true
+        codeSign: false
+        copy:
+          destination: executables
 
   IrisDriveFileProvider:
     type: app-extension
@@ -53,6 +65,33 @@ targets:
         ENABLE_DEBUG_DYLIB: NO
         INFOPLIST_FILE: FileProvider/Info.plist
         SKIP_INSTALL: YES
+        LD_RUNPATH_SEARCH_PATHS:
+          - "$(inherited)"
+          - "@loader_path/../../../../Frameworks"
+        OTHER_LDFLAGS:
+          - "$(inherited)"
+          - "-liris_drive_macos_core"
       configs:
         Release:
           CODE_SIGN_ENTITLEMENTS: FileProvider/Release.entitlements
+          DEAD_CODE_STRIPPING: YES
+
+  IrisDriveLauncher:
+    type: tool
+    platform: macOS
+    sources:
+      - path: Launcher
+    settings:
+      base:
+        PRODUCT_NAME: idrive
+        PRODUCT_BUNDLE_IDENTIFIER: to.iris.drive.macos.idrive
+        SKIP_INSTALL: YES
+        LD_RUNPATH_SEARCH_PATHS:
+          - "$(inherited)"
+          - "@loader_path/../Frameworks"
+        OTHER_LDFLAGS:
+          - "$(inherited)"
+          - "-liris_drive_macos_core"
+      configs:
+        Release:
+          DEAD_CODE_STRIPPING: YES

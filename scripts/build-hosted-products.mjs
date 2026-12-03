@@ -51,13 +51,13 @@ if (platform.startsWith('macos') || platform.startsWith('ios')) {
   const target = mac ? 'aarch64-apple-darwin' : simulator ? 'aarch64-apple-ios-sim' : 'aarch64-apple-ios'
   env = { ...env, CARGO_TARGET_DIR: join(root, 'target') }
   if (store) run('python3', [iosSdkCheck, 'selected'])
-  const args = ['build', '--locked', '--target', target, '-p', 'iris-drive-app-core']
+  const args = ['build', '--locked', '--target', target, '-p', mac ? 'iris-drive-macos-core' : 'iris-drive-app-core']
   if (mac) args.push('-p', 'idrive')
   if (!debug) args.push('--release')
   run('cargo', args)
   const rust = join(env.CARGO_TARGET_DIR, target, debug ? 'debug' : 'release')
-  const library = join(rust, 'libiris_drive_app_core.a')
-  helper.assertNoPrivateBuildMetadata([library], env, { repoRoot: root })
+  const library = join(rust, mac ? 'libiris_drive_macos_core.dylib' : 'libiris_drive_app_core.a')
+  helper.assertNoPrivateBuildMetadata(mac ? [library, join(rust, 'idrive')] : [library], env, { repoRoot: root })
   const project = mac ? 'macos' : 'ios'
   const name = mac ? 'IrisDriveMac' : 'IrisDriveIOS'
   run('xcodegen', ['generate'], { cwd: join(root, project) })
@@ -75,7 +75,7 @@ if (platform.startsWith('macos') || platform.startsWith('ios')) {
     `CODE_SIGNING_ALLOWED=${simulator ? 'YES' : 'NO'}`,
     `CODE_SIGNING_REQUIRED=${simulator ? 'YES' : 'NO'}`,
     `CODE_SIGN_IDENTITY=${simulator ? '-' : ''}`, 'PROVISIONING_PROFILE_SPECIFIER=',
-    `LIBRARY_SEARCH_PATHS=${rust}`, `OTHER_LDFLAGS=${library}`,
+    `LIBRARY_SEARCH_PATHS=${rust}`, ...(mac ? [] : [`OTHER_LDFLAGS=${library}`]),
     `MARKETING_VERSION=${version}`, `CURRENT_PROJECT_VERSION=${release.buildNumberFromVersion(version)}`,
     `OTHER_SWIFT_FLAGS=${swift}`, `OTHER_CFLAGS=${clang}`, `OTHER_CPLUSPLUSFLAGS=${clang}`,
     'SWIFT_SERIALIZE_DEBUGGING_OPTIONS=NO']
@@ -105,10 +105,10 @@ if (platform.startsWith('macos') || platform.startsWith('ios')) {
       const cliPath = join(rust, 'idrive')
       if (!debug) {
         const { prepareMacosReleaseBinaries } = await import(pathToFileURL(join(root, 'scripts/macos-release-binaries.mjs')))
-        prepareMacosReleaseBinaries({ appPath, cliPath, dryRun: false, env, repoRoot: root, run })
+        prepareMacosReleaseBinaries({ appPath, dylibPath: library, dryRun: false, env, repoRoot: root, run })
       } else {
-        cpSync(cliPath, join(appPath, 'Contents/MacOS/idrive'))
-        cpSync(cliPath, join(appPath, 'Contents/PlugIns/IrisDriveFileProvider.appex/Contents/MacOS/idrive'))
+        mkdirSync(join(appPath, 'Contents/Frameworks'), { recursive: true })
+        cpSync(library, join(appPath, 'Contents/Frameworks/libiris_drive_macos_core.dylib'))
       }
       if (debug) {
         run('cargo', ['test', '--locked', '--target', target, '-p', 'iris-drive-app-core', 'app_data::'])

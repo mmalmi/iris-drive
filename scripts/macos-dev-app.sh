@@ -309,7 +309,6 @@ build_xcode_app() {
     -derivedDataPath "$DERIVED_DATA"
     -destination "platform=macOS,arch=$HOST_ARCH"
     "LIBRARY_SEARCH_PATHS=$rust_lib_dir"
-    "OTHER_LDFLAGS=$rust_lib_dir/libiris_drive_app_core.a"
   )
 
   if [[ -n "${IRIS_DRIVE_ASC_AUTH_KEY_PATH:-}" \
@@ -391,6 +390,18 @@ elif not truthy("IRIS_DRIVE_MACOS_KEEP_FILEPROVIDER_TESTING_MODE", True):
 with open(destination, "wb") as handle:
     plistlib.dump(entitlements, handle, sort_keys=False)
 PY
+}
+
+sign_framework_dylib() {
+  local dylib="$1"
+  local mode="$2"
+  local identity="${3:-}"
+
+  if [[ "$mode" == "development" ]]; then
+    codesign --force --sign "$identity" "$dylib" >&2
+  else
+    codesign --force --sign - "$dylib" >&2
+  fi
 }
 
 sign_helper() {
@@ -513,10 +524,8 @@ build_app() {
     log "Using existing macOS project; xcodegen is not installed"
   fi
 
-  log "Building idrive helper"
-  cargo build -p idrive >&2
-  log "Building app-core library"
-  cargo build -p iris-drive-app-core >&2
+  log "Building shared macOS core library"
+  cargo build -p iris-drive-macos-core >&2
   target_dir="$(resolve_target_dir)"
 
   build_xcode_app "$mode" "$target_dir"
@@ -542,12 +551,13 @@ build_app() {
     prepare_development_entitlements "$(xcode_appex_entitlements)" "$appex_entitlements" "$signing_team"
   fi
 
-  cp "$target_dir/debug/idrive" "$app_path/Contents/MacOS/idrive"
-  cp "$target_dir/debug/idrive" "$app_path/Contents/PlugIns/IrisDriveFileProvider.appex/Contents/MacOS/idrive"
-  chmod +x "$app_path/Contents/MacOS/idrive"
-  chmod +x "$app_path/Contents/PlugIns/IrisDriveFileProvider.appex/Contents/MacOS/idrive"
+  mkdir -p "$app_path/Contents/Frameworks"
+  cp "$target_dir/debug/libiris_drive_macos_core.dylib" \
+    "$app_path/Contents/Frameworks/libiris_drive_macos_core.dylib"
+  chmod +x "$app_path/Contents/Frameworks/libiris_drive_macos_core.dylib"
+  rm -f "$app_path/Contents/PlugIns/IrisDriveFileProvider.appex/Contents/MacOS/idrive"
+  sign_framework_dylib "$app_path/Contents/Frameworks/libiris_drive_macos_core.dylib" "$mode" "$signing_identity"
   sign_helper "$app_path/Contents/MacOS/idrive" "$mode" "$signing_identity"
-  sign_helper "$app_path/Contents/PlugIns/IrisDriveFileProvider.appex/Contents/MacOS/idrive" "$mode" "$signing_identity"
   sign_fileprovider_extension "$app_path/Contents/PlugIns/IrisDriveFileProvider.appex" "$mode" "$signing_identity" "$appex_entitlements"
   finalize_app_signature "$app_path" "$mode" "$signing_identity" "$app_entitlements"
 

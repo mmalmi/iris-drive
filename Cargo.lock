@@ -3153,7 +3153,6 @@ dependencies = [
  "hashtree-provider",
  "hashtree-resolver",
  "hashtree-updater",
- "iris-drive-app-core",
  "iris-drive-core",
  "nostr",
  "nostr-sdk",
@@ -3384,6 +3383,16 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "tray-icon",
+]
+
+[[package]]
+name = "iris-drive-macos-core"
+version = "0.1.54"
+dependencies = [
+ "idrive",
+ "iris-drive-app-core",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

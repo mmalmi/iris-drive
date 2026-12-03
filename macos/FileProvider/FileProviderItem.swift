@@ -290,34 +290,6 @@ final class FileProviderStorage {
 
     private var runtimeDirectories: [URL] { [baseDirectory] }
 
-    var idriveExecutable: String? {
-        let extensionBundled = Bundle.main.bundleURL
-            .appendingPathComponent("Contents", isDirectory: true)
-            .appendingPathComponent("MacOS", isDirectory: true)
-            .appendingPathComponent("idrive")
-        if FileManager.default.isExecutableFile(atPath: extensionBundled.path) {
-            return extensionBundled.path
-        }
-
-        if let configured = runtime?.idriveExecutable, !configured.isEmpty {
-            if FileManager.default.isExecutableFile(atPath: configured) {
-                return configured
-            }
-            debugLog("configured idrive helper unavailable at \(configured)")
-        }
-
-        let containingAppBundled = Bundle.main.bundleURL
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .appendingPathComponent("MacOS", isDirectory: true)
-            .appendingPathComponent("idrive")
-        guard FileManager.default.isExecutableFile(atPath: containingAppBundled.path) else {
-            debugLog("bundled idrive helper unavailable")
-            return nil
-        }
-        return containingAppBundled.path
-    }
-
     func item(for identifier: NSFileProviderItemIdentifier) throws -> FileProviderItem? {
         if identifier == .rootContainer || identifier == .workingSet {
             return .root(anchor: try requiredProviderList().anchor)
@@ -944,67 +916,23 @@ final class FileProviderStorage {
         guard profile.isDefault || runtime != nil else {
             throw providerError("FileProvider runtime is missing or invalid for this profile")
         }
-        guard let executable = idriveExecutable, !executable.isEmpty else {
-            throw providerError("bundled idrive helper unavailable")
-        }
-
         debugLog(
-            "run idrive executable=\(executable) config=\(configDirectory.path) args=\(arguments.joined(separator: " "))"
+            "run provider in-process config=\(configDirectory.path) args=\(arguments.joined(separator: " "))"
         )
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: executable)
-        process.arguments = ["--config-dir", configDirectory.path] + arguments
-        var environment = ProcessInfo.processInfo.environment
-        environment["IRIS_DRIVE_CONFIG_DIR"] = configDirectory.path
-        process.environment = environment
-
-        let stdout = Pipe()
-        let stderr = Pipe()
-        process.standardOutput = stdout
-        process.standardError = stderr
-
-        var output = Data()
-        var errorOutput = Data()
-        let outputGroup = DispatchGroup()
-        outputGroup.enter()
-        DispatchQueue.global(qos: .utility).async {
-            output = stdout.fileHandleForReading.readDataToEndOfFile()
-            outputGroup.leave()
-        }
-        outputGroup.enter()
-        DispatchQueue.global(qos: .utility).async {
-            errorOutput = stderr.fileHandleForReading.readDataToEndOfFile()
-            outputGroup.leave()
-        }
-
-        try process.run()
-        let deadline = Date().addingTimeInterval(timeout)
-        while process.isRunning && Date() < deadline {
-            Thread.sleep(forTimeInterval: 0.05)
-        }
-        if process.isRunning {
-            process.terminate()
-            Thread.sleep(forTimeInterval: 0.2)
-            if process.isRunning {
-                kill(process.processIdentifier, SIGKILL)
-            }
-            outputGroup.wait()
-            debugLog("idrive timed out args=\(arguments.joined(separator: " "))")
-            throw providerError("idrive command timed out")
-        }
-
-        process.waitUntilExit()
-        outputGroup.wait()
-
-        if process.terminationStatus != 0 {
-            let message = String(data: errorOutput, encoding: .utf8) ?? "idrive provider failed"
-            debugLog(
-                "idrive failed status=\(process.terminationStatus) stderr=\(message.trimmingCharacters(in: .whitespacesAndNewlines))"
+        do {
+            let timeoutSeconds = UInt64(max(1, ceil(timeout)))
+            let output = try invokeNativeMacOSProvider(
+                configDirectory: configDirectory.path,
+                arguments: arguments,
+                timeoutSeconds: timeoutSeconds
             )
-            throw providerError(message.trimmingCharacters(in: .whitespacesAndNewlines))
+            debugLog("provider ok bytes=\(output.count)")
+            return output
+        } catch {
+            let message = error.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+            debugLog("provider failed error=\(message)")
+            throw providerError(message.isEmpty ? "idrive provider failed" : message)
         }
-        debugLog("idrive ok bytes=\(output.count)")
-        return output
     }
 
     private func emptyTemporaryFile() throws -> URL {
