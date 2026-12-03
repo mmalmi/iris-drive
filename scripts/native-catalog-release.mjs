@@ -3,8 +3,8 @@ import { readFileSync } from 'node:fs'
 import { basename } from 'node:path'
 import { archiveDigest } from './hosted-product-receipt.mjs'
 
-export const irisSitesSource = 'htree://npub1xdhnr9mrv47kkrn95k6cwecearydeh8e895990n3acntwvmgk2dsdeeycm/iris-sites'
-export const irisSitesCommit = 'aab1a583cbffc78a108173b1420a60556ec893e7'
+export const irisAppsSource = 'htree://npub1xdhnr9mrv47kkrn95k6cwecearydeh8e895990n3acntwvmgk2dsdeeycm/iris-apps'
+export const irisAppsCommit = '0c988f968593da909488378ea14458b2703e9476'
 
 export function requirePassingCatalog(results) {
   assert.ok(Number.isSafeInteger(results?.passed) && results.passed > 0
@@ -18,8 +18,8 @@ export function readNativeCatalogReceipt(path, commit) {
   assert.ok(receipt?.schema === 1 && receipt.status === 'passed'
     && /^[a-f0-9]{40}$/.test(commit) && receipt.commit === commit
     && /^[a-f0-9]{64}$/.test(receipt.linuxCliSha256)
-    && receipt.catalogSource === irisSitesSource && receipt.catalogCommit === irisSitesCommit,
-  'The native catalog receipt must match the exact Drive candidate and pinned Iris Sites source')
+    && receipt.catalogSource === irisAppsSource && receipt.catalogCommit === irisAppsCommit,
+  'The native catalog receipt must match the exact Drive candidate and pinned Iris Apps source')
   requirePassingCatalog(receipt.results)
   return receipt
 }

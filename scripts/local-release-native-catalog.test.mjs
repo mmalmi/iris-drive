@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import test from 'node:test'
 import { archiveDigest } from './hosted-product-receipt.mjs'
-import { irisSitesCommit, irisSitesSource, readNativeCatalogReceipt, verifyNativeCatalogArchive } from './native-catalog-release.mjs'
+import { irisAppsCommit, irisAppsSource, readNativeCatalogReceipt, verifyNativeCatalogArchive } from './native-catalog-release.mjs'
 
 test('native catalog receipt binds the real run to the candidate, gate source and staged CLI archive', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'drive-native-catalog-'))
@@ -14,7 +14,7 @@ test('native catalog receipt binds the real run to the candidate, gate source an
   const archive = join(dir, 'idrive-v1.0.0-x86_64-unknown-linux-gnu.tar.gz')
   await writeFile(archive, 'checked candidate')
   const receipt = {
-    schema: 1, status: 'passed', commit, catalogSource: irisSitesSource, catalogCommit: irisSitesCommit,
+    schema: 1, status: 'passed', commit, catalogSource: irisAppsSource, catalogCommit: irisAppsCommit,
     linuxCliArchive: { name: basename(archive), ...await archiveDigest(archive) },
     linuxCliSha256: 'b'.repeat(64), results: { passed: 18, failed: 0, skipped: 2 },
   }
@@ -23,7 +23,7 @@ test('native catalog receipt binds the real run to the candidate, gate source an
   assert.throws(() => readNativeCatalogReceipt(undefined, commit), /IRIS_DRIVE_CATALOG_GATE_RECEIPT/)
   assert.throws(() => readNativeCatalogReceipt(path, 'c'.repeat(40)), /exact Drive candidate/)
   await writeFile(path, JSON.stringify({ ...receipt, catalogCommit: 'c'.repeat(40) }))
-  assert.throws(() => readNativeCatalogReceipt(path, commit), /pinned Iris Sites source/)
+  assert.throws(() => readNativeCatalogReceipt(path, commit), /pinned Iris Apps source/)
   for (const results of [{ passed: 0, failed: 0, skipped: 2 }, { passed: 18, failed: 1, skipped: 2 },
     { passed: 18, failed: 0, skipped: 3 }]) {
     await writeFile(path, JSON.stringify({ ...receipt, results }))

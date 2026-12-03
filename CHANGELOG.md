@@ -1,18 +1,23 @@
 # Changelog
 
-## 0.1.55 - 2026-12-03
+## 0.1.56 - 2026-12-03
 
+- Added web-compatible mobile sharing on iOS and Android for folders, document
+  folders, and single files (private, link, and public access plus direct People
+  sharing), alongside a native remote link viewer with Open in browser support.
 - Dramatically reduced release package and installer sizes across all platforms
   (shared core runtime and `ULMO` DMG on macOS, R8 shrinking and packed
   relocations on Android, single-binary `idrive` dispatch on Linux `.deb`,
   Windows, and Umbrel, plus size-optimized Release builds on iOS).
+- Recovered interrupted macOS profile migration on startup and kept Drive home
+  actions consistent across desktop and mobile.
 - Unified desktop self-update flow and download/install progress UI across
   macOS, Windows, and Linux.
 - Improved iPhone Drive browsing with browsing-first navigation, refined folder
   tiles, stable recent visits, and PDF/video thumbnail rendering through the
   iPhone File Provider and Share Extension.
-- Updated Haps native store listings with the official Drive icon and refreshed
-  the Iris Sites catalog gate pin.
+- Updated Haps native store listings with the official Drive icon and switched
+  the native catalog gate pin to `iris-apps`.
 
 ## 0.1.54 - 2026-12-02
 

@@ -4,7 +4,7 @@ import { accessSync, constants, mkdirSync, readdirSync, statSync, writeFileSync 
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { archiveDigest } from './hosted-product-receipt.mjs'
-import { irisSitesCommit, irisSitesSource, requirePassingCatalog } from './native-catalog-release.mjs'
+import { irisAppsCommit, irisAppsSource, requirePassingCatalog } from './native-catalog-release.mjs'
 import { releaseToolsEnv } from './release-tools.mjs'
 import { stageHostedProduct } from './stage-hosted-product.mjs'
 
@@ -33,7 +33,7 @@ const cli = join(cliPayload, 'idrive/idrive')
 if (!statSync(cli).isFile()) throw new Error('Prepared CLI is not a regular file')
 accessSync(cli, constants.X_OK)
 
-const catalog = join(output, 'iris-sites')
+const catalog = join(output, 'iris-apps')
 const sourceConfig = join(output, 'source-config')
 const sourceData = join(output, 'source-data')
 mkdirSync(sourceConfig)
@@ -44,14 +44,14 @@ writeFileSync(join(sourceConfig, 'config.toml'), [
   'read_servers = ["https://cdn.iris.to", "https://upload.iris.to", "https://blossom.primal.net"]',
   'write_servers = []', 'force_upload = false', '',
 ].join('\n'))
-run('git', ['clone', irisSitesSource, catalog], { timeout: 25 * 60_000, env: releaseToolsEnv({ env: {
+run('git', ['clone', irisAppsSource, catalog], { timeout: 25 * 60_000, env: releaseToolsEnv({ env: {
   ...env, HTREE_CONFIG_DIR: sourceConfig, HTREE_DATA_DIR: sourceData,
   HTREE_PREFER_LOCAL_DAEMON: '0', NOSTR_PREFER_LOCAL: '0',
 } }) })
-run('git', ['checkout', '--detach', irisSitesCommit], { cwd: catalog })
-if (git(catalog, 'rev-parse', 'HEAD') !== irisSitesCommit
+run('git', ['checkout', '--detach', irisAppsCommit], { cwd: catalog })
+if (git(catalog, 'rev-parse', 'HEAD') !== irisAppsCommit
     || git(catalog, 'status', '--porcelain', '--untracked-files=all')) {
-  throw new Error('Iris Sites checkout must match the pinned clean source')
+  throw new Error('Iris Apps checkout must match the pinned clean source')
 }
 run('pnpm', ['install', '--frozen-lockfile'], { cwd: catalog, timeout: 300000 })
 // Dedicated lab images already provide Chromium's OS libraries.
@@ -65,7 +65,7 @@ const results = await withFreshGateway(port => runNativeSmoke({ port }), cli)
 requirePassingCatalog(results)
 writeFileSync(join(output, 'receipt.json'), JSON.stringify({
   schema: 1, status: 'passed', commit, toolingCommit: git(scripts, 'rev-parse', 'HEAD'),
-  catalogSource: irisSitesSource, catalogCommit: irisSitesCommit,
+  catalogSource: irisAppsSource, catalogCommit: irisAppsCommit,
   linuxCliArchive: { name, ...await archiveDigest(archive) },
   linuxCliSha256: (await archiveDigest(cli)).sha256, results,
 }, null, 2) + '\n', { flag: 'wx' })
