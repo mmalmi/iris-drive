@@ -1008,3 +1008,35 @@ Platform performance qualification for the revised paths is open.
 | `daemon_sync_matrix` (31 → 25 tests) | 402.68 s (`-j 1`) | 116.23 s (`--test-threads=5`) | **3.46× faster** (−71.1%, −4m 46s) |
 
 Hosted Linux/Android CI timing improvements (`buildLinuxArtifacts` shared `CARGO_TARGET_DIR` eliminating duplicate ~550-crate compilation, `~/.gradle/caches` caching, and trimmed Android apt deps) will be observed on the next `release-products.yml` workflow run.
+
+## 2026-12-03 — macOS installer & bundle size reduction
+
+### Root causes measured on v0.1.54 macOS arm64 artifacts
+
+1. **Three copies of the full Rust stack inside `Iris Drive.app`** (343 MiB uncompressed → 138.0 MB `UDZO` DMG, 124.7 MB `.app.tar.gz`):
+   - `Contents/MacOS/Iris Drive` statically linked `libiris_drive_app_core.a` (146.0 MiB raw, 50.9 MiB `__LINKEDIT`).
+   - `Contents/MacOS/idrive` (98.2 MiB raw, 22.5 MiB `__LINKEDIT`).
+   - `Contents/PlugIns/IrisDriveFileProvider.appex/Contents/MacOS/idrive` (98.2 MiB raw duplicate of `idrive` for sandboxed FileProvider subprocesses).
+2. **Missing `[profile.release]` in `Cargo.toml`**: Cargo defaulted to `lto = false`, `codegen-units = 16`, `opt-level = 3`, `strip = "none"`, producing ~16 MiB of `core::ptr::drop_glue` per binary and 95.9 MiB of unstripped `__LINKEDIT` symbol tables across the bundle.
+3. **Missing macOS linker dead-code stripping & incomplete symbol stripping**: `macos/project.yml` left `DEAD_CODE_STRIPPING = NO` on macOS Release targets, and `scripts/macos-release-binaries.mjs` only ran `strip -S` on `Iris Drive` / `IrisDriveFileProvider` and did not strip `idrive`.
+4. **Legacy `UDZO` (zlib) DMG format**: `scripts/macos-release-dmg.mjs` used `-format UDZO` despite a macOS 14.0 deployment target (`ULMO`/LZMA is supported natively since macOS 10.15).
+
+### Changes applied
+
+- Added `[profile.release]` (`opt-level = "s"`, `lto = "thin"`, `codegen-units = 1`, `strip = "symbols"`) to `Cargo.toml` while preserving `opt-level = 3` for the 18 leaf crypto crates.
+- Enabled `DEAD_CODE_STRIPPING = YES` in `macos/project.yml` Release configs, switched `scripts/macos-release-binaries.mjs` to `strip -x` (and `strip` on the CLI launcher), and switched `scripts/macos-release-dmg.mjs` from `UDZO` to `ULMO`.
+- Exposed `idrive` CLI + in-process `provider` runner as a library crate (`crates/iris-drive-cli/src/lib.rs`, removing unused `iris-drive-app-core` dep) and combined them with `iris-drive-app-core`'s C ABI in a single shared `crates/iris-drive-macos-core` cdylib (`Contents/Frameworks/libiris_drive_macos_core.dylib`, `@rpath` install name).
+- Switched `Iris Drive`, `IrisDriveFileProvider.appex` (calling `iris_drive_macos_provider_run_json` in-process instead of spawning a duplicate `idrive`), and a tiny 33 KiB `Contents/MacOS/idrive` C launcher (`macos/Launcher/idrive_launcher.c`) to share that single framework dylib (`@loader_path/../Frameworks` and `@loader_path/../../../../Frameworks`), while keeping standalone `idrive-*.tar.gz` self-contained.
+
+### Measured results (macOS arm64 Release)
+
+| Artifact / component | Before (v0.1.54) | After | Change |
+|---|---:|---:|---:|
+| macOS installer (`.dmg`) | 138.0 MB (131.6 MiB, `UDZO`) | **14.8 MB** (14.1 MiB, `ULMO`) | **9.3× smaller** (−89.3%) |
+| macOS auto-updater (`.app.tar.gz`) | 124.7 MB (118.9 MiB) | **18.0 MB** (17.2 MiB) | **6.9× smaller** (−85.6%) |
+| Installed `Iris Drive.app` on disk | 343 MiB | **41 MiB** | **8.4× smaller** (−88.0%) |
+| `Contents/MacOS/Iris Drive` | 146.0 MiB | **1.5 MiB** | −99.0% |
+| `Contents/MacOS/idrive` | 98.2 MiB | **33 KiB** | −99.97% |
+| `appex/Contents/MacOS/idrive` | 98.2 MiB | **removed (0 B)** | −100% |
+| `Contents/Frameworks/libiris_drive_macos_core.dylib` | — | **39 MiB** | 1 shared runtime |
+| Standalone CLI (`idrive-aarch64-apple-darwin.tar.gz`) | 38.3 MB (98.2 MiB raw) | **17.1 MB** (40 MiB raw) | **2.2× smaller** (−55.4%) |

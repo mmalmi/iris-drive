@@ -70,7 +70,7 @@ jobs:
           import subprocess
           checks = [
               ['python3', 'scripts/test_release_workflows.py', 'ReleaseWorkflowTests.test_primary_gui_approval_observes_final_marker_after_process_exit'],
-              ['cargo', 'test', '--locked', '-p', 'idrive', '--bin', 'idrive', 'daemon::tests::delayed_blob::blossom_miss_does_not_cancel_a_delayed_valid_peer_blob', '--', '--exact', '--nocapture'],
+              ['cargo', 'test', '--locked', '-p', 'idrive', '--lib', 'daemon::tests::delayed_blob::blossom_miss_does_not_cancel_a_delayed_valid_peer_blob', '--', '--exact', '--nocapture'],
           ]
           results = [subprocess.run(check).returncode for check in checks]
           raise SystemExit(0 if all(result == 0 for result in results) else 1)

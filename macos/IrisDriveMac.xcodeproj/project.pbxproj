@@ -11,25 +11,27 @@
 		14A423B4189C5896341F2183 /* IrisDriveRuntimeSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0ED7FE6EA3AB4EF496D170C /* IrisDriveRuntimeSupport.swift */; };
 		1727D10ED3515B8FA1CEB36D /* IrisDriveRuntimeSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0ED7FE6EA3AB4EF496D170C /* IrisDriveRuntimeSupport.swift */; };
 		1946F492B9D541AFBE1D41B7 /* IrisDriveMacNativeCoreQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42A2A6653C5E98E68878263D /* IrisDriveMacNativeCoreQueue.swift */; };
-		2876390B6778266A91CCF9A5 /* LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = D23138540B06D960DACA4C01 /* LICENSE */; };
 		299FD436F79DE19CD1813197 /* FileProviderEnumerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBBC9BA07276008E6A4D645E /* FileProviderEnumerator.swift */; };
+		2DA68F6F175621777AFBC0E4 /* IrisDriveFinderShare.swift in Sources */ = {isa = PBXBuildFile; fileRef = F976E4833932EB1ED2CC46D3 /* IrisDriveFinderShare.swift */; };
 		3228305565066E406C893E54 /* StartupLoadingPanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C507F4B5642AA3FB4C10D17 /* StartupLoadingPanelView.swift */; };
 		3442E9BCFF45A6FA2AE247EB /* IrisDrivePanelTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E6A628232E927DE66008130 /* IrisDrivePanelTab.swift */; };
+		389AEAEFEB6CA54325D760BE /* IrisDriveLauncher in Embed Dependencies */ = {isa = PBXBuildFile; fileRef = 4CC92195B20935E38F890E4D /* IrisDriveLauncher */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		396C5A1BC6FAD34CF982AE37 /* IrisDriveStartup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E96589580A4A6F8C0C61784 /* IrisDriveStartup.swift */; };
 		47C8C9305C692805883C114C /* FileProviderExtension.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42A13E19A7BB747CF4257EEA /* FileProviderExtension.swift */; };
 		4F4F2B452A098B36EBE1252F /* IrisDriveFileProviderProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0315E16527303AEB8C34CC77 /* IrisDriveFileProviderProfile.swift */; };
-		2DA68F6F175621777AFBC0E4 /* IrisDriveFinderShare.swift in Sources */ = {isa = PBXBuildFile; fileRef = F976E4833932EB1ED2CC46D3 /* IrisDriveFinderShare.swift */; };
 		4FD4398E0FAB2A9688A37A03 /* IrisDriveBackupActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 060F43180AD037866984AD05 /* IrisDriveBackupActions.swift */; };
 		5B1309D0E6F0FF8FDB39D6D4 /* IrisDriveDaemonService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 763E19593AFF9F5D7EB88F52 /* IrisDriveDaemonService.swift */; };
 		6A74754BE3D3C08EAD801E69 /* BackupTargetRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A583172656F67925362E493 /* BackupTargetRow.swift */; };
+		6CA8CDCB1EFC2E2A9902112B /* DeviceStorageSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB2494CD08CB387D32CC6ACD /* DeviceStorageSection.swift */; };
 		70911C15097C83604960C147 /* IrisDriveMacApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 096A885C7F359BD1EA7A431A /* IrisDriveMacApp.swift */; };
 		70E2DA725F320C1CCCB0ABEC /* IrisDriveUpdateCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41B3960849ED82DE10C40D08 /* IrisDriveUpdateCheck.swift */; };
 		7104FF4CB6878AC4EE77F24D /* AppKeyLinkInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE17CE898FD08A2E8AC9A0E2 /* AppKeyLinkInput.swift */; };
 		71E8FA43E039C6C1E396633A /* FileProviderItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BA12F04B63DF84E4683B43B /* FileProviderItem.swift */; };
 		862E1F35165835674E7541F7 /* IrisDriveControlPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 16433B5A1961F8CE8C1F968A /* IrisDriveControlPanel.swift */; };
 		875DCC2030031A178FF45AA5 /* IrisDriveDesktopCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D8F0559841E0DD05F20DA05 /* IrisDriveDesktopCore.swift */; };
-		B3836C84189B586827D5F821 /* IrisDriveFileProviderProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0315E16527303AEB8C34CC77 /* IrisDriveFileProviderProfile.swift */; };
 		93A8538B292579F7C603C3AD /* IrisDriveFinderShare.swift in Sources */ = {isa = PBXBuildFile; fileRef = F976E4833932EB1ED2CC46D3 /* IrisDriveFinderShare.swift */; };
+		A6211C992D6D5D00509CA47E /* FileProviderNativeBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB5F550F24AD7C1AD35910B7 /* FileProviderNativeBridge.swift */; };
+		B3836C84189B586827D5F821 /* IrisDriveFileProviderProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0315E16527303AEB8C34CC77 /* IrisDriveFileProviderProfile.swift */; };
 		B530204C32F4ADCB4E3786BF /* MirrorFoldersView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E27644E166C0A0FFF0199861 /* MirrorFoldersView.swift */; };
 		B94CF2614467C8B708ED65EE /* IrisDriveSetupViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E5A127BDC2089F051BD64AF /* IrisDriveSetupViews.swift */; };
 		BFEF0810E6B3A8092A1F89D2 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 45FEC783A8D4516ACC9559DF /* Assets.xcassets */; };
@@ -38,8 +40,9 @@
 		C9BC99B8FC1413020739AA6C /* IrisDriveShareLinks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B5B9940BFA1999F8142DB0E /* IrisDriveShareLinks.swift */; };
 		CAA21A3955327C55C24193DE /* IrisDriveStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = DABEA3F9DC2A990742681F74 /* IrisDriveStatus.swift */; };
 		E2E340ADECF90A8FB0FB9F0B /* IrisDriveScreenshotFixtures.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22A59194714CECC5B65B8422 /* IrisDriveScreenshotFixtures.swift */; };
+		E32B5AA1AFEE3A65F04AE9CF /* LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = C35B548A88B4EB7235DC10BF /* LICENSE */; };
+		E645A271DDA9933B9A7CABB6 /* idrive_launcher.c in Sources */ = {isa = PBXBuildFile; fileRef = 0C4AD51C9D2668BA2DF5FB35 /* idrive_launcher.c */; };
 		E6989EB6808BB0B129A1B5DE /* IrisDriveMacFileProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5987391F8E13B56428E6B624 /* IrisDriveMacFileProvider.swift */; };
-		39F11F60A545B4892D4CE073 /* DeviceStorageSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = AEDA6DC22148CE5B84CE590C /* DeviceStorageSection.swift */; };
 		F1CB0E3CB9AF75DFE01A9D00 /* FriendBackupsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8D3F2B30D8C4C8CE31C9EE6 /* FriendBackupsSection.swift */; };
 		F3DC3C74F7A33688882BCE66 /* FolderMirrors.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65473CDC1CC3DE53B1257A3A /* FolderMirrors.swift */; };
 		F6C0A4DD321036E887EA72C8 /* iris-drive-install-update.sh in Resources */ = {isa = PBXBuildFile; fileRef = D172DF1452ABFE84E7BFE079 /* iris-drive-install-update.sh */; };
@@ -53,9 +56,27 @@
 			remoteGlobalIDString = 23EBF978BA5A298193FB684E;
 			remoteInfo = IrisDriveFileProvider;
 		};
+		B518C6C01046B75277373EAE /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 42DB8B5A2211A2B4CE21F7B3 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 94F623B0ADAFBE5F0C14DA19;
+			remoteInfo = IrisDriveLauncher;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
+		E8222A67B66816E894140A58 /* Embed Dependencies */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 6;
+			files = (
+				389AEAEFEB6CA54325D760BE /* IrisDriveLauncher in Embed Dependencies */,
+			);
+			name = "Embed Dependencies";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		F968DB9789D4755FDD0BF310 /* Embed Foundation Extensions */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
@@ -71,11 +92,11 @@
 
 /* Begin PBXFileReference section */
 		0315E16527303AEB8C34CC77 /* IrisDriveFileProviderProfile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IrisDriveFileProviderProfile.swift; sourceTree = "<group>"; };
-		F976E4833932EB1ED2CC46D3 /* IrisDriveFinderShare.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IrisDriveFinderShare.swift; sourceTree = "<group>"; };
 		060F43180AD037866984AD05 /* IrisDriveBackupActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IrisDriveBackupActions.swift; sourceTree = "<group>"; };
 		069B808C8DE5C084F6539974 /* IrisDriveUpdater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IrisDriveUpdater.swift; sourceTree = "<group>"; };
 		0868919B79AC4BED15124045 /* IrisDriveContentLinks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IrisDriveContentLinks.swift; sourceTree = "<group>"; };
 		096A885C7F359BD1EA7A431A /* IrisDriveMacApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IrisDriveMacApp.swift; sourceTree = "<group>"; };
+		0C4AD51C9D2668BA2DF5FB35 /* idrive_launcher.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = idrive_launcher.c; sourceTree = "<group>"; };
 		0E5A127BDC2089F051BD64AF /* IrisDriveSetupViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IrisDriveSetupViews.swift; sourceTree = "<group>"; };
 		0E96589580A4A6F8C0C61784 /* IrisDriveStartup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IrisDriveStartup.swift; sourceTree = "<group>"; };
 		16433B5A1961F8CE8C1F968A /* IrisDriveControlPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IrisDriveControlPanel.swift; sourceTree = "<group>"; };
@@ -88,6 +109,7 @@
 		42A2A6653C5E98E68878263D /* IrisDriveMacNativeCoreQueue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IrisDriveMacNativeCoreQueue.swift; sourceTree = "<group>"; };
 		4493910AE56DEB7D7C232AC6 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		45FEC783A8D4516ACC9559DF /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		4CC92195B20935E38F890E4D /* IrisDriveLauncher */ = {isa = PBXFileReference; includeInIndex = 0; path = IrisDriveLauncher; sourceTree = BUILT_PRODUCTS_DIR; };
 		5987391F8E13B56428E6B624 /* IrisDriveMacFileProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IrisDriveMacFileProvider.swift; sourceTree = "<group>"; };
 		619AD1C2E5EB3EE378D09C90 /* IrisDriveMac.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = IrisDriveMac.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		65473CDC1CC3DE53B1257A3A /* FolderMirrors.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderMirrors.swift; sourceTree = "<group>"; };
@@ -96,16 +118,18 @@
 		7BA12F04B63DF84E4683B43B /* FileProviderItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileProviderItem.swift; sourceTree = "<group>"; };
 		8E6A628232E927DE66008130 /* IrisDrivePanelTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IrisDrivePanelTab.swift; sourceTree = "<group>"; };
 		9A583172656F67925362E493 /* BackupTargetRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupTargetRow.swift; sourceTree = "<group>"; };
+		BB2494CD08CB387D32CC6ACD /* DeviceStorageSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceStorageSection.swift; sourceTree = "<group>"; };
 		BBBC9BA07276008E6A4D645E /* FileProviderEnumerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileProviderEnumerator.swift; sourceTree = "<group>"; };
+		C35B548A88B4EB7235DC10BF /* LICENSE */ = {isa = PBXFileReference; path = LICENSE; sourceTree = "<group>"; };
+		CB5F550F24AD7C1AD35910B7 /* FileProviderNativeBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileProviderNativeBridge.swift; sourceTree = "<group>"; };
 		D0ED7FE6EA3AB4EF496D170C /* IrisDriveRuntimeSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IrisDriveRuntimeSupport.swift; sourceTree = "<group>"; };
 		D172DF1452ABFE84E7BFE079 /* iris-drive-install-update.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = "iris-drive-install-update.sh"; sourceTree = "<group>"; };
-		D23138540B06D960DACA4C01 /* LICENSE */ = {isa = PBXFileReference; path = LICENSE; sourceTree = "<group>"; };
 		D5D3EC3900BAF6B43532C7E9 /* FileProvider.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = FileProvider.entitlements; sourceTree = "<group>"; };
 		D620F321F3428AE4300B2277 /* IrisDriveFileProvider.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = IrisDriveFileProvider.appex; sourceTree = BUILT_PRODUCTS_DIR; };
-		AEDA6DC22148CE5B84CE590C /* DeviceStorageSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceStorageSection.swift; sourceTree = "<group>"; };
 		D8D3F2B30D8C4C8CE31C9EE6 /* FriendBackupsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FriendBackupsSection.swift; sourceTree = "<group>"; };
 		DABEA3F9DC2A990742681F74 /* IrisDriveStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IrisDriveStatus.swift; sourceTree = "<group>"; };
 		E27644E166C0A0FFF0199861 /* MirrorFoldersView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MirrorFoldersView.swift; sourceTree = "<group>"; };
+		F976E4833932EB1ED2CC46D3 /* IrisDriveFinderShare.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IrisDriveFinderShare.swift; sourceTree = "<group>"; };
 		FE17CE898FD08A2E8AC9A0E2 /* AppKeyLinkInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppKeyLinkInput.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -117,10 +141,20 @@
 				BBBC9BA07276008E6A4D645E /* FileProviderEnumerator.swift */,
 				42A13E19A7BB747CF4257EEA /* FileProviderExtension.swift */,
 				7BA12F04B63DF84E4683B43B /* FileProviderItem.swift */,
+				CB5F550F24AD7C1AD35910B7 /* FileProviderNativeBridge.swift */,
 				4493910AE56DEB7D7C232AC6 /* Info.plist */,
 				666B6EE136256FF350040546 /* Release.entitlements */,
 			);
 			path = FileProvider;
+			sourceTree = "<group>";
+		};
+		13F448E5614868BBD4A9EE53 /* worktree */ = {
+			isa = PBXGroup;
+			children = (
+				C35B548A88B4EB7235DC10BF /* LICENSE */,
+			);
+			name = worktree;
+			path = ..;
 			sourceTree = "<group>";
 		};
 		2A9622AB59298D567D3508AD /* Shared */ = {
@@ -133,22 +167,13 @@
 			path = Shared;
 			sourceTree = "<group>";
 		};
-		41F848F892FD0F15CBA4014B /* iris-drive */ = {
-			isa = PBXGroup;
-			children = (
-				D23138540B06D960DACA4C01 /* LICENSE */,
-			);
-			name = "iris-drive";
-			path = ..;
-			sourceTree = "<group>";
-		};
 		44A4BFF93CB5B602E66EE85E /* Sources */ = {
 			isa = PBXGroup;
 			children = (
 				FE17CE898FD08A2E8AC9A0E2 /* AppKeyLinkInput.swift */,
 				9A583172656F67925362E493 /* BackupTargetRow.swift */,
+				BB2494CD08CB387D32CC6ACD /* DeviceStorageSection.swift */,
 				65473CDC1CC3DE53B1257A3A /* FolderMirrors.swift */,
-				AEDA6DC22148CE5B84CE590C /* DeviceStorageSection.swift */,
 				D8D3F2B30D8C4C8CE31C9EE6 /* FriendBackupsSection.swift */,
 				060F43180AD037866984AD05 /* IrisDriveBackupActions.swift */,
 				0868919B79AC4BED15124045 /* IrisDriveContentLinks.swift */,
@@ -176,19 +201,29 @@
 			isa = PBXGroup;
 			children = (
 				D620F321F3428AE4300B2277 /* IrisDriveFileProvider.appex */,
+				4CC92195B20935E38F890E4D /* IrisDriveLauncher */,
 				619AD1C2E5EB3EE378D09C90 /* IrisDriveMac.app */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		D15CCF41352254D3A9F5C33B /* Launcher */ = {
+			isa = PBXGroup;
+			children = (
+				0C4AD51C9D2668BA2DF5FB35 /* idrive_launcher.c */,
+			);
+			path = Launcher;
 			sourceTree = "<group>";
 		};
 		E699C722389EEA6EA40C81DB = {
 			isa = PBXGroup;
 			children = (
 				06BA351AC01CF53A09FC07CC /* FileProvider */,
-				41F848F892FD0F15CBA4014B /* iris-drive */,
+				D15CCF41352254D3A9F5C33B /* Launcher */,
 				F3E40C32E685454A897E7EDB /* Resources */,
 				2A9622AB59298D567D3508AD /* Shared */,
 				44A4BFF93CB5B602E66EE85E /* Sources */,
+				13F448E5614868BBD4A9EE53 /* worktree */,
 				AA7639AB3285E4D6D6D3507F /* Products */,
 			);
 			sourceTree = "<group>";
@@ -229,11 +264,13 @@
 				E499A794425BF2BACCF6E668 /* Sources */,
 				3334B0E28192A3222E16C99B /* Resources */,
 				F968DB9789D4755FDD0BF310 /* Embed Foundation Extensions */,
+				E8222A67B66816E894140A58 /* Embed Dependencies */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 				CDD1648C86F3F33F75238C86 /* PBXTargetDependency */,
+				D31164A7210650C2F999AE2D /* PBXTargetDependency */,
 			);
 			name = IrisDriveMac;
 			packageProductDependencies = (
@@ -241,6 +278,23 @@
 			productName = IrisDriveMac;
 			productReference = 619AD1C2E5EB3EE378D09C90 /* IrisDriveMac.app */;
 			productType = "com.apple.product-type.application";
+		};
+		94F623B0ADAFBE5F0C14DA19 /* IrisDriveLauncher */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 97672753D2E4E58A49225FC9 /* Build configuration list for PBXNativeTarget "IrisDriveLauncher" */;
+			buildPhases = (
+				D943FAD7E32D35F9377660C8 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = IrisDriveLauncher;
+			packageProductDependencies = (
+			);
+			productName = IrisDriveLauncher;
+			productReference = 4CC92195B20935E38F890E4D /* IrisDriveLauncher */;
+			productType = "com.apple.product-type.tool";
 		};
 /* End PBXNativeTarget section */
 
@@ -255,6 +309,9 @@
 						ProvisioningStyle = Automatic;
 					};
 					425B89F0E65570D72FE6C24D = {
+						ProvisioningStyle = Automatic;
+					};
+					94F623B0ADAFBE5F0C14DA19 = {
 						ProvisioningStyle = Automatic;
 					};
 				};
@@ -275,6 +332,7 @@
 			targets = (
 				425B89F0E65570D72FE6C24D /* IrisDriveMac */,
 				23EBF978BA5A298193FB684E /* IrisDriveFileProvider */,
+				94F623B0ADAFBE5F0C14DA19 /* IrisDriveLauncher */,
 			);
 		};
 /* End PBXProject section */
@@ -285,7 +343,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				BFEF0810E6B3A8092A1F89D2 /* Assets.xcassets in Resources */,
-				2876390B6778266A91CCF9A5 /* LICENSE in Resources */,
+				E32B5AA1AFEE3A65F04AE9CF /* LICENSE in Resources */,
 				F6C0A4DD321036E887EA72C8 /* iris-drive-install-update.sh in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -300,9 +358,18 @@
 				299FD436F79DE19CD1813197 /* FileProviderEnumerator.swift in Sources */,
 				47C8C9305C692805883C114C /* FileProviderExtension.swift in Sources */,
 				71E8FA43E039C6C1E396633A /* FileProviderItem.swift in Sources */,
+				A6211C992D6D5D00509CA47E /* FileProviderNativeBridge.swift in Sources */,
 				B3836C84189B586827D5F821 /* IrisDriveFileProviderProfile.swift in Sources */,
-				93A8538B292579F7C603C3AD /* IrisDriveFinderShare.swift in Sources */,
+				2DA68F6F175621777AFBC0E4 /* IrisDriveFinderShare.swift in Sources */,
 				1727D10ED3515B8FA1CEB36D /* IrisDriveRuntimeSupport.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D943FAD7E32D35F9377660C8 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E645A271DDA9933B9A7CABB6 /* idrive_launcher.c in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -312,8 +379,8 @@
 			files = (
 				7104FF4CB6878AC4EE77F24D /* AppKeyLinkInput.swift in Sources */,
 				6A74754BE3D3C08EAD801E69 /* BackupTargetRow.swift in Sources */,
+				6CA8CDCB1EFC2E2A9902112B /* DeviceStorageSection.swift in Sources */,
 				F3DC3C74F7A33688882BCE66 /* FolderMirrors.swift in Sources */,
-				39F11F60A545B4892D4CE073 /* DeviceStorageSection.swift in Sources */,
 				F1CB0E3CB9AF75DFE01A9D00 /* FriendBackupsSection.swift in Sources */,
 				4FD4398E0FAB2A9688A37A03 /* IrisDriveBackupActions.swift in Sources */,
 				C03C49DB75F1B7D60EBA78B9 /* IrisDriveContentLinks.swift in Sources */,
@@ -321,7 +388,7 @@
 				5B1309D0E6F0FF8FDB39D6D4 /* IrisDriveDaemonService.swift in Sources */,
 				875DCC2030031A178FF45AA5 /* IrisDriveDesktopCore.swift in Sources */,
 				4F4F2B452A098B36EBE1252F /* IrisDriveFileProviderProfile.swift in Sources */,
-				2DA68F6F175621777AFBC0E4 /* IrisDriveFinderShare.swift in Sources */,
+				93A8538B292579F7C603C3AD /* IrisDriveFinderShare.swift in Sources */,
 				70911C15097C83604960C147 /* IrisDriveMacApp.swift in Sources */,
 				E6989EB6808BB0B129A1B5DE /* IrisDriveMacFileProvider.swift in Sources */,
 				1946F492B9D541AFBE1D41B7 /* IrisDriveMacNativeCoreQueue.swift in Sources */,
@@ -347,6 +414,11 @@
 			target = 23EBF978BA5A298193FB684E /* IrisDriveFileProvider */;
 			targetProxy = 59B4F355A95EE72B3D63B9B0 /* PBXContainerItemProxy */;
 		};
+		D31164A7210650C2F999AE2D /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 94F623B0ADAFBE5F0C14DA19 /* IrisDriveLauncher */;
+			targetProxy = B518C6C01046B75277373EAE /* PBXContainerItemProxy */;
+		};
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
@@ -361,7 +433,11 @@
 				INFOPLIST_KEY_CFBundleDisplayName = "Iris Drive";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
-					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-liris_drive_macos_core",
 				);
 				PRODUCT_MODULE_NAME = IrisDriveMac;
 				PRODUCT_NAME = "Iris Drive";
@@ -378,8 +454,11 @@
 				INFOPLIST_FILE = FileProvider/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
-					"@executable_path/../Frameworks",
-					"@executable_path/../../../../Frameworks",
+					"@loader_path/../../../../Frameworks",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-liris_drive_macos_core",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = to.iris.drive.macos.FileProvider;
 				PRODUCT_MODULE_NAME = IrisDriveFileProvider;
@@ -463,12 +542,17 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Release.entitlements;
 				COMBINE_HIDPI_IMAGES = YES;
+				DEAD_CODE_STRIPPING = YES;
 				ENABLE_DEBUG_DYLIB = NO;
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Iris Drive";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
-					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-liris_drive_macos_core",
 				);
 				PRODUCT_MODULE_NAME = IrisDriveMac;
 				PRODUCT_NAME = "Iris Drive";
@@ -476,17 +560,60 @@
 			};
 			name = Release;
 		};
+		A27FDF6B6DC251D4BC603354 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				COMBINE_HIDPI_IMAGES = YES;
+				DEAD_CODE_STRIPPING = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@loader_path/../Frameworks",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-liris_drive_macos_core",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = to.iris.drive.macos.idrive;
+				PRODUCT_NAME = idrive;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
+		CF111CEB4642C6C84B30AF9F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				COMBINE_HIDPI_IMAGES = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@loader_path/../Frameworks",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-liris_drive_macos_core",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = to.iris.drive.macos.idrive;
+				PRODUCT_NAME = idrive;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
 		DDA81DC19C8C2AA0DF6CF5E2 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = FileProvider/Release.entitlements;
 				COMBINE_HIDPI_IMAGES = YES;
+				DEAD_CODE_STRIPPING = YES;
 				ENABLE_DEBUG_DYLIB = NO;
 				INFOPLIST_FILE = FileProvider/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
-					"@executable_path/../Frameworks",
-					"@executable_path/../../../../Frameworks",
+					"@loader_path/../../../../Frameworks",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-liris_drive_macos_core",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = to.iris.drive.macos.FileProvider;
 				PRODUCT_MODULE_NAME = IrisDriveFileProvider;
@@ -565,6 +692,15 @@
 			buildConfigurations = (
 				58827E2F243E20F190F3AF59 /* Debug */,
 				E3F1DCC04D5975D9DDE02414 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		97672753D2E4E58A49225FC9 /* Build configuration list for PBXNativeTarget "IrisDriveLauncher" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				CF111CEB4642C6C84B30AF9F /* Debug */,
+				A27FDF6B6DC251D4BC603354 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;

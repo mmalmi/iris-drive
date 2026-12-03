@@ -2,6 +2,14 @@ import FileProvider
 import Foundation
 import UniformTypeIdentifiers
 
+func invokeNativeMacOSProvider(
+    configDirectory: String,
+    arguments: [String],
+    timeoutSeconds: UInt64
+) throws -> Data {
+    fatalError("unexpected native provider invocation in profile isolation test: \(arguments)")
+}
+
 func check(_ condition: @autoclosure () -> Bool, _ message: String) {
     guard condition() else { fatalError(message) }
 }

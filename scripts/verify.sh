@@ -78,7 +78,7 @@ run_rust_fast() {
     [[ -n "$entry" ]] || continue
     IFS=$'\t' read -r label manifest_dir exe threads <<<"$entry"
     case "$label" in
-      iris_drive_core-lib | idrive-bin) heavy_entries+=("$entry") ;;
+      iris_drive_core-lib | idrive-lib | idrive-bin) heavy_entries+=("$entry") ;;
       *) light_entries+=("$entry") ;;
     esac
   done

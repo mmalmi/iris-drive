@@ -534,6 +534,7 @@ function buildMacosArtifacts({ env, tag, dryRun }) {
   env = { ...env, MACOSX_DEPLOYMENT_TARGET: deploymentTarget }
   const rustLibDir = join(cargoTargetDir(env), 'aarch64-apple-darwin', 'release')
   let idrivePath = join(rustLibDir, 'idrive')
+  const dylibPath = join(rustLibDir, 'libiris_drive_macos_core.dylib')
   let appPath
   const prebuilt = env.IRIS_DRIVE_MACOS_PREBUILT_DIR
   if (prebuilt) {
@@ -545,24 +546,13 @@ function buildMacosArtifacts({ env, tag, dryRun }) {
   }
   console.log(`macOS deployment target: ${deploymentTarget}`)
   if (!prebuilt) {
-    run('cargo', ['build', '--release', '-p', 'idrive', '--target', 'aarch64-apple-darwin'], {
-      env,
-      dryRun,
-    })
     run(
       'cargo',
-      ['build', '--release', '-p', 'iris-drive-app-core', '--target', 'aarch64-apple-darwin'],
-      {
-        env,
-        dryRun,
-      },
+      ['build', '--release', '-p', 'idrive', '-p', 'iris-drive-macos-core', '--target', 'aarch64-apple-darwin'],
+      { env, dryRun },
     )
     if (!dryRun) {
-      assertNoPrivateBuildMetadata(
-        [idrivePath, join(rustLibDir, 'libiris_drive_app_core.a')],
-        env,
-        { repoRoot },
-      )
+      assertNoPrivateBuildMetadata([idrivePath, dylibPath], env, { repoRoot })
     }
   }
   packageUnixCliTarball({
@@ -594,7 +584,6 @@ function buildMacosArtifacts({ env, tag, dryRun }) {
         derivedData,
         'CODE_SIGNING_ALLOWED=NO',
         `LIBRARY_SEARCH_PATHS=${rustLibDir}`,
-        `OTHER_LDFLAGS=${join(rustLibDir, 'libiris_drive_app_core.a')}`,
         `MARKETING_VERSION=${releaseVersion.version}`,
         `CURRENT_PROJECT_VERSION=${releaseVersion.build}`,
         'build',
@@ -603,9 +592,9 @@ function buildMacosArtifacts({ env, tag, dryRun }) {
     )
     appPath = join(derivedData, 'Build', 'Products', 'Release', 'Iris Drive.app')
   }
-  const { appCliPath, appexCliPath, appexPath } = prepareMacosReleaseBinaries({
+  const { appCliPath, appexPath, frameworkDylibPath } = prepareMacosReleaseBinaries({
     appPath,
-    cliPath: idrivePath,
+    dylibPath: prebuilt ? null : dylibPath,
     dryRun,
     env,
     repoRoot,
@@ -665,18 +654,11 @@ function buildMacosArtifacts({ env, tag, dryRun }) {
   const timestampArgs = macosCodesignTimestampArgs(env)
   const runtimeArgs = macosHardenedRuntimeArgs()
   runCodesign(
-    [
-      '--force',
-      ...timestampArgs,
-      ...runtimeArgs,
-      '--sign',
-      identity,
-      appCliPath,
-    ],
+    ['--force', ...timestampArgs, '--sign', identity, frameworkDylibPath],
     { dryRun, env },
   )
   runCodesign(
-    ['--force', ...timestampArgs, ...runtimeArgs, '--sign', identity, appexCliPath],
+    ['--force', ...timestampArgs, ...runtimeArgs, '--sign', identity, appCliPath],
     { dryRun, env },
   )
   runCodesign(
@@ -708,7 +690,7 @@ function buildMacosArtifacts({ env, tag, dryRun }) {
   run('codesign', ['--verify', '--deep', '--strict', appPath], { dryRun })
   if (!dryRun) {
     for (const [label, path] of [['Iris Drive.app', appPath], ['File Provider', appexPath],
-      ['app idrive', appCliPath], ['File Provider idrive', appexCliPath]]) {
+      ['app idrive', appCliPath], ['macOS core dylib', frameworkDylibPath]]) {
       if (path === appexPath && !existsSync(appexPath)) continue
       assertSignedTeam(spawnSync('codesign', ['-dv', '--verbose=4', path], { encoding: 'utf8' }).stderr, teamId, label)
     }

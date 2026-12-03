@@ -1,9 +1,10 @@
-import { chmodSync, copyFileSync, existsSync, readdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 
 import { assertNoPrivateBuildMetadata } from './release-build-hygiene.mjs'
 
-function installCli(source, destination) {
+function installExecutable(source, destination) {
+  mkdirSync(dirname(destination), { recursive: true })
   copyFileSync(source, destination)
   chmodSync(destination, 0o755)
 }
@@ -15,24 +16,43 @@ function regularFiles(root) {
   })
 }
 
-export function prepareMacosReleaseBinaries({ appPath, cliPath, dryRun, env, repoRoot, run }) {
+export function prepareMacosReleaseBinaries({
+  appPath,
+  dylibPath = null,
+  dryRun,
+  env,
+  repoRoot,
+  run,
+}) {
   const appexPath = join(appPath, 'Contents', 'PlugIns', 'IrisDriveFileProvider.appex')
   const appExecutable = join(appPath, 'Contents', 'MacOS', 'Iris Drive')
   const appexExecutable = join(appexPath, 'Contents', 'MacOS', 'IrisDriveFileProvider')
   const appCliPath = join(appPath, 'Contents', 'MacOS', 'idrive')
-  const appexCliPath = join(appexPath, 'Contents', 'MacOS', 'idrive')
+  const staleAppexCliPath = join(appexPath, 'Contents', 'MacOS', 'idrive')
+  const frameworkDylibPath = join(
+    appPath,
+    'Contents',
+    'Frameworks',
+    'libiris_drive_macos_core.dylib',
+  )
 
   if (!dryRun) {
-    for (const path of [appPath, appexPath, appExecutable, appexExecutable, cliPath]) {
+    const required = [appPath, appexPath, appExecutable, appexExecutable, appCliPath]
+    required.push(dylibPath ?? frameworkDylibPath)
+    for (const path of required) {
       if (!existsSync(path)) throw new Error(`Missing built macOS release component: ${path}`)
     }
+    if (dylibPath) {
+      installExecutable(dylibPath, frameworkDylibPath)
+    }
+    rmSync(staleAppexCliPath, { force: true })
   }
-  run('strip', ['-S', appExecutable], { dryRun, env })
-  run('strip', ['-S', appexExecutable], { dryRun, env })
+  run('strip', ['-x', appExecutable], { dryRun, env })
+  run('strip', ['-x', appexExecutable], { dryRun, env })
+  run('strip', [appCliPath], { dryRun, env })
+  run('strip', ['-x', frameworkDylibPath], { dryRun, env })
   if (!dryRun) {
-    installCli(cliPath, appCliPath)
-    installCli(cliPath, appexCliPath)
     assertNoPrivateBuildMetadata(regularFiles(appPath), env, { repoRoot })
   }
-  return { appCliPath, appexCliPath, appexPath }
+  return { appCliPath, appexPath, frameworkDylibPath }
 }

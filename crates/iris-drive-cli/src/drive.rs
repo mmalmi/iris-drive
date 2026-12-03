@@ -190,21 +190,64 @@ fn print_drive_list(
     );
 }
 
-#[allow(clippy::too_many_lines)]
+#[derive(Parser)]
+#[command(no_binary_name = true)]
+struct ProviderArgs {
+    #[command(subcommand)]
+    command: ProviderCmd,
+}
+
+fn shared_provider_runtime() -> Result<&'static tokio::runtime::Runtime> {
+    static RUNTIME: std::sync::OnceLock<std::result::Result<tokio::runtime::Runtime, String>> =
+        std::sync::OnceLock::new();
+    match RUNTIME.get_or_init(|| {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(4)
+            .enable_all()
+            .build()
+            .map_err(|error| format!("building tokio runtime: {error}"))
+    }) {
+        Ok(runtime) => Ok(runtime),
+        Err(message) => anyhow::bail!("{message}"),
+    }
+}
+
+pub fn run_provider_args_json(
+    config_dir: &std::path::Path,
+    args: &[String],
+    timeout_secs: Option<u64>,
+) -> Result<Value> {
+    let trimmed = match args.first().map(String::as_str) {
+        Some("provider") => &args[1..],
+        _ => args,
+    };
+    let parsed = ProviderArgs::try_parse_from(trimmed)
+        .map_err(|error| anyhow::anyhow!("{}", error.to_string().trim()))?;
+    run_provider_json(config_dir, parsed.command, timeout_secs)
+}
+
 pub(crate) fn cmd_provider(config_dir: &std::path::Path, command: ProviderCmd) -> Result<()> {
+    let output = run_provider_json(config_dir, command, None)?;
+    println!("{output}");
+    Ok(())
+}
+
+#[allow(clippy::too_many_lines)]
+pub(crate) fn run_provider_json(
+    config_dir: &std::path::Path,
+    command: ProviderCmd,
+    timeout_secs: Option<u64>,
+) -> Result<Value> {
+    let _ = rustls::crypto::ring::default_provider().install_default();
     if let ProviderCmd::NormalizePath { path } = command {
         let path = normalize_provider_document_path(&path)?;
         let (parent_path, display_name) = split_provider_path(&path)?;
-        println!(
-            "{}",
-            json!({
-                "parent_path": parent_path,
-                "display_name": display_name,
-                "path": path,
-                "error": "",
-            })
-        );
-        return Ok(());
+        return Ok(json!({
+            "parent_path": parent_path,
+            "display_name": display_name,
+            "path": path,
+            "error": "",
+        }));
     }
     if let ProviderCmd::ComposePath {
         parent_path,
@@ -212,325 +255,303 @@ pub(crate) fn cmd_provider(config_dir: &std::path::Path, command: ProviderCmd) -
     } = command
     {
         let (parent_path, display_name, path) = compose_provider_path(&parent_path, &display_name)?;
-        println!(
-            "{}",
-            json!({
-                "parent_path": parent_path,
-                "display_name": display_name,
-                "path": path,
-                "error": "",
-            })
-        );
-        return Ok(());
+        return Ok(json!({
+            "parent_path": parent_path,
+            "display_name": display_name,
+            "path": path,
+            "error": "",
+        }));
     }
 
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(4)
-        .enable_all()
-        .build()
-        .context("building tokio runtime")?;
-    runtime.block_on(async {
-        let ProviderCommandState {
-            daemon,
-            mutation_lock,
-            staged_root,
-            visible,
-            visible_view,
-        } = retry_provider_operation("provider preflight", || {
-            prepare_provider_command(config_dir, &command)
-        })
-        .await?;
-        let visible_view = visible_view.as_ref();
-        let tombstone_base_root = if provider_command_is_mutation(&command) {
-            match staged_root.as_ref() {
-                Some(staged) => staged
-                    .tombstone_base_root()?
-                    .or_else(|| Some(visible.root_cid.clone())),
-                None => Some(visible.root_cid.clone()),
-            }
-        } else {
-            None
-        };
-        let phase = std::time::Instant::now();
-        let provider =
-            HashTreeProviderFs::open(daemon.tree_handle(), visible.root_cid.clone()).await?;
-        tracing::debug!(
-            elapsed_ms = phase.elapsed().as_millis(),
-            "provider command opened provider root"
-        );
+    let runtime = shared_provider_runtime()?;
+    let fut = run_provider_async(config_dir, command);
+    match timeout_secs.filter(|secs| *secs > 0) {
+        Some(secs) => runtime
+            .block_on(async {
+                tokio::time::timeout(std::time::Duration::from_secs(secs), fut).await
+            })
+            .map_err(|_| anyhow::anyhow!("idrive command timed out"))?,
+        None => runtime.block_on(fut),
+    }
+}
 
-        match command {
-            ProviderCmd::List => {
-                let phase = std::time::Instant::now();
-                let visible_view =
-                    visible_view.expect("list command should have prebuilt merged view");
-                let modified_at_by_path = provider_modified_at_index(visible_view);
-                let entries =
-                    list_provider_entries(daemon.tree(), &visible.root_cid, &modified_at_by_path)
-                        .await?;
-                let summary = provider_list_summary(provider.anchor().await.as_str(), &entries);
-                tracing::debug!(
-                    elapsed_ms = phase.elapsed().as_millis(),
-                    "provider command listed entries"
-                );
-                println!(
-                    "{}",
-                    json!({
-                        "anchor": provider.anchor().await.as_str(),
-                        "root_cid": visible.root_cid.to_string(),
-                        "file_count": summary.file_count,
-                        "top_level_entries": top_level_entry_count(&entries),
-                        "visible_file_bytes": summary.visible_file_bytes,
-                        "share_action_paths": iris_drive_core::share_folders::share_action_folders(
-                            daemon.config(),
-                            &summary.directory_paths,
-                        ),
-                        "directory_paths": summary.directory_paths,
-                        "change_key": summary.change_key,
-                        "entries": entries,
-                    })
-                );
-            }
-            ProviderCmd::ResolvePath {
-                base_root_cid: _,
-                parent_path,
-                display_name,
-                excluding_path,
-            } => {
-                let parent_path = normalize_provider_parent_path(&parent_path)?;
-                let display_name = sanitized_provider_file_name(&display_name);
-                let excluding_path = excluding_path
-                    .as_deref()
-                    .map(normalize_provider_path)
-                    .transpose()?;
-                let entries =
-                    list_provider_dir_entries(daemon.tree(), &visible.root_cid, &parent_path)
-                        .await?;
-                let path = unique_provider_path(
-                    &entries,
-                    &parent_path,
-                    &display_name,
-                    excluding_path.as_deref(),
-                );
-                let (resolved_parent_path, resolved_display_name) = split_provider_path(&path)?;
-                println!(
-                    "{}",
-                    json!({
-                        "parent_path": resolved_parent_path,
-                        "display_name": resolved_display_name,
-                        "path": path,
-                        "root_cid": visible.root_cid.to_string(),
-                        "error": "",
-                    })
-                );
-            }
-            ProviderCmd::NormalizePath { .. } | ProviderCmd::ComposePath { .. } => {
-                unreachable!("handled before opening provider state")
-            }
-            ProviderCmd::Read { path, output } => {
-                let path = normalize_provider_path(&path)?;
-                let item = iris_drive_core::provider::read::read_provider_file_to_path(
-                    config_dir, &provider, &path, &output,
-                )
-                .await?;
-                println!(
-                    "{}",
-                    json!({
-                        "path": path,
-                        "output": output.display().to_string(),
-                        "size": item.size,
-                    })
-                );
-            }
-            ProviderCmd::HydrateCache { dir } => {
-                let phase = std::time::Instant::now();
-                let entries =
-                    list_provider_entries(daemon.tree(), &visible.root_cid, &BTreeMap::new())
-                        .await?;
-                let report = hydrate_provider_cache(&provider, &entries, &dir).await?;
-                tracing::debug!(
-                    elapsed_ms = phase.elapsed().as_millis(),
-                    "provider command hydrated private cache"
-                );
-                println!(
-                    "{}",
-                    json!({
-                        "target_dir": dir.display().to_string(),
-                        "file_count": report.file_count,
-                        "directory_count": report.directory_count,
-                        "written": report.written,
-                        "updated": report.updated,
-                        "unchanged": report.unchanged,
-                        "skipped": report.skipped,
-                        "changed": report.written + report.updated,
-                    })
-                );
-            }
-            ProviderCmd::Reimport {
-                path,
-                source,
-                directory,
-            } => {
-                use iris_drive_core::provider::reimport::{Reimport, reimport_item};
-
-                let path = normalize_provider_path(&path)?;
-                let outcome = reimport_item(
-                    daemon.tree(),
-                    &provider,
-                    &path,
-                    directory,
-                    source.as_deref(),
-                    || {
-                        iris_drive_core::shared_content::ensure_shared_path_writable(
-                            daemon.config(),
-                            &path,
-                        )
-                    },
-                )
-                .await?;
-                if matches!(outcome, Reimport::Created) {
-                    stage_provider_mutation(
-                        &daemon,
-                        mutation_lock,
-                        &provider,
-                        &path,
-                        tombstone_base_root,
-                        provider_mutation_tombstone_paths(
-                            staged_root.as_ref(),
-                            BTreeSet::from([path.clone()]),
-                        ),
-                    )
-                    .await?;
-                }
-                println!("{}", json!(outcome));
-            }
-            ProviderCmd::Write {
-                base_root_cid: _,
-                path,
-                source,
-            } => {
-                let path = normalize_provider_path(&path)?;
-                let size = std::fs::metadata(&source)
-                    .with_context(|| format!("reading {}", source.display()))?
-                    .len();
-                if provider_file_probable_os_placeholder_family(&path, size).is_some() {
-                    let (parent, _) = split_provider_path(&path)?;
-                    let entries =
-                        list_provider_dir_entries(daemon.tree(), &visible.root_cid, &parent)
-                            .await?;
-                    if provider_write_is_probable_os_placeholder(&entries, &path, &[]) {
-                        anyhow::bail!("refusing probable FileProvider placeholder copy: {path}");
-                    }
-                }
-                let phase = std::time::Instant::now();
-                write_provider_file_from_path(&provider, &path, &source).await?;
-                tracing::debug!(
-                    elapsed_ms = phase.elapsed().as_millis(),
-                    "provider command wrote file"
-                );
-                let report = stage_provider_mutation(
-                    &daemon,
-                    mutation_lock,
-                    &provider,
-                    &path,
-                    tombstone_base_root.clone(),
-                    provider_mutation_tombstone_paths(
-                        staged_root.as_ref(),
-                        BTreeSet::from([path.clone()]),
-                    ),
-                )
-                .await?;
-                println!("{report}");
-            }
-            ProviderCmd::Mkdir {
-                base_root_cid: _,
-                path,
-            } => {
-                let path = normalize_provider_path(&path)?;
-                let phase = std::time::Instant::now();
-                create_provider_dir(&provider, &path).await?;
-                tracing::debug!(
-                    elapsed_ms = phase.elapsed().as_millis(),
-                    "provider command created directory"
-                );
-                let report = stage_provider_mutation(
-                    &daemon,
-                    mutation_lock,
-                    &provider,
-                    &path,
-                    tombstone_base_root.clone(),
-                    provider_mutation_tombstone_paths(
-                        staged_root.as_ref(),
-                        BTreeSet::from([path.clone()]),
-                    ),
-                )
-                .await?;
-                println!("{report}");
-            }
-            ProviderCmd::Delete {
-                base_root_cid: _,
-                path,
-            } => {
-                let path = normalize_provider_path(&path)?;
-                if let Some(lock) = mutation_lock.as_ref()
-                    && let Some(id) =
-                        iris_drive_core::shared_owner_return::queue_shared_file_return(
-                            &daemon, &path, lock,
-                        )
-                        .await?
-                {
-                    println!("{}", json!({"return_request": id, "pending": true}));
-                    return Ok(());
-                }
-                let deleted_paths = provider_delete_tombstone_paths(&provider, &path).await?;
-                let phase = std::time::Instant::now();
-                delete_provider_path(&provider, &path).await?;
-                tracing::debug!(
-                    elapsed_ms = phase.elapsed().as_millis(),
-                    "provider command deleted path"
-                );
-                let report = stage_provider_mutation(
-                    &daemon,
-                    mutation_lock,
-                    &provider,
-                    &path,
-                    tombstone_base_root.clone(),
-                    provider_mutation_tombstone_paths(staged_root.as_ref(), deleted_paths),
-                )
-                .await?;
-                println!("{report}");
-            }
-            ProviderCmd::Rename {
-                base_root_cid: _,
-                old_path,
-                new_path,
-            } => {
-                let old_path = normalize_provider_path(&old_path)?;
-                let new_path = normalize_provider_path(&new_path)?;
-                let phase = std::time::Instant::now();
-                rename_provider_path(&provider, &old_path, &new_path).await?;
-                tracing::debug!(
-                    elapsed_ms = phase.elapsed().as_millis(),
-                    "provider command renamed path"
-                );
-                let report = stage_provider_mutation(
-                    &daemon,
-                    mutation_lock,
-                    &provider,
-                    &new_path,
-                    tombstone_base_root.clone(),
-                    provider_mutation_tombstone_paths(
-                        staged_root.as_ref(),
-                        BTreeSet::from([old_path.clone(), new_path.clone()]),
-                    ),
-                )
-                .await?;
-                println!("{report}");
-            }
-        }
-
-        Ok::<_, anyhow::Error>(())
+#[allow(clippy::too_many_lines)]
+async fn run_provider_async(config_dir: &std::path::Path, command: ProviderCmd) -> Result<Value> {
+    let ProviderCommandState {
+        daemon,
+        mutation_lock,
+        staged_root,
+        visible,
+        visible_view,
+    } = retry_provider_operation("provider preflight", || {
+        prepare_provider_command(config_dir, &command)
     })
+    .await?;
+    let visible_view = visible_view.as_ref();
+    let tombstone_base_root = if provider_command_is_mutation(&command) {
+        match staged_root.as_ref() {
+            Some(staged) => staged
+                .tombstone_base_root()?
+                .or_else(|| Some(visible.root_cid.clone())),
+            None => Some(visible.root_cid.clone()),
+        }
+    } else {
+        None
+    };
+    let phase = std::time::Instant::now();
+    let provider = HashTreeProviderFs::open(daemon.tree_handle(), visible.root_cid.clone()).await?;
+    tracing::debug!(
+        elapsed_ms = phase.elapsed().as_millis(),
+        "provider command opened provider root"
+    );
+
+    match command {
+        ProviderCmd::List => {
+            let phase = std::time::Instant::now();
+            let visible_view = visible_view.expect("list command should have prebuilt merged view");
+            let modified_at_by_path = provider_modified_at_index(visible_view);
+            let entries =
+                list_provider_entries(daemon.tree(), &visible.root_cid, &modified_at_by_path)
+                    .await?;
+            let summary = provider_list_summary(provider.anchor().await.as_str(), &entries);
+            tracing::debug!(
+                elapsed_ms = phase.elapsed().as_millis(),
+                "provider command listed entries"
+            );
+            Ok(json!({
+                "anchor": provider.anchor().await.as_str(),
+                "root_cid": visible.root_cid.to_string(),
+                "file_count": summary.file_count,
+                "top_level_entries": top_level_entry_count(&entries),
+                "visible_file_bytes": summary.visible_file_bytes,
+                "share_action_paths": iris_drive_core::share_folders::share_action_folders(
+                    daemon.config(),
+                    &summary.directory_paths,
+                ),
+                "directory_paths": summary.directory_paths,
+                "change_key": summary.change_key,
+                "entries": entries,
+            }))
+        }
+        ProviderCmd::ResolvePath {
+            base_root_cid: _,
+            parent_path,
+            display_name,
+            excluding_path,
+        } => {
+            let parent_path = normalize_provider_parent_path(&parent_path)?;
+            let display_name = sanitized_provider_file_name(&display_name);
+            let excluding_path = excluding_path
+                .as_deref()
+                .map(normalize_provider_path)
+                .transpose()?;
+            let entries =
+                list_provider_dir_entries(daemon.tree(), &visible.root_cid, &parent_path).await?;
+            let path = unique_provider_path(
+                &entries,
+                &parent_path,
+                &display_name,
+                excluding_path.as_deref(),
+            );
+            let (resolved_parent_path, resolved_display_name) = split_provider_path(&path)?;
+            Ok(json!({
+                "parent_path": resolved_parent_path,
+                "display_name": resolved_display_name,
+                "path": path,
+                "root_cid": visible.root_cid.to_string(),
+                "error": "",
+            }))
+        }
+        ProviderCmd::NormalizePath { .. } | ProviderCmd::ComposePath { .. } => {
+            unreachable!("handled before opening provider state")
+        }
+        ProviderCmd::Read { path, output } => {
+            let path = normalize_provider_path(&path)?;
+            let item = iris_drive_core::provider::read::read_provider_file_to_path(
+                config_dir, &provider, &path, &output,
+            )
+            .await?;
+            Ok(json!({
+                "path": path,
+                "output": output.display().to_string(),
+                "size": item.size,
+            }))
+        }
+        ProviderCmd::HydrateCache { dir } => {
+            let phase = std::time::Instant::now();
+            let entries =
+                list_provider_entries(daemon.tree(), &visible.root_cid, &BTreeMap::new()).await?;
+            let report = hydrate_provider_cache(&provider, &entries, &dir).await?;
+            tracing::debug!(
+                elapsed_ms = phase.elapsed().as_millis(),
+                "provider command hydrated private cache"
+            );
+            Ok(json!({
+                "target_dir": dir.display().to_string(),
+                "file_count": report.file_count,
+                "directory_count": report.directory_count,
+                "written": report.written,
+                "updated": report.updated,
+                "unchanged": report.unchanged,
+                "skipped": report.skipped,
+                "changed": report.written + report.updated,
+            }))
+        }
+        ProviderCmd::Reimport {
+            path,
+            source,
+            directory,
+        } => {
+            use iris_drive_core::provider::reimport::{Reimport, reimport_item};
+
+            let path = normalize_provider_path(&path)?;
+            let outcome = reimport_item(
+                daemon.tree(),
+                &provider,
+                &path,
+                directory,
+                source.as_deref(),
+                || {
+                    iris_drive_core::shared_content::ensure_shared_path_writable(
+                        daemon.config(),
+                        &path,
+                    )
+                },
+            )
+            .await?;
+            if matches!(outcome, Reimport::Created) {
+                stage_provider_mutation(
+                    &daemon,
+                    mutation_lock,
+                    &provider,
+                    &path,
+                    tombstone_base_root,
+                    provider_mutation_tombstone_paths(
+                        staged_root.as_ref(),
+                        BTreeSet::from([path.clone()]),
+                    ),
+                )
+                .await?;
+            }
+            Ok(json!(outcome))
+        }
+        ProviderCmd::Write {
+            base_root_cid: _,
+            path,
+            source,
+        } => {
+            let path = normalize_provider_path(&path)?;
+            let size = std::fs::metadata(&source)
+                .with_context(|| format!("reading {}", source.display()))?
+                .len();
+            if provider_file_probable_os_placeholder_family(&path, size).is_some() {
+                let (parent, _) = split_provider_path(&path)?;
+                let entries =
+                    list_provider_dir_entries(daemon.tree(), &visible.root_cid, &parent).await?;
+                if provider_write_is_probable_os_placeholder(&entries, &path, &[]) {
+                    anyhow::bail!("refusing probable FileProvider placeholder copy: {path}");
+                }
+            }
+            let phase = std::time::Instant::now();
+            write_provider_file_from_path(&provider, &path, &source).await?;
+            tracing::debug!(
+                elapsed_ms = phase.elapsed().as_millis(),
+                "provider command wrote file"
+            );
+            stage_provider_mutation(
+                &daemon,
+                mutation_lock,
+                &provider,
+                &path,
+                tombstone_base_root.clone(),
+                provider_mutation_tombstone_paths(
+                    staged_root.as_ref(),
+                    BTreeSet::from([path.clone()]),
+                ),
+            )
+            .await
+        }
+        ProviderCmd::Mkdir {
+            base_root_cid: _,
+            path,
+        } => {
+            let path = normalize_provider_path(&path)?;
+            let phase = std::time::Instant::now();
+            create_provider_dir(&provider, &path).await?;
+            tracing::debug!(
+                elapsed_ms = phase.elapsed().as_millis(),
+                "provider command created directory"
+            );
+            stage_provider_mutation(
+                &daemon,
+                mutation_lock,
+                &provider,
+                &path,
+                tombstone_base_root.clone(),
+                provider_mutation_tombstone_paths(
+                    staged_root.as_ref(),
+                    BTreeSet::from([path.clone()]),
+                ),
+            )
+            .await
+        }
+        ProviderCmd::Delete {
+            base_root_cid: _,
+            path,
+        } => {
+            let path = normalize_provider_path(&path)?;
+            if let Some(lock) = mutation_lock.as_ref()
+                && let Some(id) = iris_drive_core::shared_owner_return::queue_shared_file_return(
+                    &daemon, &path, lock,
+                )
+                .await?
+            {
+                return Ok(json!({"return_request": id, "pending": true}));
+            }
+            let deleted_paths = provider_delete_tombstone_paths(&provider, &path).await?;
+            let phase = std::time::Instant::now();
+            delete_provider_path(&provider, &path).await?;
+            tracing::debug!(
+                elapsed_ms = phase.elapsed().as_millis(),
+                "provider command deleted path"
+            );
+            stage_provider_mutation(
+                &daemon,
+                mutation_lock,
+                &provider,
+                &path,
+                tombstone_base_root.clone(),
+                provider_mutation_tombstone_paths(staged_root.as_ref(), deleted_paths),
+            )
+            .await
+        }
+        ProviderCmd::Rename {
+            base_root_cid: _,
+            old_path,
+            new_path,
+        } => {
+            let old_path = normalize_provider_path(&old_path)?;
+            let new_path = normalize_provider_path(&new_path)?;
+            let phase = std::time::Instant::now();
+            rename_provider_path(&provider, &old_path, &new_path).await?;
+            tracing::debug!(
+                elapsed_ms = phase.elapsed().as_millis(),
+                "provider command renamed path"
+            );
+            stage_provider_mutation(
+                &daemon,
+                mutation_lock,
+                &provider,
+                &new_path,
+                tombstone_base_root.clone(),
+                provider_mutation_tombstone_paths(
+                    staged_root.as_ref(),
+                    BTreeSet::from([old_path.clone(), new_path.clone()]),
+                ),
+            )
+            .await
+        }
+    }
 }
 
 fn provider_command_is_mutation(command: &ProviderCmd) -> bool {

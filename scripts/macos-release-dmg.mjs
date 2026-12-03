@@ -36,6 +36,6 @@ export function createMacosDmg({ appPath, dmgPath, dryRun, env, repoRoot, run })
   const sizeMiB = dryRun ? '<calculated from staged files>' : String(macosDmgSizeMiB(dmgRoot))
   run('hdiutil', [
     'create', '-volname', 'Iris Drive', '-srcfolder', dmgRoot,
-    '-megabytes', sizeMiB, '-ov', '-format', 'UDZO', dmgPath,
+    '-megabytes', sizeMiB, '-ov', '-format', 'ULMO', dmgPath,
   ], { dryRun, env })
 }
