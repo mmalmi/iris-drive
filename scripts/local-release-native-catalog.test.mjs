@@ -45,6 +45,8 @@ test('the final publisher checks the staged catalog-tested archive before Haps o
 test('hosted source checkouts include durable public Nostr relays', async () => {
   for (const script of ['./check-hosted-catalog.mjs', './check-hosted-web.mjs']) {
     const source = await readFile(new URL(script, import.meta.url), 'utf8')
+    assert.match(source, /wss:\/\/upload\.iris\.to\/ws/)
+    assert.match(source, /wss:\/\/cdn\.iris\.to\/ws/)
     assert.match(source, /wss:\/\/relay\.primal\.net/)
     assert.match(source, /wss:\/\/relay\.damus\.io/)
   }

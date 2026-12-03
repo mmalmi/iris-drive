@@ -39,7 +39,7 @@ const sourceData = join(output, 'source-data')
 mkdirSync(sourceConfig)
 writeFileSync(join(sourceConfig, 'config.toml'), [
   '[storage]', `data_dir = ${JSON.stringify(sourceData)}`,
-  '[nostr]', 'relays = ["wss://temp.iris.to", "wss://relay.primal.net", "wss://relay.damus.io", "wss://nos.lol", "wss://relay.snort.social"]',
+  '[nostr]', 'relays = ["wss://upload.iris.to/ws", "wss://cdn.iris.to/ws", "wss://temp.iris.to", "wss://relay.primal.net", "wss://relay.damus.io", "wss://nos.lol", "wss://relay.snort.social"]',
   '[blossom]', 'servers = []',
   'read_servers = ["https://cdn.iris.to", "https://upload.iris.to", "https://blossom.primal.net"]',
   'write_servers = []', 'force_upload = false', '',

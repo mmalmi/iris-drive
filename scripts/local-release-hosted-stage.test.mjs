@@ -52,10 +52,10 @@ test('Linux products must hold exactly the planned release assets', async () => 
     /does not hold exactly/)
 })
 
-function windowsEntries(root, { extraPublish = false } = {}) {
-  const publish = { 'Iris Drive.exe': 'gui', 'idrive.exe': 'cli-exe' }
+function windowsEntries(root, { extraPublish = false, cliLicense = 'license' } = {}) {
+  const publish = { 'Iris Drive.exe': 'gui', 'idrive.exe': 'cli-launcher', LICENSE: 'license' }
   const app = writeZip(join(root, 'zips', 'app.zip'), publish)
-  const cli = writeZip(join(root, 'zips', 'cli.zip'), { 'idrive.exe': 'cli-exe', LICENSE: 'license' })
+  const cli = writeZip(join(root, 'zips', 'cli.zip'), { 'idrive.exe': 'standalone-cli-exe', LICENSE: cliLicense })
   return [
     { name: './', type: '5' },
     { name: './idrive-v9.9.9-x86_64-pc-windows-msvc.zip', data: cli },
@@ -82,6 +82,13 @@ test('Windows release files are selected and the app zip must equal the hosted p
     'idrive-v9.9.9-x86_64-pc-windows-msvc.zip', 'iris-drive-v9.9.9-windows-x64-setup.exe',
     'iris-drive-v9.9.9-windows-x64.zip'], { encoding: 'utf8' })
   assert.match(selected.stderr, /Windows app archive differs from the hosted publish directory/)
+  const badCli = writeProduct(join(scratch, 'bad-cli'), { platform: 'windows', commit: other.commit, tree: other.tree,
+    entries: windowsEntries(scratch, { cliLicense: 'wrong-license' }) })
+  const selectedCli = spawnSync('python3', ['-I', fileURLToPath(new URL('./select-hosted-release-products.py', import.meta.url)),
+    'windows', join(badCli, 'windows-products.tar.gz'), mkdtempSync(join(scratch, 'select-cli-')),
+    'idrive-v9.9.9-x86_64-pc-windows-msvc.zip', 'iris-drive-v9.9.9-windows-x64-setup.exe',
+    'iris-drive-v9.9.9-windows-x64.zip'], { encoding: 'utf8' })
+  assert.match(selectedCli.stderr, /Windows CLI archive LICENSE differs from the hosted publish directory/)
 })
 
 test('Android products are selected and handed to signing; only signed outputs reach dist', async () => {

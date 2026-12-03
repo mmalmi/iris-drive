@@ -3,8 +3,9 @@
 
 Android keeps only the unsigned release APK and AAB. Windows keeps its three
 release assets and checks that the app zip holds exactly the hosted publish
-directory and that the CLI zip holds the same idrive.exe. Every member is
-hashed, so links, duplicates and paths outside the archive are refused.
+directory and that the CLI zip holds only a non-empty idrive.exe plus the same
+LICENSE. Every member is hashed, so links, duplicates and paths outside the
+archive are refused.
 """
 import hashlib
 import pathlib
@@ -47,8 +48,13 @@ def check_windows(target, members, wanted):
     cli = next(name for name in wanted if name.endswith('-windows-msvc.zip'))
     if zip_digests(target / app) != published:
         raise ValueError('Windows app archive differs from the hosted publish directory')
-    if zip_digests(target / cli).get('idrive.exe') != published.get('idrive.exe'):
-        raise ValueError('Windows CLI archive differs from the hosted idrive.exe')
+    cli_entries = zip_digests(target / cli)
+    if set(cli_entries) != {'idrive.exe', 'LICENSE'}:
+        raise ValueError('Windows CLI archive must contain only idrive.exe and LICENSE')
+    if cli_entries['LICENSE'] != published.get('LICENSE'):
+        raise ValueError('Windows CLI archive LICENSE differs from the hosted publish directory')
+    if cli_entries['idrive.exe'] == hashlib.sha256(b'').digest():
+        raise ValueError('Windows CLI archive idrive.exe is empty')
 
 
 def select(platform, archive, target, release_names):

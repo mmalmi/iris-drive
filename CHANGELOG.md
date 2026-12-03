@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.55 - 2026-12-03
+
+- Dramatically reduced release package and installer sizes across all platforms
+  (shared core runtime and `ULMO` DMG on macOS, R8 shrinking and packed
+  relocations on Android, single-binary `idrive` dispatch on Linux `.deb`,
+  Windows, and Umbrel, plus size-optimized Release builds on iOS).
+- Unified desktop self-update flow and download/install progress UI across
+  macOS, Windows, and Linux.
+- Improved iPhone Drive browsing with browsing-first navigation, refined folder
+  tiles, stable recent visits, and PDF/video thumbnail rendering through the
+  iPhone File Provider and Share Extension.
+- Updated Haps native store listings with the official Drive icon and refreshed
+  the Iris Sites catalog gate pin.
+
 ## 0.1.54 - 2026-12-02
 
 - Mobile Drive on iPhone and Android now opens directly into a native folder
