@@ -327,6 +327,17 @@ private struct SetupWelcomeView: View {
                     .padding(.vertical, 24)
                 }
 
+                if let name = model.guestJoinName, !model.shareInviteInput.isEmpty {
+                    Section(name) {
+                        Button {
+                            model.acceptShareInvite()
+                        } label: {
+                            Label("Open as guest", systemImage: "link")
+                        }
+                        .accessibilityIdentifier("openGuestLink")
+                    }
+                }
+
                 Section {
                     Button {
                         path.append(.create)

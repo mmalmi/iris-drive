@@ -14,14 +14,18 @@ final class IrisDriveShareJourneyUITests: XCTestCase {
         XCTAssertFalse(app.buttons["copyShareIdentityButton"].exists)
         keep("01-shares-empty")
 
-        // Sharing a folder goes straight to its link.
+        // Opening the sheet and selecting a role each allow explicit link creation.
         app.buttons["Share a folder"].tap()
         let source = app.textFields["shareSourceInput"]
         XCTAssertTrue(source.waitForExistence(timeout: 10))
         source.tap()
         source.typeText("Trip")
         app.buttons["createShareButton"].tap()
+        let create = app.buttons["shareLinkCreate"]
         let copy = app.buttons["shareLinkCopy"]
+        XCTAssertTrue(create.waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertFalse(copy.exists)
+        create.tap()
         XCTAssertTrue(copy.waitForExistence(timeout: 30), app.debugDescription)
         XCTAssertTrue(app.buttons["shareLinkSend"].exists)
         keep("02-share-sheet-view-link")
@@ -29,10 +33,16 @@ final class IrisDriveShareJourneyUITests: XCTestCase {
         // pasteboard here would stop on the system's paste prompt.
         XCTAssertTrue(copy.isEnabled)
         app.segmentedControls.buttons["Edit"].tap()
+        XCTAssertTrue(create.waitForExistence(timeout: 10))
+        create.tap()
         XCTAssertTrue(copy.waitForExistence(timeout: 10))
         XCTAssertTrue(copy.isEnabled)
         keep("03-share-sheet-edit-link")
         copy.tap()
+        app.buttons["Remove link"].tap()
+        XCTAssertTrue(create.waitForExistence(timeout: 30))
+        app.segmentedControls.buttons["View"].tap()
+        XCTAssertTrue(copy.waitForExistence(timeout: 10))
         app.buttons["Done"].tap()
 
         // The owner's folder is listed once, where it sits in My Drive.

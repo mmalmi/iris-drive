@@ -67,16 +67,8 @@ fn exact_share_people_info(
 ) -> ExactSharePeopleInfo {
     let app_key = profile_state.app_key_pubkey.as_str();
     let can_admin = shared_folder_app_key_can_admin(folder, app_key);
-    let join_link_editor = join_store
-        .links
-        .iter()
-        .find(|l| l.share_id == folder.share_id && l.role == ShareRole::Editor)
-        .map(iris_drive_core::share_join::ShareJoinLink::url);
-    let join_link_reader = join_store
-        .links
-        .iter()
-        .find(|l| l.share_id == folder.share_id && l.role == ShareRole::Reader)
-        .map(iris_drive_core::share_join::ShareJoinLink::url);
+    let join_link_editor = join_store.existing_url(config, folder, app_key, ShareRole::Editor);
+    let join_link_reader = join_store.existing_url(config, folder, app_key, ShareRole::Reader);
     let view = shared_folder_view(folder, &config.share_shortcuts, app_key);
     let members = view
         .members
@@ -275,6 +267,15 @@ pub(crate) fn share_create_join_link_json(
 }
 
 pub(crate) fn share_disable_join_links_json(dir: &str, profile: &str, path: &str) -> Value {
+    share_remove_link_json(dir, profile, path, None)
+}
+
+pub(crate) fn share_remove_link_json(
+    dir: &str,
+    profile: &str,
+    path: &str,
+    role: Option<&str>,
+) -> Value {
     let result = native_provider_runtime().and_then(|rt| {
         rt.block_on(async {
             let dir_path = Path::new(dir);
@@ -287,7 +288,13 @@ pub(crate) fn share_disable_join_links_json(dir: &str, profile: &str, path: &str
             let share_id = folder.share_id;
             dispatch_share_action_with_content(
                 dir_path,
-                ShareAction::DisableShareJoinLinks { share_id },
+                match role {
+                    Some(role) => ShareAction::RemoveShareJoinLink {
+                        share_id,
+                        role: parse_role(role)?,
+                    },
+                    None => ShareAction::DisableShareJoinLinks { share_id },
+                },
                 now_secs(),
             )
             .await?;

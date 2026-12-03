@@ -126,7 +126,14 @@ fn disabled_links_let_nobody_else_in() {
     .unwrap()
     .share_join_link
     .unwrap();
-    cmd_shares_link(owner_dir.path(), &share_id.to_string(), "editor", true).unwrap();
+    cmd_shares_link(
+        owner_dir.path(),
+        &share_id.to_string(),
+        "editor",
+        false,
+        true,
+    )
+    .unwrap();
 
     let guest_dir = tempdir().unwrap();
     let guest = new_profile(guest_dir.path(), "Guest");

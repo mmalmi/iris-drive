@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(uniffi::Record, Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct LinkInputClassification {
     pub kind: String,
     pub is_complete: bool,
@@ -11,6 +12,8 @@ pub struct LinkInputClassification {
     pub has_invite_pubkey: bool,
     pub share_source_path: String,
     pub share_display_name: String,
+    #[serde(default)]
+    pub guest: bool,
     pub share_recipient_npub_hint: String,
     pub share_recipient_display_name: String,
     pub share_recipient_profile_id: String,
@@ -33,6 +36,7 @@ impl From<iris_drive_core::LinkInputClassification> for LinkInputClassification 
             has_invite_pubkey: value.has_invite_pubkey,
             share_source_path: value.share_source_path,
             share_display_name: value.share_display_name,
+            guest: value.guest,
             share_recipient_npub_hint: value.share_recipient_npub_hint,
             share_recipient_display_name: value.share_recipient_display_name,
             share_recipient_profile_id: value.share_recipient_profile_id,

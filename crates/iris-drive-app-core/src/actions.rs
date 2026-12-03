@@ -173,6 +173,14 @@ pub enum NativeAppAction {
         share_id: String,
         role: String,
     },
+    GetShareJoinLink {
+        share_id: String,
+        role: String,
+    },
+    RemoveShareJoinLink {
+        share_id: String,
+        role: String,
+    },
     DisableShareJoinLinks {
         share_id: String,
     },

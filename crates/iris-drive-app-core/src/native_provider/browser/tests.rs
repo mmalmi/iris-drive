@@ -210,6 +210,19 @@ fn browser_share_info_link_access_copy_link_and_remote_open_work_end_to_end() {
     // Turn off General access and disable join links -> back to people (share still exists)
     let turned_off = share_set_link_access_json(data, &profile, "Trip", "off");
     assert_eq!(turned_off["share_info"]["link_access"], "off");
+    let recreated = share_set_link_access_json(data, &profile, "Trip", "link");
+    let new_url = recreated["url"].as_str().unwrap();
+    assert_ne!(new_url.split("?k=").next(), folder_url.split("?k=").next());
+    assert_ne!(new_url.split("?k=").nth(1), folder_url.split("?k=").nth(1));
+    let reader = share_create_join_link_json(data, &profile, "Trip", "reader");
+    let removed = crate::native_provider::browser_share::share_remove_link_json(
+        data,
+        &profile,
+        "Trip",
+        Some("editor"),
+    );
+    assert!(removed["share_info"]["join_link_editor"].is_null());
+    assert_eq!(removed["share_info"]["join_link_reader"], reader["url"]);
     let disabled = share_disable_join_links_json(data, &profile, "Trip");
     assert!(disabled["share_info"]["join_link_editor"].is_null());
 

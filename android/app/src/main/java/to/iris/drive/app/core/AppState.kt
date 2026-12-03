@@ -525,8 +525,8 @@ internal object NativeActions {
             .put("display_name", displayName)
             .toString()
 
-    fun createShareJoinLink(shareId: String, role: String): String =
-        JSONObject().put("type", "create_share_join_link").put("share_id", shareId).put("role", role).toString()
+    fun shareJoinLink(shareId: String, role: String, create: Boolean): String =
+        JSONObject().put("type", if (create) "create_share_join_link" else "get_share_join_link").put("share_id", shareId).put("role", role).toString()
 
     fun cancelShareJoin(shareId: String): String =
         JSONObject().put("type", "cancel_share_join").put("share_id", shareId).toString()
@@ -534,8 +534,8 @@ internal object NativeActions {
     fun removeShareShortcuts(shareId: String): String =
         JSONObject().put("type", "remove_share_shortcuts").put("share_id", shareId).toString()
 
-    fun disableShareJoinLinks(shareId: String): String =
-        JSONObject().put("type", "disable_share_join_links").put("share_id", shareId).toString()
+    fun removeShareJoinLink(shareId: String, role: String): String =
+        JSONObject().put("type", "remove_share_join_link").put("share_id", shareId).put("role", role).toString()
 
     fun acceptShareInvite(invite: String): String =
         JSONObject()

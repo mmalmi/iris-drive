@@ -98,6 +98,10 @@ pub enum ShareAction {
         role: ShareRole,
     },
     /// Stop the folder's links from letting anyone else in.
+    RemoveShareJoinLink {
+        share_id: NostrIdentityId,
+        role: ShareRole,
+    },
     DisableShareJoinLinks {
         share_id: NostrIdentityId,
     },
@@ -208,7 +212,20 @@ pub fn dispatch_share_action(
 ) -> Result<ShareActionResult> {
     let action = action.normalized();
     let mut config = AppConfig::load_or_default(config_path_in(config_dir))?;
+    let explicit = match &action {
+        ShareAction::SetShareMemberRole { role, .. } => Some((Some(*role), true)),
+        ShareAction::RevokeShareMember { .. } => Some((None, true)),
+        ShareAction::InviteShareMember { role, .. }
+        | ShareAction::InviteShareMemberFromEvidence { role, .. } => Some((Some(*role), false)),
+        _ => None,
+    };
     let metadata = apply_share_action(config_dir, &mut config, action, now_seconds)?;
+    if let (Some((role, override_links)), Some(id), Some(profile)) =
+        (explicit, metadata.share_id, metadata.profile_id)
+        && let Some(access) = config.guest_access.get_mut(&id)
+    {
+        access.set_direct(profile, role, override_links);
+    }
     let current_app_pubkey = config
         .profile
         .as_ref()
@@ -393,11 +410,27 @@ fn apply_share_action(
         ShareAction::CreateShareJoinLink { share_id, role } => {
             create_share_join_link(config_dir, config, share_id, role)
         }
+        ShareAction::RemoveShareJoinLink { share_id, role } => {
+            crate::share_join::guest::remove_links(
+                config,
+                config_dir,
+                share_id,
+                Some(role),
+                now_seconds,
+            )?;
+            Ok(ShareActionMetadata {
+                share_id: Some(share_id),
+                ..Default::default()
+            })
+        }
         ShareAction::DisableShareJoinLinks { share_id } => {
-            let mut store = crate::share_join::ShareJoinStore::load(config_dir)?;
-            if store.disable_links(share_id) {
-                store.save(config_dir)?;
-            }
+            crate::share_join::guest::remove_links(
+                config,
+                config_dir,
+                share_id,
+                None,
+                now_seconds,
+            )?;
             Ok(ShareActionMetadata {
                 share_id: Some(share_id),
                 ..ShareActionMetadata::default()
@@ -415,6 +448,21 @@ fn apply_share_action(
         }
         ShareAction::JoinShareLink { link } => {
             let link = crate::share_join::ShareJoinLink::parse(&link)?;
+            if link.guest && config.profile.is_none() {
+                // Opening a guest link needs a signing identity, but must never
+                // overwrite credentials left by an interrupted setup or restore.
+                anyhow::ensure!(
+                    !crate::paths::key_path_in(config_dir).exists()
+                        && !crate::paths::recovery_phrase_path_in(config_dir).exists()
+                        && config.drives.is_empty()
+                        && config.shared_folders.is_empty(),
+                    "Finish restoring this Drive before joining"
+                );
+                let guest = crate::Profile::create(config_dir, Some("Guest".to_owned()))?;
+                config.upsert_drive(crate::config::Drive::primary(guest.state.root_scope_id()));
+                config.profile = Some(guest.state);
+                config.save(config_path_in(config_dir))?;
+            }
             let share_id = link.share_id;
             crate::share_join::record_share_join(config_dir, config, link, now_seconds)?;
             Ok(ShareActionMetadata {
@@ -427,7 +475,7 @@ fn apply_share_action(
 
 fn create_share_join_link(
     config_dir: &Path,
-    config: &AppConfig,
+    config: &mut AppConfig,
     share_id: NostrIdentityId,
     role: ShareRole,
 ) -> Result<ShareActionMetadata> {
@@ -443,7 +491,25 @@ fn create_share_join_link(
         "Only people who manage this folder can make links to it"
     );
     let mut store = crate::share_join::ShareJoinStore::load(config_dir)?;
+    // A crash after disabling a link can leave the retired secret in the
+    // sidecar. Never reuse it on explicit re-creation.
+    store.links.retain(|link| {
+        !link.guest
+            || link.share_id != share_id
+            || config.guest_access.get(&share_id).is_some_and(|access| {
+                link.pubkey()
+                    .is_ok_and(|key| access.active.contains_key(&key))
+            })
+    });
     let (link, created) = store.link_for(folder, &admin, role)?;
+    if link.guest {
+        config
+            .guest_access
+            .entry(share_id)
+            .or_default()
+            .active
+            .insert(link.pubkey()?, role);
+    }
     if created {
         store.save(config_dir)?;
     }

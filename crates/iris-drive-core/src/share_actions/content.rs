@@ -14,7 +14,10 @@ pub async fn dispatch_share_action_with_content(
 ) -> Result<ShareActionResult> {
     action = action.normalized();
     if let ShareAction::JoinShareLink { .. } = &action {
-        let result = dispatch_share_action(config_dir, action, now_seconds)?;
+        let result = {
+            let _lock = crate::config_lock::ConfigMutationLock::acquire(config_dir).await?;
+            dispatch_share_action(config_dir, action, now_seconds)?
+        };
         publish_share_join_requests(config_dir).await;
         return Ok(result);
     }
@@ -61,7 +64,9 @@ pub async fn dispatch_share_action_with_content(
         return Ok(result);
     }
     let checkpoint = match &action {
-        ShareAction::RevokeShareMember { share_id, .. }
+        ShareAction::RemoveShareJoinLink { share_id, .. }
+        | ShareAction::DisableShareJoinLinks { share_id }
+        | ShareAction::RevokeShareMember { share_id, .. }
         | ShareAction::SetShareMemberRole { share_id, .. } => Some(*share_id),
         _ => None,
     };
@@ -109,7 +114,10 @@ pub async fn dispatch_share_action_with_content(
     }
     let should_publish_access = matches!(
         action,
-        ShareAction::RevokeShareMember { .. } | ShareAction::SetShareMemberRole { .. }
+        ShareAction::RemoveShareJoinLink { .. }
+            | ShareAction::DisableShareJoinLinks { .. }
+            | ShareAction::RevokeShareMember { .. }
+            | ShareAction::SetShareMemberRole { .. }
     );
     let mut result = dispatch_share_action(config_dir, action, now_seconds)?;
     let mut saved = AppConfig::load_or_default(config_path_in(config_dir))?;

@@ -499,6 +499,7 @@ struct NativeUiState: Codable {
 
 struct NativeLinkInputClassification: Codable {
     var kind: String = ""
+    var guest: Bool?
     var isComplete: Bool = false
     var isValid: Bool = false
     var normalizedInput: String = ""
@@ -521,7 +522,7 @@ struct NativeLinkInputClassification: Codable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case kind
+        case kind, guest
         case isComplete = "is_complete"
         case isValid = "is_valid"
         case normalizedInput = "normalized_input"

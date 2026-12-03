@@ -348,7 +348,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// drive.iris.to pages the app has no native view for open in the browser.
     private func handleIrisWebURL(_ url: URL) {
-        NSLog("Iris Drive opened universal link: \(url.absoluteString)")
         openInWebBrowser(url)
     }
 

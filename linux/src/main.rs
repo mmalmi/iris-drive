@@ -319,11 +319,46 @@ fn apply_launch_input(model: &AppRef, input: &str) {
         apply_share_dialog_link(model, &classification);
     } else if classification.kind == "nhash_file" || classification.kind == "mutable_file" {
         open_content_link(model, &classification);
+    } else if classification.kind == "iris_web" && classification.is_valid {
+        open_uri(&classification.local_open_url);
+    } else if matches!(classification.kind.as_str(), "share_join" | "share_invite") {
+        prompt_to_join_share(model, input, &classification);
     } else if classification.kind == "invite" {
         apply_invite_link(model, input, &classification);
     } else if classification.kind == "app_key_approval" {
         apply_app_key_approval_link(model, input, &classification);
     }
+}
+
+fn prompt_to_join_share(model: &AppRef, input: &str, classification: &LinkInputClassification) {
+    if !classification.is_valid {
+        model.ui.notice.set_text(&classification.error);
+        return;
+    }
+    model.ui.stack.set_visible_child_name("shares");
+    let Some(window) = model.application.active_window() else {
+        return;
+    };
+    let name = classification.share_display_name.trim();
+    let heading = if name.is_empty() {
+        "Join shared folder?".to_owned()
+    } else {
+        format!("Join “{name}”?")
+    };
+    let dialog = adw::AlertDialog::builder()
+        .heading(heading)
+        .close_response("cancel")
+        .default_response("join")
+        .build();
+    dialog.add_responses(&[("cancel", "Cancel"), ("join", "Join")]);
+    let model = model.clone();
+    let link = input.to_owned();
+    dialog.choose(&window, None::<&gio::Cancellable>, move |response| {
+        if response == "join" {
+            model.ui.share_invite_entry.set_text(&link);
+            accept_share_invite(&model);
+        }
+    });
 }
 
 fn apply_app_key_approval_link(

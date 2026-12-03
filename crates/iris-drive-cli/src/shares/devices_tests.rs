@@ -402,3 +402,65 @@ fn a_stale_config_neither_leaves_nor_rejoins_a_folder_for_the_profile() {
     sync(laptop.path());
     assert_eq!(shares_of(laptop.path()), Vec::new());
 }
+
+#[test]
+fn guest_editor_upload_survives_removing_the_edit_link() {
+    let services = super::sharing_test_network::SharingTestServices::new();
+    let owner = tempdir().unwrap();
+    new_profile(owner.path(), "Owner");
+    services.prepare(owner.path());
+    cmd_shares_create(owner.path(), "Projects/Alpha", None).unwrap();
+    let share_id = only_share_id(owner.path());
+    let edit = join_link(owner.path(), share_id, ShareRole::Editor);
+    let view = join_link(owner.path(), share_id, ShareRole::Reader);
+    let guest = tempdir().unwrap();
+    // Only local test relay and Blossom URLs: this install has no Drive identity.
+    let mut guest_config = AppConfig::default();
+    let owner_config = AppConfig::load_or_default(config_path_in(owner.path())).unwrap();
+    guest_config.relays = owner_config.relays;
+    guest_config.blossom_servers = owner_config.blossom_servers;
+    guest_config.save(config_path_in(guest.path())).unwrap();
+    act(
+        guest.path(),
+        ShareAction::AcceptShareInvite {
+            invite: edit.clone(),
+        },
+    );
+    sync(owner.path());
+    sync(guest.path());
+    assert_eq!(
+        read_in_drive(guest.path(), "Alpha/Plan.txt").as_deref(),
+        Some("Shared plan")
+    );
+    act(
+        guest.path(),
+        ShareAction::AcceptShareInvite { invite: view },
+    );
+    sync(owner.path());
+    write_in_drive(guest.path(), "Alpha/Guest.txt", "Kept across removal");
+    publish(guest.path());
+    sync(owner.path());
+    assert_eq!(
+        read_in_drive(owner.path(), "Projects/Alpha/Guest.txt").as_deref(),
+        Some("Kept across removal")
+    );
+    act(
+        owner.path(),
+        ShareAction::RemoveShareJoinLink {
+            share_id,
+            role: ShareRole::Editor,
+        },
+    );
+    sync(guest.path());
+    assert_eq!(
+        read_in_drive(guest.path(), "Alpha/Guest.txt").as_deref(),
+        Some("Kept across removal")
+    );
+    let cfg = AppConfig::load_or_default(config_path_in(guest.path())).unwrap();
+    let member = cfg
+        .shared_folder(share_id)
+        .unwrap()
+        .active_member_for_app_key(&cfg.profile.as_ref().unwrap().app_key_pubkey)
+        .unwrap();
+    assert_eq!(member.role, ShareRole::Reader);
+}

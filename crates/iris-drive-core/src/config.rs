@@ -65,6 +65,9 @@ pub struct AppConfig {
     pub drives: Vec<Drive>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub shared_folders: Vec<SharedFolder>,
+    /// Issuer-local attribution for revocable guest access. Contains no link secrets.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub guest_access: BTreeMap<NostrIdentityId, crate::share_join::guest::GuestAccess>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub share_shortcuts: Vec<ShareShortcut>,
     /// Relays to publish to and subscribe from. Defaults to
@@ -143,6 +146,7 @@ impl Default for AppConfig {
             user_profile: None,
             drives: Vec::new(),
             shared_folders: Vec::new(),
+            guest_access: BTreeMap::new(),
             share_shortcuts: Vec::new(),
             relays: default_relays(),
             blossom_servers: default_blossom_servers(),

@@ -99,8 +99,8 @@ internal fun AuthenticatedContent(
     onSyncBackups: (String) -> Unit,
     onCheckBackups: (String) -> Unit,
     onCreateShare: (String, String) -> Unit,
-    onCreateShareLink: (String, String) -> Unit,
-    onDisableShareLinks: (String) -> Unit,
+    onShareLink: (String, String, Boolean, (String) -> Unit) -> Unit,
+    onRemoveShareLink: (String, String) -> Unit,
     onAcceptShareInvite: (String) -> Unit,
     onRevokeShareMember: (String, String) -> Unit,
     onOpenSharePath: (String) -> Unit,
@@ -154,8 +154,8 @@ internal fun AuthenticatedContent(
             shareDialogRequest = shareDialogRequest,
             onCopyText = onCopyText,
             onCreateShare = onCreateShare,
-            onCreateShareLink = onCreateShareLink,
-            onDisableShareLinks = onDisableShareLinks,
+            onShareLink = onShareLink,
+            onRemoveShareLink = onRemoveShareLink,
             onAcceptShareInvite = onAcceptShareInvite,
             onRevokeShareMember = onRevokeShareMember,
             onOpenSharePath = onOpenSharePath,
@@ -318,8 +318,8 @@ private fun SharesContent(
     shareDialogRequest: ShareDialogRequest?,
     onCopyText: (String, String) -> Unit,
     onCreateShare: (String, String) -> Unit,
-    onCreateShareLink: (String, String) -> Unit,
-    onDisableShareLinks: (String) -> Unit,
+    onShareLink: (String, String, Boolean, (String) -> Unit) -> Unit,
+    onRemoveShareLink: (String, String) -> Unit,
     onAcceptShareInvite: (String) -> Unit,
     onRevokeShareMember: (String, String) -> Unit,
     onOpenSharePath: (String) -> Unit,
@@ -346,8 +346,8 @@ private fun SharesContent(
                 shareDialogRequest = shareDialogRequest,
                 onCopyText = onCopyText,
                 onCreateShare = onCreateShare,
-                onCreateShareLink = onCreateShareLink,
-                onDisableShareLinks = onDisableShareLinks,
+                onShareLink = onShareLink,
+                onRemoveShareLink = onRemoveShareLink,
                 onAcceptShareInvite = onAcceptShareInvite,
                 onRevokeShareMember = onRevokeShareMember,
                 onOpenSharePath = onOpenSharePath,
@@ -629,8 +629,8 @@ private fun SharesPanel(
     shareDialogRequest: ShareDialogRequest?,
     onCopyText: (String, String) -> Unit,
     onCreateShare: (String, String) -> Unit,
-    onCreateShareLink: (String, String) -> Unit,
-    onDisableShareLinks: (String) -> Unit,
+    onShareLink: (String, String, Boolean, (String) -> Unit) -> Unit,
+    onRemoveShareLink: (String, String) -> Unit,
     onAcceptShareInvite: (String) -> Unit,
     onRevokeShareMember: (String, String) -> Unit,
     onOpenSharePath: (String) -> Unit,
@@ -665,11 +665,10 @@ private fun SharesPanel(
         } else {
             InviteShareMemberDialog(
                 share = share,
-                link = state.lastShareInvite,
-                onRole = { role -> onCreateShareLink(share.shareId, role) },
-                onCopy = { onCopyText("Link", state.lastShareInvite) },
-                onDisable = {
-                    onDisableShareLinks(share.shareId)
+                onLink = { role, create, receive -> onShareLink(share.shareId, role, create, receive) },
+                onCopy = { link -> onCopyText("Link", link) },
+                onDisable = { role ->
+                    onRemoveShareLink(share.shareId, role)
                     inviteTarget = null
                 },
                 onDismiss = { inviteTarget = null },
@@ -849,15 +848,19 @@ private fun SharesPanel(
 @Composable
 private fun InviteShareMemberDialog(
     share: ShareState,
-    link: String,
-    onRole: (String) -> Unit,
-    onCopy: () -> Unit,
-    onDisable: () -> Unit,
+    onLink: (String, Boolean, (String) -> Unit) -> Unit,
+    onCopy: (String) -> Unit,
+    onDisable: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var role by remember(share.shareId) { mutableStateOf("reader") }
     val context = LocalContext.current
-    LaunchedEffect(share.shareId, role) { onRole(role) }
+    var link by remember(share.shareId, role) { mutableStateOf("") }
+    fun load(create: Boolean) {
+        val requestedRole = role
+        onLink(requestedRole, create) { url -> if (role == requestedRole) link = url }
+    }
+    LaunchedEffect(share.shareId, role) { load(false) }
     val ready = link.contains("/share-join/")
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -875,7 +878,7 @@ private fun InviteShareMemberDialog(
                     }
                 }
                 Text(
-                    "Anyone with this link can join. Iris Drive lets them in when it syncs. They don't need the app — the link opens in a browser.",
+                    "People can open the link in a browser or in Drive. Keep Drive syncing to let new people in.",
                     color = Muted,
                     style = MaterialTheme.typography.bodySmall,
                 )
@@ -888,11 +891,15 @@ private fun InviteShareMemberDialog(
                         enabled = ready,
                         modifier = Modifier.testTag("shareLinkSend"),
                     ) { Text("Send link") }
-                    OutlinedButton(onClick = onCopy, enabled = ready, modifier = Modifier.testTag("shareLinkCopy")) {
+                    OutlinedButton(onClick = { onCopy(link) }, enabled = ready, modifier = Modifier.testTag("shareLinkCopy")) {
                         Text("Copy link")
                     }
                 }
-                TextButton(onClick = onDisable) { Text("Turn off links", color = Danger) }
+                if (ready) {
+                    TextButton(onClick = { onDisable(role) }) { Text("Remove link", color = Danger) }
+                } else {
+                    Button(onClick = { load(true) }, modifier = Modifier.testTag("shareLinkCreate")) { Text("Create link") }
+                }
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },

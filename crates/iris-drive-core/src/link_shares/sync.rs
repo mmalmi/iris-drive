@@ -423,7 +423,9 @@ pub async fn set_link_access_with_client(
         return Ok(Some(updated));
     }
 
-    let mine = current.as_ref().filter(|record| record.npub == my_npub);
+    let mine = current
+        .as_ref()
+        .filter(|record| record.npub == my_npub && record.access != LinkAccess::Off);
     let fallback_name = subject
         .share
         .as_deref()

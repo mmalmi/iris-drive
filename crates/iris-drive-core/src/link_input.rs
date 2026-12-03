@@ -35,6 +35,8 @@ pub struct LinkInputClassification {
     pub has_invite_pubkey: bool,
     pub share_source_path: String,
     pub share_display_name: String,
+    #[serde(default)]
+    pub guest: bool,
     pub share_recipient_npub_hint: String,
     pub share_recipient_display_name: String,
     pub share_recipient_profile_id: String,
@@ -264,6 +266,7 @@ fn classify_share_link_input(input: &str) -> Option<LinkInputClassification> {
             Ok(link) => {
                 classification.is_valid = true;
                 classification.share_display_name = link.display_name();
+                classification.guest = link.guest;
             }
             Err(error) => classification.error = error.to_string(),
         }
@@ -477,6 +480,18 @@ fn classify_drive_mutable_file_link_input(input: &str) -> Option<LinkInputClassi
     let route = drive_iris_to_fragment_or_path_route(input)?;
     if !drive_route_could_be_mutable_file(route) {
         return None;
+    }
+    // Earlier Docs edit links carried their grant on a bare Drive route. The
+    // native file viewer only consumes the read key; the editor needs both.
+    if input.starts_with("https://drive.iris.to/#/")
+        && let Some((path, query)) = route.split_once('?')
+        && path.to_ascii_lowercase().ends_with(".irisdoc")
+        && decoded_query_value(query, "e")
+            .ok()
+            .flatten()
+            .is_some_and(|grant| !grant.is_empty())
+    {
+        return classify_public_iris_web_link_input(input);
     }
 
     let mut classification = LinkInputClassification {

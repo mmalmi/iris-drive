@@ -158,9 +158,12 @@ device that shared them. For a folder someone else owns it asks to join with
 the link the profile used, so that link has to be still on; a folder joined
 from a signed invite instead of a link has to be shared with the new device
 again.
-`idrive shares link <share-id> --disable` stops a folder's links from letting
-anyone else in; people already in keep access. The link format is shared with
-Iris Drive web (`src/drive/shareJoinLink.ts`).
+View and edit links work for both folders and documents. A visitor can join as
+a guest. In Shares, choose the role and **Remove link** to withdraw the access
+that link granted. People with separate access keep their assigned role.
+The CLI equivalent is `idrive shares link <share-id> --role editor --remove`.
+`--disable` removes both roles' links. Older links keep their original
+admission behavior. Iris Drive web uses the same link format.
 
 Native apps expose the same share operations from the **Shares** tab: create a
 shared folder, share it by link, join from a link, change member

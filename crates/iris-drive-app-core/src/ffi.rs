@@ -650,6 +650,8 @@ impl NativeAppRuntime {
             | NativeAppAction::AddShareShortcut { .. }
             | NativeAppAction::RemoveShareShortcuts { .. }
             | NativeAppAction::CreateShareJoinLink { .. }
+            | NativeAppAction::GetShareJoinLink { .. }
+            | NativeAppAction::RemoveShareJoinLink { .. }
             | NativeAppAction::DisableShareJoinLinks { .. }
             | NativeAppAction::CancelShareJoin { .. }
             | NativeAppAction::RepairShareWraps { .. }) => self.dispatch_share_action(share_action),

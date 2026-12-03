@@ -205,3 +205,104 @@ fn access_lists_signed_by_anyone_but_the_links_admin_are_ignored() {
 
     assert!(shared_folder_from_access_event_for_join(&link, &event, &guest_pubkey).is_none());
 }
+
+#[test]
+fn guest_links_restore_named_access_and_drop_guest_only_access() {
+    use crate::paths::config_path_in;
+    use crate::{AppConfig, ShareAction, dispatch_share_action};
+    let owner = party("Owner");
+    let reader = party("Direct reader");
+    let guest = party("Visitor");
+    let invited = party("Invited afterwards");
+    let dir = owner._dir.path();
+    let mut folder = owner_folder(&owner);
+    let share_id = folder.share_id;
+    let direct =
+        crate::sharing::resolve_share_recipient_from_evidence(&evidence(&reader, 15), None)
+            .unwrap();
+    invite_shared_folder_resolved_recipient(
+        &mut folder,
+        owner.profile.app_key.keys(),
+        &direct,
+        ShareRole::Reader,
+        16,
+    )
+    .unwrap();
+    let mut cfg = AppConfig::load_or_default(config_path_in(dir)).unwrap();
+    cfg.profile = Some(owner.profile.state.clone());
+    cfg.upsert_shared_folder(folder);
+    cfg.save(config_path_in(dir)).unwrap();
+    let issue = |role| {
+        ShareJoinLink::parse(
+            &dispatch_share_action(dir, ShareAction::CreateShareJoinLink { share_id, role }, 17)
+                .unwrap()
+                .share_join_link
+                .unwrap(),
+        )
+        .unwrap()
+    };
+    let edit = issue(ShareRole::Editor);
+    let view = issue(ShareRole::Reader);
+    assert!(edit.guest);
+    let admit = |link: &ShareJoinLink, person: &Party| {
+        let request = build_share_join_request(link, &evidence(person, 20), 20).unwrap();
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(apply_share_join_event(dir, &request))
+            .unwrap()
+    };
+    admit(&edit, &reader);
+    admit(&edit, &guest);
+    admit(&view, &guest);
+    admit(&edit, &invited);
+    dispatch_share_action(
+        dir,
+        ShareAction::SetShareMemberRole {
+            share_id,
+            profile_id: invited.profile.state.profile_id,
+            role: ShareRole::Editor,
+        },
+        23,
+    )
+    .unwrap();
+    let role = |person: &Party| {
+        AppConfig::load_or_default(config_path_in(dir))
+            .unwrap()
+            .shared_folder(share_id)
+            .unwrap()
+            .active_member_for_app_key(&person.profile.app_key.keys().public_key().to_hex())
+            .map(|m| m.role)
+    };
+    assert_eq!(role(&reader), Some(ShareRole::Editor));
+    assert_eq!(role(&guest), Some(ShareRole::Editor));
+    dispatch_share_action(
+        dir,
+        ShareAction::RemoveShareJoinLink {
+            share_id,
+            role: ShareRole::Editor,
+        },
+        25,
+    )
+    .unwrap();
+    assert_eq!(role(&reader), Some(ShareRole::Reader));
+    assert_eq!(role(&guest), Some(ShareRole::Reader));
+    admit(&edit, &guest);
+    assert_eq!(role(&guest), Some(ShareRole::Reader));
+    dispatch_share_action(
+        dir,
+        ShareAction::RemoveShareJoinLink {
+            share_id,
+            role: ShareRole::Reader,
+        },
+        26,
+    )
+    .unwrap();
+    assert_eq!(role(&guest), None);
+    assert_eq!(role(&invited), Some(ShareRole::Editor));
+    let next = issue(ShareRole::Editor);
+    assert_ne!(edit.key, next.key);
+    admit(&next, &guest);
+    assert_eq!(role(&guest), Some(ShareRole::Editor));
+}

@@ -117,17 +117,6 @@ internal data class RecoveryWordsInputResult(
     val index: Int,
 )
 
-internal data class ShareDialogRequest(
-    val id: Long,
-    val sourcePath: String,
-    val displayName: String,
-    val recipientNpubHint: String = "",
-    val recipientDisplayName: String = "",
-    val recipientProfileId: String = "",
-    /** A share link opened from outside the app, ready to join. */
-    val joinLink: String = "",
-)
-
 internal fun fillRecoveryWords(
     words: List<String>,
     startIndex: Int,
@@ -214,8 +203,8 @@ internal fun IrisDriveAndroidApp(
     onSyncBackups: (String) -> Unit,
     onCheckBackups: (String) -> Unit,
     onCreateShare: (String, String) -> Unit,
-    onCreateShareLink: (String, String) -> Unit,
-    onDisableShareLinks: (String) -> Unit,
+    onShareLink: (String, String, Boolean, (String) -> Unit) -> Unit,
+    onRemoveShareLink: (String, String) -> Unit,
     onAcceptShareInvite: (String) -> Unit,
     onRevokeShareMember: (String, String) -> Unit,
     onOpenSharePath: (String) -> Unit,
@@ -253,6 +242,10 @@ internal fun IrisDriveAndroidApp(
 
     IrisDriveTheme {
         DriveRemoteLinkHost(state)
+        val guestRequest = shareDialogRequest
+        if (state.isLoaded && profile == null && guestRequest?.guest == true) {
+            GuestJoinDialog(guestRequest, onAcceptShareInvite)
+        }
         if (confirmLogout) {
             val pending = state.isAwaitingApproval
             AlertDialog(
@@ -366,8 +359,8 @@ internal fun IrisDriveAndroidApp(
                     onSyncBackups = onSyncBackups,
                     onCheckBackups = onCheckBackups,
                     onCreateShare = onCreateShare,
-                    onCreateShareLink = onCreateShareLink,
-                    onDisableShareLinks = onDisableShareLinks,
+                    onShareLink = onShareLink,
+                    onRemoveShareLink = onRemoveShareLink,
                     onAcceptShareInvite = onAcceptShareInvite,
                     onRevokeShareMember = onRevokeShareMember,
                     onOpenSharePath = onOpenSharePath,

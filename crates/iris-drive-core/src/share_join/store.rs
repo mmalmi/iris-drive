@@ -65,7 +65,37 @@ impl ShareJoinStore {
         Ok((link, true))
     }
 
-    /// Stop links from adding anyone else. People who joined keep their access.
+    /// Look up a usable link without creating or reactivating a credential.
+    #[must_use]
+    pub fn existing_url(
+        &self,
+        config: &crate::AppConfig,
+        folder: &SharedFolder,
+        admin: &str,
+        role: ShareRole,
+    ) -> Option<String> {
+        if !crate::shared_folder_app_key_can_admin(folder, admin) {
+            return None;
+        }
+        self.links
+            .iter()
+            .find(|link| {
+                link.share_id == folder.share_id
+                    && link.admin == admin
+                    && link.role == role
+                    && (!link.guest
+                        || config
+                            .guest_access
+                            .get(&folder.share_id)
+                            .is_some_and(|access| {
+                                link.pubkey()
+                                    .is_ok_and(|key| access.active.contains_key(&key))
+                            }))
+            })
+            .map(ShareJoinLink::url)
+    }
+
+    /// Forget this device’s link credentials after the share is removed.
     pub fn disable_links(&mut self, share_id: NostrIdentityId) -> bool {
         let before = self.links.len();
         self.links.retain(|link| link.share_id != share_id);

@@ -559,11 +559,11 @@ public partial class MainWindow
             Margin = new Thickness(0, 0, 0, 12),
             Visibility = Visibility.Collapsed,
         };
-        var disable = new WpfButton { Content = "Turn off links", MinWidth = 108 };
+        var disable = new WpfButton { Content = "Remove link", MinWidth = 108 };
         var done = new WpfButton { Content = "Done", MinWidth = 80 };
         var copy = new WpfButton
         {
-            Content = "Copy link",
+            Content = "Create or copy link",
             Style = (Style)FindResource("PrimaryButton"),
             MinWidth = 100,
             Margin = new Thickness(8, 0, 0, 0),
@@ -654,8 +654,8 @@ public partial class MainWindow
             disable.IsEnabled = false;
             try
             {
-                await service.DisableShareJoinLinksAsync(share.ShareId);
-                ShowSharesNotice("Links turned off. People already in keep access.");
+                await service.RemoveShareJoinLinkAsync(share.ShareId, edit.IsChecked == true ? "editor" : "reader");
+                ShowSharesNotice("Link removed.");
                 dialog.Close();
             }
             catch (Exception error)

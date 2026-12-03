@@ -90,9 +90,9 @@ internal class DriveShareClient(val directory: String, val profileId: String) {
         return obj.optString("url") to parseInfo(obj.getJSONObject("share_info"))
     }
 
-    fun disableJoinLinks(path: String): DriveItemShareInfo =
+    fun removeJoinLink(path: String, role: String): DriveItemShareInfo =
         parseInfo(
-            checked(NativeCore.browserShareDisableJoinLinksJson(directory, profileId, path))
+            checked(NativeCore.browserShareRemoveJoinLinkJson(directory, profileId, path, role))
                 .getJSONObject("share_info"),
         )
 
@@ -348,15 +348,15 @@ internal fun DriveItemShareDialog(
                                     modifier = Modifier.testTag("itemShareCreateJoinLink"),
                                 ) { Text("Create invite link") }
                             }
-                            if (loaded.joinLinkEditor != null || loaded.joinLinkReader != null) {
+                            if (activeJoin != null) {
                                 TextButton(
                                     onClick = {
-                                        runAction("Disabling invite links…", onSuccess = {
-                                            statusMessage = "Invite links turned off"
-                                        }) { client.disableJoinLinks(path) }
+                                        runAction("Removing link…", onSuccess = {
+                                            statusMessage = "Link removed"
+                                        }) { client.removeJoinLink(path, joinRole) }
                                     },
                                     enabled = busyLabel == null,
-                                ) { Text("Disable invite links", color = Danger) }
+                                ) { Text("Remove link", color = Danger) }
                             }
 
                             HorizontalDivider()
@@ -478,6 +478,13 @@ internal fun DriveItemShareDialog(
                             Text("Opened through “${loaded.inheritedFromPath}”", style = MaterialTheme.typography.bodySmall, color = Muted)
                         }
                         Text(loaded.accessDetail, style = MaterialTheme.typography.bodySmall, color = Muted)
+                        if (loaded.canSetLinkAccess && loaded.linkAccess != "off") {
+                            TextButton(onClick = {
+                                runAction("Removing link…", onSuccess = { statusMessage = "Link removed" }) {
+                                    client.setLinkAccess(path, "off")
+                                }
+                            }, enabled = busyLabel == null) { Text("Remove link", color = Danger) }
+                        }
                         val activeLinkUrl = loaded.linkUrl ?: loaded.effectiveLinkUrl
                         if (!activeLinkUrl.isNullOrBlank()) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

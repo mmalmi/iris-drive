@@ -65,6 +65,7 @@ final class IrisDriveMobileModel: ObservableObject {
     @Published var blossomEndpointInput = ""
     @Published var shareSourceInput = ""
     @Published var shareInviteInput = ""
+    @Published var guestJoinName: String?
     @Published var shareRecipientNpubHint = ""
     @Published var shareRecipientDisplayName = ""
     @Published var shareRecipientProfileId = ""
@@ -190,10 +191,6 @@ final class IrisDriveMobileModel: ObservableObject {
         screenshotFixtureEnabled
             ? "https://drive.iris.to/#/nhash1fixture"
             : (lastState?.ui.snapshotLink ?? "")
-    }
-
-    var lastShareInvite: String {
-        lastState?.ui.lastShareInvite ?? ""
     }
 
     var lastShareRecipientEvidence: String {

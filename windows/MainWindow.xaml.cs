@@ -151,6 +151,30 @@ public partial class MainWindow : Window
             }
 
             var classification = IrisDriveNativeCore.ClassifyLinkInput(argument);
+            if (classification.Kind == "iris_web" && classification.IsValid)
+            {
+                Process.Start(new ProcessStartInfo(classification.LocalOpenUrl) { UseShellExecute = true });
+                return;
+            }
+            if (classification.Kind is "share_join" or "share_invite")
+            {
+                ShowFromTray();
+                if (!classification.IsValid)
+                {
+                    NoticeText.Text = classification.Error;
+                    return;
+                }
+                var name = string.IsNullOrWhiteSpace(classification.ShareDisplayName)
+                    ? "this shared folder" : $"“{classification.ShareDisplayName}”";
+                if (System.Windows.MessageBox.Show(this, $"Join {name}?", "Iris Drive",
+                    MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+                {
+                    await service.AcceptShareInviteAsync(argument);
+                    await RefreshAsync();
+                    SelectPage("Shares");
+                }
+                return;
+            }
             if (string.Equals(classification.Kind, "invite", StringComparison.Ordinal))
             {
                 ShowFromTray();

@@ -19,18 +19,25 @@ struct IrisDriveJoinLinkRequest: Identifiable, Equatable {
     let id = UUID()
     let link: String
     let displayName: String
+    let guest: Bool
+
+    var browserURL: URL? {
+        if link.hasPrefix("https://drive.iris.to/") { return URL(string: link) }
+        guard let route = link.range(of: "/share-join/") ?? link.range(of: "/share-invite/") else { return nil }
+        return URL(string: "https://drive.iris.to/#" + link[route.lowerBound...])
+    }
 }
 
 extension AppDelegate {
     /// Make (or reuse) the folder's link for `role` and copy it.
-    func createShareLink(shareId: String, role: String, completion: @escaping (String?) -> Void) {
+    func shareLink(shareId: String, role: String, create: Bool, completion: @escaping (String?) -> Void) {
         if screenshotFixtureMode {
             return completion("https://drive.iris.to/#/share-join/demo-\(role)")
         }
         dispatchNativeAction(
-            ["type": "create_share_join_link", "share_id": shareId, "role": role],
-            progress: "Making link",
-            success: "Link ready"
+            ["type": create ? "create_share_join_link" : "get_share_join_link", "share_id": shareId, "role": role],
+            progress: create ? "Creating link" : "Checking link",
+            success: create ? "Link ready" : ""
         ) {
             completion(IrisDriveStatus.shared.lastShareInviteURL)
         } failure: { _ in
@@ -38,11 +45,13 @@ extension AppDelegate {
         }
     }
 
-    func disableShareLinks(shareId: String) {
+    func removeShareLink(shareId: String, role: String, completion: @escaping (Bool) -> Void) {
         dispatchNativeAction(
-            ["type": "disable_share_join_links", "share_id": shareId],
-            progress: "Turning off links",
-            success: "Links turned off. People already in keep access."
+            ["type": "remove_share_join_link", "share_id": shareId, "role": role],
+            progress: "Removing link",
+            success: "Link removed",
+            completion: { completion(true) },
+            failure: { _ in completion(false) }
         )
     }
 
@@ -107,7 +116,8 @@ extension AppDelegate {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         IrisDriveStatus.shared.pendingJoinLink = IrisDriveJoinLinkRequest(
             link: url.absoluteString,
-            displayName: name.isEmpty ? "this shared folder" : name
+            displayName: name.isEmpty ? "this shared folder" : name,
+            guest: classification["guest"] as? Bool ?? false
         )
         return true
     }
@@ -157,17 +167,19 @@ struct InviteShareMemberSheet: View {
                 Text("Edit").tag("editor")
             }
             .pickerStyle(.segmented)
+            .disabled(loading)
             Group {
-                if link.isEmpty {
+                if loading {
                     ProgressView()
-                        .opacity(loading ? 1 : 0)
+                } else if link.isEmpty {
+                    Button("Create link") { refreshLink(create: true) }
                 } else {
                     IrisDriveQRCodeView(value: link)
                 }
             }
             .frame(width: 180, height: 180)
             .frame(maxWidth: .infinity, alignment: .center)
-            Text("Anyone with this link can join. Your Mac lets them in while Iris Drive is running. They don't need the app — the link opens in a browser.")
+            Text("People can open this link in a browser or in Drive. Keep Drive running on this Mac to let new people in.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -177,16 +189,20 @@ struct InviteShareMemberSheet: View {
             }
             HStack {
                 Button(role: .destructive) {
-                    controller.disableShareLinks(shareId: share.shareId)
-                    dismiss()
+                    loading = true
+                    controller.removeShareLink(shareId: share.shareId, role: role) { removed in
+                        if removed { link = "" }
+                        loading = false
+                    }
                 } label: {
-                    Text("Turn off links")
+                    Text("Remove link")
                 }
+                .disabled(loading || link.isEmpty)
                 Spacer()
                 IrisDriveCopyButton(title: "Copy link", systemImage: "link") {
                     irisDriveCopyToPasteboard(link, feedback: "Link copied")
                 }
-                .disabled(link.isEmpty)
+                .disabled(loading || link.isEmpty)
                 Button("Done") { dismiss() }
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
@@ -194,7 +210,7 @@ struct InviteShareMemberSheet: View {
         }
         .padding(20)
         .frame(width: 420)
-        .onAppear(perform: refreshLink)
+        .onAppear { refreshLink() }
         .onChange(of: role) { _, _ in refreshLink() }
     }
 
@@ -210,11 +226,11 @@ struct InviteShareMemberSheet: View {
         return names.isEmpty ? "" : "Shared with " + names.joined(separator: ", ")
     }
 
-    private func refreshLink() {
+    private func refreshLink(create: Bool = false) {
         link = ""
         loading = true
         let requested = role
-        controller.createShareLink(shareId: share.shareId, role: requested) { url in
+        controller.shareLink(shareId: share.shareId, role: requested, create: create) { url in
             guard requested == role else { return }
             loading = false
             link = url ?? ""

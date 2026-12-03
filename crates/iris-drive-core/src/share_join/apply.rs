@@ -10,8 +10,8 @@ use nostr_sdk::{Alphabet, Client, Event, Filter, Kind, SingleLetterTag};
 use super::store::ShareJoinStore;
 use super::{
     ShareJoinLink, build_share_join_request, is_share_join_request_event,
-    join_request_needs_approval, share_join_request_filter, share_recipient_from_join_request,
-    shared_folder_from_access_event, shared_folder_from_access_event_for_join,
+    join_request_needs_approval, share_join_request_filter, shared_folder_from_access_event,
+    shared_folder_from_access_event_for_join, verified_join_request,
 };
 use crate::config::AppConfig;
 use crate::paths::{config_path_in, key_path_in};
@@ -67,12 +67,95 @@ pub fn approve_share_join_request(
     if link.admin != admin || !shared_folder_app_key_can_admin(folder, &admin) {
         return Ok(None);
     }
-    let (resolved, requester) = share_recipient_from_join_request(link, event)?;
-    if !join_request_needs_approval(folder, resolved.profile_id, &requester) {
+    let request = verified_join_request(link, event)?;
+    let resolved = request.recipient;
+    let member = folder
+        .access_projection()
+        .members
+        .remove(&resolved.profile_id.to_string());
+    if resolved.profile_id == folder.owner_profile_id
+        || resolved.app_pubkeys.iter().any(|key| {
+            folder
+                .access
+                .devices
+                .get(key)
+                .is_some_and(|device| device.profile_id != Some(resolved.profile_id))
+        })
+        || member
+            .as_ref()
+            .is_some_and(|m| m.status == crate::sharing::ShareMemberStatus::Revoked)
+        || resolved
+            .app_pubkeys
+            .iter()
+            .any(|key| folder.access.tombstones.contains_key(key))
+    {
+        return Ok(None);
+    }
+    let needs_device = join_request_needs_approval(folder, resolved.profile_id, &request.requester);
+    let was_role = member.map(|member| member.role);
+    let bound: std::collections::BTreeSet<_> = folder
+        .access
+        .devices
+        .values()
+        .filter(|device| device.profile_id == Some(resolved.profile_id))
+        .map(|device| device.pubkey.as_str())
+        .collect();
+    let known_genesis = config
+        .guest_access
+        .get(&link.share_id)
+        .and_then(|access| access.roster_genesis.get(&resolved.profile_id));
+    let trusted_genesis = match known_genesis {
+        Some(id) if id != &request.genesis_id => return Ok(None),
+        Some(_) => true,
+        None => bound.is_empty() || bound.contains(request.genesis_signer.as_str()),
+    };
+    if !trusted_genesis
+        && !resolved
+            .app_pubkeys
+            .iter()
+            .all(|key| bound.contains(key.as_str()))
+    {
+        return Ok(None);
+    }
+    if needs_device
+        && was_role.is_some_and(|prior| {
+            crate::sharing::ShareRole::strongest(prior, link.role) != link.role
+        })
+    {
+        return Ok(None);
+    }
+    let (role, added_link) = if link.guest {
+        let Some(access) = config.guest_access.get_mut(&link.share_id) else {
+            return Ok(None);
+        };
+        let Some(role) = access.admit(&event.pubkey.to_hex(), resolved.profile_id, was_role) else {
+            return Ok(None);
+        };
+        if trusted_genesis {
+            access
+                .roster_genesis
+                .entry(resolved.profile_id)
+                .or_insert(request.genesis_id);
+        }
+        role
+    } else {
+        if !needs_device {
+            return Ok(None);
+        }
+        if let Some(access) = config.guest_access.get_mut(&link.share_id) {
+            access.set_direct(resolved.profile_id, Some(link.role), false);
+        }
+        (link.role, false)
+    };
+    if !needs_device && was_role == Some(role) {
+        // An existing member can open a second link with the same role.
+        if added_link {
+            config.save(config_path_in(config_dir))?;
+        }
         return Ok(None);
     }
     let already_in = folder.projection().active_facets;
-    invite_shared_folder_resolved_recipient(folder, app_key.keys(), &resolved, link.role, now)?;
+    invite_shared_folder_resolved_recipient(folder, app_key.keys(), &resolved, role, now)?;
     let let_in = resolved
         .app_pubkeys
         .into_iter()
@@ -139,7 +222,7 @@ pub fn complete_share_join(
         .cloned()
     {
         let share_id = link.share_id;
-        if config.shared_folder(share_id).is_some() {
+        if !link.guest && config.shared_folder(share_id).is_some() {
             store.finish_pending(share_id);
             return Ok(ShareJoinEventOutcome::Ignored);
         }
@@ -147,7 +230,29 @@ pub fn complete_share_join(
         else {
             return Ok(ShareJoinEventOutcome::Ignored);
         };
-        keep_joined_folder(config, index, folder, Some(&link), now)?;
+        if link.guest
+            && folder
+                .active_member_for_app_key(app_pubkey)
+                .is_none_or(|member| {
+                    crate::sharing::ShareRole::strongest(member.role, link.role) != member.role
+                })
+        {
+            return Ok(ShareJoinEventOutcome::Ignored);
+        }
+        if let Some(existing) = config
+            .shared_folders
+            .iter_mut()
+            .find(|existing| existing.share_id == share_id)
+        {
+            if folder.access.updated_at < existing.access.updated_at {
+                return Ok(ShareJoinEventOutcome::Ignored);
+            }
+            // Preserve local roots and shortcuts on an existing mount.
+            existing.local_role = folder.local_role;
+            existing.access = folder.access;
+        } else {
+            keep_joined_folder(config, index, folder, Some(&link), now)?;
+        }
         store.finish_pending(share_id);
         return Ok(ShareJoinEventOutcome::Joined(share_id));
     }
@@ -294,9 +399,9 @@ pub fn share_join_filters(
         .chain(
             index
                 .wanted()
+                .filter(|entry| config.shared_folder(entry.share_id).is_none())
                 .map(|entry| (entry.admin.clone(), entry.share_id)),
         )
-        .filter(|(_, share_id)| config.shared_folder(*share_id).is_none())
         .collect::<std::collections::BTreeSet<_>>();
     if !awaited.is_empty() {
         let admins = awaited
@@ -325,7 +430,7 @@ pub fn record_share_join(
     link: ShareJoinLink,
     now: i64,
 ) -> Result<bool> {
-    if config.shared_folder(link.share_id).is_some() {
+    if config.shared_folder(link.share_id).is_some() && !link.guest {
         return Ok(false);
     }
     let mut store = ShareJoinStore::load(config_dir)?;
@@ -347,7 +452,7 @@ pub fn pending_share_join_requests(config_dir: &Path) -> Result<Vec<Event>> {
     let profile = Profile::load(state, config_dir)?;
     let mut events = Vec::new();
     for pending in &store.pending {
-        if config.shared_folder(pending.link.share_id).is_some() {
+        if !pending.link.guest && config.shared_folder(pending.link.share_id).is_some() {
             continue;
         }
         let evidence = share_recipient_profile_evidence_for_app_key(

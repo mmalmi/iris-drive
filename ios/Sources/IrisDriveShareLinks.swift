@@ -2,14 +2,18 @@ import SwiftUI
 import UIKit
 
 extension IrisDriveMobileModel {
+    var lastShareInvite: String {
+        lastState?.ui.lastShareInvite ?? ""
+    }
+
     /// Folders this phone asked to join and is waiting to be let into.
     var pendingShareJoins: [NativePendingShareJoin] {
         lastState?.ui.pendingShareJoins ?? []
     }
 
-    /// The folder's link for `role`, made on first use.
-    func shareLink(shareId: String, role: String) -> String {
-        dispatch(["type": "create_share_join_link", "share_id": shareId, "role": role])
+    /// Read the selected link, or create it when requested.
+    func shareLink(shareId: String, role: String, create: Bool = false) -> String {
+        dispatch(["type": create ? "create_share_join_link" : "get_share_join_link", "share_id": shareId, "role": role])
         return lastShareInvite
     }
 
@@ -27,15 +31,18 @@ extension IrisDriveMobileModel {
         dispatch(["type": "cancel_share_join", "share_id": shareId])
     }
 
-    func disableShareLinks(shareId: String) {
-        dispatch(["type": "disable_share_join_links", "share_id": shareId])
-        statusTitle = "Links turned off"
-        statusDetail = "People already in keep access."
+    func removeShareLink(shareId: String, role: String) async -> Bool {
+        let state = await dispatchInBackground(
+            ["type": "remove_share_join_link", "share_id": shareId, "role": role],
+            invalidatePendingState: true
+        )
+        return state?.error.isEmpty == true
     }
 
     /// drive.iris.to join and invite links open Shares with the link ready to join.
     func handleShareLink(_ linkInput: NativeLinkInputClassification, url: URL) -> Bool {
         guard linkInput.kind == "share_join" || linkInput.kind == "share_invite" else { return false }
+        guestJoinName = linkInput.isValid && linkInput.guest == true ? linkInput.shareDisplayName : nil
         shareInviteInput = url.absoluteString
         shareDialogRequestId &+= 1
         let name = linkInput.shareDisplayName.isEmpty ? "this shared folder" : "“\(linkInput.shareDisplayName)”"
@@ -53,6 +60,7 @@ struct ShareLinkSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var role = "reader"
     @State private var link = ""
+    @State private var removing = false
 
     var body: some View {
         NavigationStack {
@@ -65,7 +73,7 @@ struct ShareLinkSheet: View {
                     .pickerStyle(.segmented)
                     .accessibilityIdentifier("shareLinkRole")
                 } footer: {
-                    Text("Anyone with this link can join. Iris Drive lets them in when it syncs. They don't need the app — the link opens in a browser.")
+                    Text("People can open this link in a browser or in Drive. Keep Drive syncing to let new people in.")
                 }
                 Section {
                     if let url = URL(string: link), !link.isEmpty {
@@ -80,7 +88,8 @@ struct ShareLinkSheet: View {
                         }
                         .accessibilityIdentifier("shareLinkCopy")
                     } else {
-                        ProgressView()
+                        Button("Create link") { link = model.shareLink(shareId: share.shareId, role: role, create: true) }
+                            .accessibilityIdentifier("shareLinkCreate")
                     }
                 }
                 if share.members.count > 1 {
@@ -93,13 +102,19 @@ struct ShareLinkSheet: View {
                         }
                     }
                 }
-                Section {
-                    Button("Turn off links", role: .destructive) {
-                        model.disableShareLinks(shareId: share.shareId)
-                        dismiss()
+                if !link.isEmpty {
+                    Button("Remove link", role: .destructive) {
+                        removing = true
+                        Task {
+                            if await model.removeShareLink(shareId: share.shareId, role: role) {
+                                link = ""
+                            }
+                            removing = false
+                        }
                     }
                 }
             }
+            .disabled(removing)
             .navigationTitle("Share “\(share.displayName.isEmpty ? "Shared folder" : share.displayName)”")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

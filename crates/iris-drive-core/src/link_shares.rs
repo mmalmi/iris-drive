@@ -388,7 +388,9 @@ pub fn link_tree_name(
     let used: BTreeSet<&str> = records
         .iter()
         .filter(|record| {
-            record.npub == npub && !(record.path == at && record.share == subject.share)
+            record.npub == npub
+                && (record.access == LinkAccess::Off
+                    || !(record.path == at && record.share == subject.share))
         })
         .map(|record| record.tree.as_str())
         .collect();

@@ -39,8 +39,9 @@ pub(crate) fn cmd_shares(config_dir: &Path, command: Option<SharesCmd>) -> Resul
         SharesCmd::Link {
             share_id,
             role,
+            remove,
             disable,
-        } => cmd_shares_link(config_dir, &share_id, &role, disable),
+        } => cmd_shares_link(config_dir, &share_id, &role, remove, disable),
         SharesCmd::Revoke {
             share_id,
             profile_id,
@@ -338,7 +339,13 @@ fn cmd_shares_remove_shortcuts(config_dir: &Path, share_id: &str) -> Result<()> 
     Ok(())
 }
 
-fn cmd_shares_link(config_dir: &Path, share_id: &str, role: &str, disable: bool) -> Result<()> {
+fn cmd_shares_link(
+    config_dir: &Path,
+    share_id: &str,
+    role: &str,
+    remove: bool,
+    disable: bool,
+) -> Result<()> {
     let share_id = share_id
         .parse::<iris_drive_core::NostrIdentityId>()
         .context("parsing share id")?;
@@ -348,7 +355,11 @@ fn cmd_shares_link(config_dir: &Path, share_id: &str, role: &str, disable: bool)
         let role = iris_drive_core::ShareRole::parse_user_input(role)
             .filter(|role| *role != iris_drive_core::ShareRole::Admin)
             .ok_or_else(|| anyhow::anyhow!("role must be reader or editor"))?;
-        iris_drive_core::ShareAction::CreateShareJoinLink { share_id, role }
+        if remove {
+            iris_drive_core::ShareAction::RemoveShareJoinLink { share_id, role }
+        } else {
+            iris_drive_core::ShareAction::CreateShareJoinLink { share_id, role }
+        }
     };
     let result = dispatch_cli_share_action(config_dir, action).context("sharing by link")?;
     println!(

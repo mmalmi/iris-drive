@@ -334,12 +334,43 @@ fn resolve_app_key_link_target_rejects_bare_app_key_as_identity() {
 }
 
 #[test]
+fn document_edit_links_open_in_the_drive_web_editor_with_both_credentials() {
+    let route = format!(
+        "/{}/Notes/Notes.irisdoc?k={}&e=example-edit-token",
+        crate::gateway::IRIS_SITES_PORTAL_NPUB,
+        "11".repeat(32)
+    );
+    for prefix in [
+        "https://drive.iris.to/#",
+        "https://drive.iris.to/?app=docs#",
+    ] {
+        let link = classify_link_input(&format!("{prefix}{route}"));
+        assert_eq!(link.kind, "iris_web");
+        assert!(link.is_valid && link.local_open_url.ends_with(&format!("#{route}")));
+    }
+}
+
+#[test]
 fn share_links_open_the_join_prompt_instead_of_the_browser() {
     let web = "https://drive.iris.to/#/share-join/eyJ2IjoxLCJzaGFyZV9pZCI6IjExMTExMTExLTExMTEtNDExMS04MTExLTExMTExMTExMTExMSIsIm93bmVyX3Byb2ZpbGVfaWQiOiIyMjIyMjIyMi0yMjIyLTQyMjItODIyMi0yMjIyMjIyMjIyMjIiLCJhZG1pbiI6ImFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWEiLCJuYW1lIjoiVHJpcCBwaG90b3MiLCJyb2xlIjoicmVhZGVyIiwia2V5IjoiMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMSJ9";
     let join = classify_link_input(web);
     assert_eq!(join.kind, "share_join");
     assert!(join.is_valid);
     assert_eq!(join.share_display_name, "Trip photos");
+    assert!(!join.guest);
+    let mut guest = crate::share_join::ShareJoinLink::parse(web).unwrap();
+    guest.guest = true;
+    for url in [
+        guest.url(),
+        guest
+            .url()
+            .replace("https://drive.iris.to/#", "iris-drive:/"),
+    ] {
+        let opened = classify_link_input(&url);
+        assert_eq!(opened.kind, "share_join");
+        assert!(opened.is_valid && opened.guest);
+        assert_eq!(opened.normalized_input, url);
+    }
     let native = classify_link_input(&web.replace("https://drive.iris.to/#", "iris-drive:/"));
     assert_eq!(native.kind, "share_join");
 

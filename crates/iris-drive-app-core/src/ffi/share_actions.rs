@@ -46,6 +46,15 @@ fn pending_share_join_views(
 
 impl NativeAppRuntime {
     pub(super) fn dispatch_share_action(&mut self, action: NativeAppAction) {
+        if matches!(
+            action,
+            NativeAppAction::CreateShareJoinLink { .. }
+                | NativeAppAction::GetShareJoinLink { .. }
+                | NativeAppAction::RemoveShareJoinLink { .. }
+                | NativeAppAction::DisableShareJoinLinks { .. }
+        ) {
+            self.state.ui.last_share_invite.clear();
+        }
         match self.try_dispatch_share_action(action) {
             Ok(result) => {
                 // The latest thing to send someone: an invite, or a link to the folder.
@@ -201,6 +210,29 @@ impl NativeAppRuntime {
             NativeAppAction::CancelShareJoin { share_id } => {
                 iris_drive_core::ShareAction::CancelShareJoin {
                     share_id: share_id.parse()?,
+                }
+            }
+            NativeAppAction::GetShareJoinLink { share_id, role } => {
+                let dir = Path::new(&self.data_dir);
+                let config = AppConfig::load_or_default(config_path_in(dir))?;
+                let folder = config
+                    .shared_folder(share_id.parse()?)
+                    .context("Share missing")?;
+                let profile = config.profile.as_ref().context("Profile required")?;
+                let store = iris_drive_core::share_join::ShareJoinStore::load(dir)?;
+                let mut result = iris_drive_core::share_actions::share_action_state(dir)?;
+                result.share_join_link = store.existing_url(
+                    &config,
+                    folder,
+                    &profile.app_key_pubkey,
+                    parse_share_role(&role)?,
+                );
+                return Ok(result);
+            }
+            NativeAppAction::RemoveShareJoinLink { share_id, role } => {
+                iris_drive_core::ShareAction::RemoveShareJoinLink {
+                    share_id: share_id.parse()?,
+                    role: parse_share_role(&role)?,
                 }
             }
             NativeAppAction::DisableShareJoinLinks { share_id } => {

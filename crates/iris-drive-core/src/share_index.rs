@@ -121,6 +121,8 @@ impl ShareIndexEntry {
             admin: self.admin.clone(),
             name: self.name.clone(),
             role: self.role,
+            // Only the issuer decides whether an admission is link-dependent.
+            guest: false,
             key: self.link_key.clone()?,
             doc: None,
         })

@@ -127,7 +127,7 @@ impl ShareRole {
     }
 
     #[must_use]
-    fn strongest(left: Self, right: Self) -> Self {
+    pub(crate) fn strongest(left: Self, right: Self) -> Self {
         if left.rank() >= right.rank() {
             left
         } else {
@@ -1074,9 +1074,24 @@ pub fn resolve_share_recipient_from_profile_evidence(
     acceptances: &[SignedNostrIdentityFacetAcceptance],
     display_name: Option<String>,
 ) -> Result<ResolvedShareRecipient, SharingError> {
+    let projection = project_nostr_identity_roster(profile_id, roster_ops.to_vec());
+    resolve_share_recipient_from_roster(
+        &projection,
+        representative_pubkey,
+        acceptances,
+        display_name,
+    )
+}
+
+pub(crate) fn resolve_share_recipient_from_roster(
+    projection: &NostrIdentityRosterProjection,
+    representative_pubkey: &str,
+    acceptances: &[SignedNostrIdentityFacetAcceptance],
+    display_name: Option<String>,
+) -> Result<ResolvedShareRecipient, SharingError> {
     PublicKey::from_hex(representative_pubkey)
         .map_err(|error| SharingError::InvalidPubkey(error.to_string()))?;
-    let projection = project_nostr_identity_roster(profile_id, roster_ops.to_vec());
+    let profile_id = projection.profile_id;
     let representative_facet = projection
         .active_facets
         .get(representative_pubkey)
@@ -1086,7 +1101,7 @@ pub fn resolve_share_recipient_from_profile_evidence(
             ))
         })?;
     if !representative_has_active_self_link(
-        &projection,
+        projection,
         representative_pubkey,
         representative_facet,
         acceptances,
@@ -1096,7 +1111,7 @@ pub fn resolve_share_recipient_from_profile_evidence(
         ));
     }
 
-    let app_pubkeys = accepted_share_app_pubkeys(&projection, acceptances);
+    let app_pubkeys = accepted_share_app_pubkeys(projection, acceptances);
     if app_pubkeys.is_empty() {
         return Err(SharingError::RecipientResolution(
             "resolved NostrIdentity has no accepted AppKeys for sharing".to_string(),
@@ -1108,7 +1123,7 @@ pub fn resolve_share_recipient_from_profile_evidence(
         representative_npub: pubkey_npub(representative_pubkey),
         display_name: display_name.or_else(|| representative_facet.label.clone()),
         app_pubkeys,
-        linked_social_pubkeys: accepted_social_pubkeys(&projection, acceptances),
+        linked_social_pubkeys: accepted_social_pubkeys(projection, acceptances),
     })
 }
 
@@ -2443,6 +2458,43 @@ pub fn revoke_shared_folder_member(
 }
 
 pub fn refresh_shared_folder_member_statuses_from_access(_folder: &mut SharedFolder) {}
+
+/// Drop expired link-only grants and issue one new key epoch for the remaining
+/// recipients. A future link can grant access again; a personal ban stays intact.
+pub(crate) fn expire_guest_grants(
+    folder: &mut SharedFolder,
+    signer: &Keys,
+    expired: &BTreeSet<NostrIdentityId>,
+    now: i64,
+) -> Result<(), SharingError> {
+    if expired.is_empty() {
+        return Ok(());
+    }
+    if !shared_folder_app_key_can_admin(folder, &signer.public_key().to_hex()) {
+        return Err(SharingError::CurrentAppKeyCannotAdminShare);
+    }
+    let time = next_share_access_update_time(folder, now);
+    folder.access.grants.retain(
+        |grant| !matches!(grant.target, ShareAccessTarget::Id { id } if expired.contains(&id)),
+    );
+    let projection = folder.projection();
+    let next_epoch = folder
+        .access
+        .key_epochs
+        .keys()
+        .next_back()
+        .copied()
+        .unwrap_or(0)
+        .saturating_add(1);
+    let wrapped = wrap_share_key(
+        signer,
+        active_key_recipient_refs(&projection),
+        &generate_share_key(),
+    )?;
+    upsert_share_key_epoch(&mut folder.access, signer, next_epoch, time, wrapped);
+    folder.access.updated_at = time;
+    Ok(())
+}
 
 fn generate_share_key() -> [u8; 32] {
     let keys = Keys::generate();

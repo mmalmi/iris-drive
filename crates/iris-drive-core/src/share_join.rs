@@ -11,7 +11,8 @@
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use nostr_sdk::{
-    Alphabet, Event, EventBuilder, Filter, Keys, Kind, SecretKey, SingleLetterTag, Tag, TagKind,
+    Alphabet, Event, EventBuilder, Filter, JsonUtil, Keys, Kind, SecretKey, SingleLetterTag, Tag,
+    TagKind,
 };
 use serde::{Deserialize, Serialize};
 
@@ -20,10 +21,11 @@ use crate::nostr_events::KIND_DRIVE_ROOT;
 use crate::sharing::{
     ResolvedShareRecipient, ShareMemberStatus, ShareRecipientProfileEvidence, ShareRole,
     SharedFolder, SharingError, parse_share_access_snapshot_event, project_share_access,
-    resolve_share_recipient_from_evidence, shared_folder_app_key_can_admin,
+    resolve_share_recipient_from_roster, shared_folder_app_key_can_admin,
 };
 
 pub mod apply;
+pub mod guest;
 pub mod store;
 pub mod subscriptions;
 pub use apply::{
@@ -52,6 +54,9 @@ pub struct ShareJoinLink {
     pub admin: String,
     pub name: String,
     pub role: ShareRole,
+    /// The issuer withdraws guest access when this link is removed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub guest: bool,
     /// The link's own secret key, hex.
     pub key: String,
     /// A document to open inside the folder.
@@ -77,6 +82,7 @@ impl ShareJoinLink {
             admin: admin.to_ascii_lowercase(),
             name: folder.display_name.clone(),
             role,
+            guest: true,
             key: Keys::generate().secret_key().to_secret_hex(),
             doc,
         })
@@ -224,6 +230,21 @@ pub fn share_recipient_from_join_request(
     link: &ShareJoinLink,
     event: &Event,
 ) -> Result<(ResolvedShareRecipient, String), SharingError> {
+    let request = verified_join_request(link, event)?;
+    Ok((request.recipient, request.requester))
+}
+
+struct VerifiedJoinRequest {
+    recipient: ResolvedShareRecipient,
+    requester: String,
+    genesis_id: String,
+    genesis_signer: String,
+}
+
+fn verified_join_request(
+    link: &ShareJoinLink,
+    event: &Event,
+) -> Result<VerifiedJoinRequest, SharingError> {
     let not_from_link = || SharingError::Invite("Request was not made with this link".into());
     if event.pubkey.to_hex() != link.pubkey()?
         || !is_share_join_request_event(event)
@@ -252,13 +273,50 @@ pub fn share_recipient_from_join_request(
         .display_name
         .map(|name| name.trim().chars().take(80).collect::<String>())
         .filter(|name| !name.is_empty());
-    let resolved = resolve_share_recipient_from_evidence(&evidence, None)?;
+    // Only the nested signed events establish device ownership.
+    let acceptances = evidence
+        .acceptances
+        .iter()
+        .map(|claimed| {
+            let event = Event::from_json(&claimed.event_json)
+                .map_err(|err| SharingError::RecipientResolution(err.to_string()))?;
+            crate::nostr_identity::parse_nostr_identity_facet_acceptance_event(&event)
+                .map_err(|err| SharingError::RecipientResolution(err.to_string()))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let roster = crate::nostr_identity::project_nostr_identity_roster(
+        evidence.profile_id,
+        evidence.roster_ops.iter().cloned(),
+    );
+    let resolved = resolve_share_recipient_from_roster(
+        &roster,
+        &requester,
+        &acceptances,
+        evidence.display_name,
+    )?;
+    let genesis = roster
+        .accepted_op_ids
+        .first()
+        .and_then(|id| {
+            evidence.roster_ops.iter().find(|op| {
+                op.op_id == *id
+                    && crate::nostr_identity::validate_signed_nostr_identity_roster_op(op).is_ok()
+            })
+        })
+        .ok_or_else(|| {
+            SharingError::RecipientResolution("Profile has no signed initial roster".into())
+        })?;
     if !resolved.app_pubkeys.contains(&requester) {
         return Err(SharingError::RecipientResolution(
             "Requesting device is not part of the profile".into(),
         ));
     }
-    Ok((resolved, requester))
+    Ok(VerifiedJoinRequest {
+        recipient: resolved,
+        requester,
+        genesis_id: genesis.op_id.clone(),
+        genesis_signer: genesis.signer_pubkey.clone(),
+    })
 }
 
 /// Whether a request still needs an admin to act on it.

@@ -400,7 +400,7 @@ public sealed partial class IrisDriveService
             });
     }
 
-    public Task DisableShareJoinLinksAsync(string shareId)
+    public Task RemoveShareJoinLinkAsync(string shareId, string role)
     {
         if (string.IsNullOrWhiteSpace(shareId))
         {
@@ -410,7 +410,8 @@ public sealed partial class IrisDriveService
         return DispatchNativeActionAsync(
             new Dictionary<string, object>
             {
-                ["type"] = "disable_share_join_links",
+                ["type"] = "remove_share_join_link",
+                ["role"] = role,
                 ["share_id"] = shareId.Trim(),
             });
     }

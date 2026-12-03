@@ -121,6 +121,28 @@ struct IrisDriveControlPanel: View {
         .onChange(of: status.pendingShareDialog?.id) { _, _ in
             applyPendingShareDialog()
         }
+        .alert(
+            "Join “\(status.pendingJoinLink?.displayName ?? "")”?",
+            isPresented: Binding(
+                get: { status.pendingJoinLink != nil },
+                set: { if !$0 { status.pendingJoinLink = nil } }
+            ),
+            presenting: status.pendingJoinLink
+        ) { request in
+            Button(request.guest && !status.initialized ? "Open as guest" : "Join") {
+                controller.joinSharedFolder(request.link)
+                status.pendingJoinLink = nil
+            }
+            if let url = request.browserURL {
+                Button("Open in Browser") {
+                    controller.openInWebBrowser(url)
+                    status.pendingJoinLink = nil
+                }
+            }
+            Button("Cancel", role: .cancel) { status.pendingJoinLink = nil }
+        } message: { _ in
+            Text("It's added to My Drive once someone who manages it lets you in.")
+        }
         .onChange(of: status.pendingJoinLink?.id, initial: true) { _, id in
             if id != nil { selectedTab = .shares }
         }
@@ -1366,26 +1388,6 @@ struct IrisDriveControlPanel: View {
         }
         .sheet(item: $inviteShare) { share in
             InviteShareMemberSheet(controller: controller, status: status, share: share)
-        }
-        .alert(
-            "Join “\(status.pendingJoinLink?.displayName ?? "")”?",
-            isPresented: Binding(
-                get: { status.pendingJoinLink != nil },
-                set: { if !$0 { status.pendingJoinLink = nil } }
-            ),
-            presenting: status.pendingJoinLink
-        ) { request in
-            Button("Join") {
-                controller.joinSharedFolder(request.link)
-                status.pendingJoinLink = nil
-            }
-            Button("Open in Browser") {
-                if let url = URL(string: request.link) { controller.openInWebBrowser(url) }
-                status.pendingJoinLink = nil
-            }
-            Button("Cancel", role: .cancel) { status.pendingJoinLink = nil }
-        } message: { _ in
-            Text("It's added to My Drive once someone who manages it lets you in.")
         }
         .alert(
             deleteShare?.owned == true ? "Stop sharing?" : "Leave shared folder?",

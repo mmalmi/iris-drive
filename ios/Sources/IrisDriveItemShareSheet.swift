@@ -12,6 +12,12 @@ private func irisDriveBrowserShareCreateJoinLink(
     _ path: UnsafePointer<CChar>, _ role: UnsafePointer<CChar>
 ) -> UnsafeMutablePointer<CChar>?
 
+@_silgen_name("iris_drive_browser_share_remove_join_link_json")
+private func irisDriveBrowserShareRemoveJoinLink(
+    _ directory: UnsafePointer<CChar>, _ profile: UnsafePointer<CChar>,
+    _ path: UnsafePointer<CChar>, _ role: UnsafePointer<CChar>
+) -> UnsafeMutablePointer<CChar>?
+
 @_silgen_name("iris_drive_browser_share_disable_join_links_json")
 private func irisDriveBrowserShareDisableJoinLinks(
     _ directory: UnsafePointer<CChar>, _ profile: UnsafePointer<CChar>, _ path: UnsafePointer<CChar>
@@ -143,8 +149,8 @@ struct DriveShareService {
         return (res.url ?? "", res.shareInfo)
     }
 
-    func disableJoinLinks(path: String) throws -> DriveItemShareInfo {
-        let res: ShareInfoEnvelope = try decode(irisDriveBrowserShareDisableJoinLinks(directory, profile, path))
+    func removeJoinLink(path: String, role: String) throws -> DriveItemShareInfo {
+        let res: ShareInfoEnvelope = try decode(irisDriveBrowserShareRemoveJoinLink(directory, profile, path, role))
         return res.shareInfo
     }
 
@@ -331,15 +337,15 @@ struct IrisDriveItemShareSheet: View {
                     .accessibilityIdentifier("itemShareCreateJoinLink")
                 }
 
-                if info.joinLinkEditor != nil || info.joinLinkReader != nil {
-                    Button("Disable invite links", role: .destructive) {
-                        Task { await disableJoinLinks() }
+                if activeLink != nil {
+                    Button("Remove link", role: .destructive) {
+                        Task { await removeJoinLink() }
                     }
                 }
             } header: {
                 Text("Invite link")
             } footer: {
-                Text("People who open an invite link join with their Iris Drive account.")
+                Text("People can open this link in a browser or in Drive. Keep Drive syncing to let new guests in.")
             }
 
             Section("Add person") {
@@ -444,6 +450,9 @@ struct IrisDriveItemShareSheet: View {
                     Label("Copy link", systemImage: "doc.on.doc.fill")
                 }
                 .accessibilityIdentifier("generalAccessCopyLink")
+                if info.canSetLinkAccess && info.linkAccess != "off" {
+                    Button("Remove link", role: .destructive) { Task { await updateLinkAccess("off") } }
+                }
             }
         } header: {
             Text("General access")
@@ -547,13 +556,14 @@ struct IrisDriveItemShareSheet: View {
         busyMessage = nil
     }
 
-    @MainActor private func disableJoinLinks() async {
+    @MainActor private func removeJoinLink() async {
         let svc = service
         let targetPath = path
-        await runAction("Disabling invite links…") {
-            try svc.disableJoinLinks(path: targetPath)
+        let selectedRole = joinRole
+        await runAction("Removing link…") {
+            try svc.removeJoinLink(path: targetPath, role: selectedRole)
         }
-        if errorMessage == nil { statusMessage = "Invite links turned off" }
+        if errorMessage == nil { statusMessage = "Link removed" }
     }
 
     @MainActor private func addPerson() async {

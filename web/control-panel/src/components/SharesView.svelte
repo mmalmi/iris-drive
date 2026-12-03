@@ -28,9 +28,7 @@
   });
 
   $effect(() => {
-    if (ui.last_share_invite) {
-      activeShareLink = ui.last_share_invite;
-    }
+    activeShareLink = ui.last_share_invite || '';
   });
 
   async function handleCreateShare() {
@@ -196,26 +194,27 @@
                   disabled={busy}
                   onclick={() => handleCreateLink(share.share_id, share.display_name, 'reader')}
                 >
-                  Viewer link
+                  Get view link
                 </button>
                 <button
                   class="btn sm"
                   disabled={busy}
                   onclick={() => handleCreateLink(share.share_id, share.display_name, 'editor')}
                 >
-                  Editor link
+                  Get edit link
                 </button>
-                <button
-                  class="btn sm"
-                  disabled={busy}
-                  onclick={() =>
-                    onAction(
-                      { type: 'disable_share_join_links', share_id: share.share_id },
-                      'Join links disabled.',
+                {#each ['reader', 'editor'] as role}
+                  <button
+                    class="btn sm"
+                    disabled={busy}
+                    onclick={() => onAction(
+                      { type: 'remove_share_join_link', share_id: share.share_id, role },
+                      'Link removed.',
                     )}
-                >
-                  Disable links
-                </button>
+                  >
+                    Remove {role === 'reader' ? 'view' : 'edit'} link
+                  </button>
+                {/each}
               {/if}
               {#if !share.owned}
                 {#if share.location}

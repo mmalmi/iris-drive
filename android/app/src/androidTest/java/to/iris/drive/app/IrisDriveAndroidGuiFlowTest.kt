@@ -261,7 +261,8 @@ class IrisDriveAndroidGuiFlowTest {
 
     @Test
     fun shareDialogMakesAViewLinkAndAnEditLink() {
-        val requested = mutableListOf<Pair<String, String>>()
+        val created = mutableListOf<Pair<String, String>>()
+        val removed = mutableListOf<Pair<String, String>>()
         val share = ShareState(
             shareId = "123e4567-e89b-42d3-a456-426614174000",
             displayName = "Alpha",
@@ -294,17 +295,26 @@ class IrisDriveAndroidGuiFlowTest {
                 isSetupComplete = true,
                 lastShareInvite = "https://drive.iris.to/#/share-join/demo",
             ),
-            onCreateShareLink = { shareId, role -> requested += shareId to role },
+            onShareLink = { shareId, role, create, receive ->
+                val selected = shareId to role
+                if (create) created += selected
+                receive(if (selected in created) "https://drive.iris.to/#/share-join/demo" else "")
+            },
+            onRemoveShareLink = { shareId, role -> removed += shareId to role },
         )
 
         compose.onNodeWithTag("tabShares").activate()
         compose.onNodeWithText("Share").performScrollTo().assertIsDisplayed().activate()
-        compose.waitUntil(5_000) { requested.isNotEmpty() }
+        compose.onNodeWithTag("shareLinkCopy").assertIsNotEnabled()
+        compose.onNodeWithTag("shareLinkCreate").activate()
         compose.onNodeWithTag("shareLinkCopy").assertIsEnabled()
         compose.onNodeWithTag("shareLinkRole_editor").activate()
-        compose.waitUntil(5_000) { requested.size == 2 }
+        compose.onNodeWithTag("shareLinkCopy").assertIsNotEnabled()
+        compose.onNodeWithTag("shareLinkCreate").activate()
+        compose.onNodeWithText("Remove link").activate()
 
-        assertEquals(listOf(share.shareId to "reader", share.shareId to "editor"), requested)
+        assertEquals(listOf(share.shareId to "reader", share.shareId to "editor"), created)
+        assertEquals(listOf(share.shareId to "editor"), removed)
     }
 
     @Test
@@ -767,8 +777,8 @@ class IrisDriveAndroidGuiFlowTest {
         onSyncBackups: (String) -> Unit = {},
         onCheckBackups: (String) -> Unit = {},
         onCreateShare: (String, String) -> Unit = { _, _ -> },
-        onCreateShareLink: (String, String) -> Unit = { _, _ -> },
-        onDisableShareLinks: (String) -> Unit = {},
+        onShareLink: (String, String, Boolean, (String) -> Unit) -> Unit = { _, _, _, _ -> },
+        onRemoveShareLink: (String, String) -> Unit = { _, _ -> },
         onAcceptShareInvite: (String) -> Unit = {},
         onRevokeShareMember: (String, String) -> Unit = { _, _ -> },
         onOpenSharePath: (String) -> Unit = {},
@@ -830,8 +840,8 @@ class IrisDriveAndroidGuiFlowTest {
                 onSyncBackups = onSyncBackups,
                 onCheckBackups = onCheckBackups,
                 onCreateShare = onCreateShare,
-                onCreateShareLink = onCreateShareLink,
-                onDisableShareLinks = onDisableShareLinks,
+                onShareLink = onShareLink,
+                onRemoveShareLink = onRemoveShareLink,
                 onAcceptShareInvite = onAcceptShareInvite,
                 onRevokeShareMember = onRevokeShareMember,
                 onOpenSharePath = onOpenSharePath,

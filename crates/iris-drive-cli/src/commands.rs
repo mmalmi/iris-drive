@@ -407,7 +407,10 @@ pub(crate) enum SharesCmd {
         /// Access for people who join with the link: reader or editor.
         #[arg(long, default_value = "reader")]
         role: String,
-        /// Stop the share's links from letting anyone else in.
+        /// Remove the selected reader or editor link.
+        #[arg(long, conflicts_with = "disable")]
+        remove: bool,
+        /// Remove every link issued for this share on this device.
         #[arg(long)]
         disable: bool,
     },

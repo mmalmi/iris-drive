@@ -243,9 +243,9 @@ pub(crate) fn show_invite_share_member_dialog(
 
     let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     buttons.set_halign(gtk::Align::End);
-    let disable = pill_button("Turn off links");
+    let disable = pill_button("Remove link");
     let done = pill_button("Done");
-    let copy = primary_button("Copy link");
+    let copy = primary_button("Create or copy link");
     buttons.append(&disable);
     buttons.append(&done);
     buttons.append(&copy);
@@ -259,14 +259,18 @@ pub(crate) fn show_invite_share_member_dialog(
         let model = Rc::clone(model);
         let dialog = dialog.clone();
         let share_id = share_id.clone();
+        let role = role.clone();
         disable.connect_clicked(move |_| {
-            match dispatch_desktop_action(NativeAppAction::DisableShareJoinLinks {
+            match dispatch_desktop_action(NativeAppAction::RemoveShareJoinLink {
+                role: if role.selected() == 1 {
+                    "editor"
+                } else {
+                    "reader"
+                }
+                .into(),
                 share_id: share_id.clone(),
             }) {
-                Ok(_) => model
-                    .ui
-                    .notice
-                    .set_text("Links turned off. People already in keep access."),
+                Ok(_) => model.ui.notice.set_text("Link removed."),
                 Err(error) => model.ui.notice.set_text(&error),
             }
             dialog.close();

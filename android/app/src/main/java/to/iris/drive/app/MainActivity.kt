@@ -230,11 +230,11 @@ class MainActivity : ComponentActivity() {
                 onCreateShare = { sourcePath, displayName ->
                     createShareFromProviderPath(sourcePath, displayName)
                 },
-                onCreateShareLink = { shareId, role ->
-                    dispatch(NativeActions.createShareJoinLink(shareId, role))
+                onShareLink = { shareId, role, create, receive ->
+                    dispatch(NativeActions.shareJoinLink(shareId, role, create)) { receive(it.lastShareInvite) }
                 },
-                onDisableShareLinks = { shareId ->
-                    dispatch(NativeActions.disableShareJoinLinks(shareId))
+                onRemoveShareLink = { shareId, role ->
+                    dispatch(NativeActions.removeShareJoinLink(shareId, role))
                 },
                 onAcceptShareInvite = { invite ->
                     dispatch(NativeActions.acceptShareInvite(invite))
@@ -867,11 +867,12 @@ class MainActivity : ComponentActivity() {
                         sourcePath = "",
                         displayName = classification.optString("share_display_name"),
                         joinLink = uri.toString(),
+                        guest = classification.optBoolean("is_valid") && classification.optBoolean("guest"),
                     )
                 }
 
                 "iris_web" -> {
-                    openIrisWeb(classification.optString("local_open_url"))
+                    openIrisWebWhenReady(classification.optString("local_open_url"))
                 }
             }
         }
