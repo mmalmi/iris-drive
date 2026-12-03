@@ -125,4 +125,6 @@ test('preflightUmbrelPublication and dryRun publication validate repo and platfo
   assert.match(localRelease, /Promise\.all\(publishers\.map/, 'Final downstream publishers run concurrently')
   const dockerfile = readFileSync(new URL('../umbrel/Dockerfile', import.meta.url), 'utf8')
   assert.match(dockerfile, /^FROM --platform=\$BUILDPLATFORM node:24-bookworm@sha256:/m)
+  assert.match(dockerfile, /cargo build --release --locked -p iris-drive-web/)
+  assert.match(dockerfile, /ln -s \/usr\/local\/bin\/idrive-web \/usr\/local\/bin\/idrive/)
 })

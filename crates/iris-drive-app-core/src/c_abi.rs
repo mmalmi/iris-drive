@@ -263,6 +263,8 @@ pub extern "C" fn iris_drive_update_download_json(
 }
 
 mod browser;
+#[cfg(feature = "bundled-cli")]
+mod bundled_cli;
 mod mirrors;
 mod photo_backup;
 #[unsafe(no_mangle)]

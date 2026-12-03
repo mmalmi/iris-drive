@@ -62,6 +62,7 @@ pub unsafe extern "C" fn iris_drive_cli_main(
         parsed_args.push(OsString::from("idrive"));
     }
 
+    idrive::mark_bundled_runtime();
     if let Ok(code) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         idrive::run_cli_status_from_args(parsed_args)
     })) {

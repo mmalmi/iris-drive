@@ -4,6 +4,39 @@ Performance and integration experiments log. Omit identifying information
 (pubkeys, secrets, IPs, private hostnames, exact repo names, raw hashes)
 unless the user explicitly asks otherwise.
 
+## 2026-12-03 Multi-platform release artifact size optimization
+
+Release artifacts across all platforms were inflated by three shared causes: default unstripped `opt-level = 3` Rust builds without LTO, duplicated copies of the Rust runtime across co-packaged binaries (`idrive`, desktop shell / web server / FileProvider), and platform packaging defaults (disabled Android R8 shrinking, 70+ unused library locales, `UDZO` DMG compression, default LZMA2 dictionary on Windows).
+
+### Changes
+
+1. **Shared Rust release profile (`Cargo.toml`, `linux/Cargo.toml`)**: Enabled `opt-level = "s"`, `lto = "thin"`, `codegen-units = 1`, and `strip = "symbols"`, while keeping 18 leaf crypto crates (`aes`, `aes-gcm`, `aws-lc-sys`, `chacha20`, `chacha20poly1305`, `curve25519-dalek`, `ghash`, `hkdf`, `hmac`, `pbkdf2`, `poly1305`, `polyval`, `ring`, `scrypt`, `secp256k1`, `secp256k1-sys`, `sha2`, `x25519-dalek`) at `opt-level = 3`.
+2. **macOS**: Consolidated `iris-drive-app-core`, FileProvider JSON commands, and `idrive` CLI into one `libiris_drive_macos_core.dylib` under `Contents/Frameworks/`, replaced the bundled `idrive` copy with a tiny C launcher (`33 KB`) and removed the duplicate `idrive` binary from `IrisDriveFileProvider.appex`, enabled `DEAD_CODE_STRIPPING = YES` and `SWIFT_OPTIMIZATION_LEVEL = -Osize`, stripped Mach-O symbols, and switched DMG compression from `UDZO` to `ULMO`.
+3. **Android**: Enabled R8 minification (`isMinifyEnabled = true`), resource shrinking (`isShrinkResources = true`), `localeFilters += "en"`, excluded `DebugProbesKt.bin` and `kotlin-tooling-metadata.json`, added a `ViewModel` keep rule alongside `NativeCore`, and passed `-Wl,--pack-dyn-relocs=android` (API 23+ APS2 packed relocations; `minSdk = 26`) via `crates/iris-drive-app-core/build.rs`.
+4. **Umbrel**: Added `argv[0]` basename dispatch for `idrive` inside `idrive-web` before starting Tokio, so `umbrel/Dockerfile` builds and ships one binary (`/usr/local/bin/idrive-web`) plus a symlink `/usr/local/bin/idrive -> /usr/local/bin/idrive-web` instead of two Rust binaries.
+5. **Linux `.deb`**: Mirrored `[profile.release]` in `linux/Cargo.toml`, added `argv[0]` dispatch for `idrive` before GTK startup in `linux/src/main.rs`, and replaced the duplicate `/usr/bin/idrive` in the `.deb` with a small C launcher (`linux/launcher/idrive.c`) that execs sibling `iris-drive` while preserving `argv[0]` (standalone `idrive-*.tar.gz` remains GTK-free).
+6. **Windows**: Added an optional `bundled-cli` feature to `iris-drive-app-core` exporting `iris_drive_cli_main_os`, compiled a small C launcher (`windows/Launcher/idrive_launcher.c`) for Release `$PublishDir\idrive.exe` loading sibling `iris_drive_app_core.dll` (and smoke-tested `--version` during publish), added `<SatelliteResourceLanguages>en</SatelliteResourceLanguages>` (dropping 221 unused locale DLLs), and raised Inno Setup compression from `lzma2` to `lzma2/ultra64`.
+7. **iOS**: Added `DEAD_CODE_STRIPPING = YES` and `SWIFT_OPTIMIZATION_LEVEL = -Osize` in `ios/project.yml` Release configuration alongside the shared Rust release profile (retaining static linking so FileProvider and ShareExtension dead-strip unused Rust code and keep extension memory low).
+
+### Measured before/after (locally built on Apple Silicon vs v0.1.54 release baselines)
+
+| Artifact | Before (v0.1.54) | After | Reduction |
+| --- | ---: | ---: | ---: |
+| macOS `.dmg` | 138.0 MB (`UDZO`) | 14.8 MB (`ULMO`) | −89.3% (9.3×) |
+| macOS `.app.tar.gz` | 124.7 MB | 18.0 MB | −85.6% (6.9×) |
+| macOS `Iris Drive.app` on disk | 343 MiB | 41 MiB | −88.0% |
+| macOS standalone `idrive` tarball (raw) | 38.3 MB (98.2 MiB) | 17.1 MB (40 MiB) | −55.4% |
+| Android APK (`arm64-v8a`) | 137.47 MB | 43.32 MB | −68.5% (3.2×) |
+| Android `libiris_drive_app_core.so` | 121.19 MB | 35.25 MB | −70.9% |
+| Android DEX (compressed / raw) | 9.16 MB / 26.10 MB (3 files) | 1.76 MB / 3.73 MB (1 file) | −80.8% |
+| Android `resources.arsc` | 810.6 KB | 90.2 KB | −88.9% |
+| Android AAB (total / excl. `proguard.map`) | 53.21 MB / 53.21 MB | 23.44 MB / 20.15 MB | −56.0% / −62.1% |
+| iOS IPA `Payload/` (compressed) | 47.53 MB (archive-stripped) | 33.09 MB (pre-archive build) | −30.4% (more after archive strip) |
+| Umbrel Rust binaries (raw combined) | ~168 MB (2 binaries) | 45.13 MB (1 binary + symlink) | ~−73% |
+| Combined `app-core` + `bundled-cli` cdylib (host arm64) | 175.7 MiB (Windows 2-binary raw) | 40.69 MB (single cdylib) | ~−77% Rust payload |
+
+Linux `.deb` (previously 43.1 MB `data.tar.xz`, 171.5 MB installed across two Rust binaries) and Windows `.zip` / `-setup.exe` (previously 135.3 MB / 86 MB; 352 MB installed) are built on hosted Linux/Windows runners; end-to-end Linux `.deb` and Windows installer final byte counts will be recorded from the next hosted release build.
+
 ## 2026-12-02 Mobile folder listing
 
 The existing provider scaling probe compares listing the entire Drive with listing the browser’s root folder on the same local profile. The fixture has 1,100 files across 11 folders, including 1,000 photos. Across five warm reads in the host Rust test profile, the full provider response took a median of 144 ms. The browser returned the 11 root rows in a median of 97 ms. Both paths use the same merged Drive projection. These timings cover the provider call through JSON construction. Phone startup and screen rendering require a device measurement.

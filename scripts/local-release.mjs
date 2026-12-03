@@ -291,6 +291,25 @@ function linkOrCopyFile(sourcePath, destPath) {
   }
 }
 
+function stageLinuxDebLauncher({ env, dryRun }) {
+  const releaseDir = join(repoRoot, 'linux', 'target', 'release')
+  const destPath = join(releaseDir, 'idrive')
+  const args = [
+    '-O2', '-s',
+    `-ffile-prefix-map=${repoRoot}=/usr/src/iris-drive`,
+    `-fdebug-prefix-map=${repoRoot}=/usr/src/iris-drive`,
+    `-ffile-prefix-map=${os.homedir()}=/usr/src/home`,
+    `-fdebug-prefix-map=${os.homedir()}=/usr/src/home`,
+    join(repoRoot, 'linux', 'launcher', 'idrive.c'), '-o', destPath,
+  ]
+  if (!dryRun) mkdirSync(releaseDir, { recursive: true })
+  run('cc', args, { dryRun, env })
+  if (!dryRun) {
+    chmodSync(destPath, 0o755)
+    assertNoPrivateBuildMetadata([destPath], env, { repoRoot })
+  }
+}
+
 function stageLinuxDebBinary({ sourcePath, name, dryRun }) {
   const releaseDir = join(repoRoot, 'linux', 'target', 'release')
   const destPath = join(releaseDir, name)
@@ -751,7 +770,7 @@ function buildLinuxArtifacts({ env, tag, dryRun }) {
   )
   const linuxAppPath = join(sharedTargetDir, targetTriple, 'release', 'iris-drive')
   if (!dryRun) assertNoPrivateBuildMetadata([linuxAppPath], env, { repoRoot })
-  stageLinuxDebBinary({ sourcePath: cliPath, name: 'idrive', dryRun })
+  stageLinuxDebLauncher({ env, dryRun })
   stageLinuxDebBinary({ sourcePath: linuxAppPath, name: 'iris-drive', dryRun })
   const debPath = join(repoRoot, 'linux', 'target', 'debian', `iris-drive-${tag}-linux-x64.deb`)
   const debEnv = { ...env }

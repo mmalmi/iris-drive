@@ -1,7 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand};
@@ -98,24 +100,51 @@ const LOCAL_ROOT_AVAILABILITY_RETRY_DELAYS_MS: &[u64] = &[250, 500, 1_000, 2_000
 
 pub use drive::run_provider_args_json;
 
+static BUNDLED_RUNTIME: AtomicBool = AtomicBool::new(false);
+
+pub fn mark_bundled_runtime() {
+    BUNDLED_RUNTIME.store(true, Ordering::Relaxed);
+}
+
+#[must_use]
+pub fn is_bundled_runtime() -> bool {
+    BUNDLED_RUNTIME.load(Ordering::Relaxed)
+}
+
+#[must_use]
+pub fn invoked_as_idrive(argv0: Option<&OsStr>) -> bool {
+    argv0
+        .and_then(|value| Path::new(value).file_name())
+        .and_then(OsStr::to_str)
+        .is_some_and(|name| {
+            name.eq_ignore_ascii_case("idrive") || name.eq_ignore_ascii_case("idrive.exe")
+        })
+}
+
 #[cfg(windows)]
-pub fn main_entry() -> ExitCode {
+#[must_use]
+pub fn main_entry_status() -> u8 {
     std::thread::Builder::new()
         .name("idrive-main".to_string())
         .stack_size(8 * 1024 * 1024)
-        .spawn(|| ExitCode::from(run_cli_status_from_args(std::env::args_os())))
+        .spawn(|| run_cli_status_from_args(std::env::args_os()))
         .and_then(|handle| {
             handle
                 .join()
                 .map_err(|_| std::io::Error::other("idrive main thread panicked"))
         })
-        .unwrap_or(ExitCode::FAILURE)
+        .unwrap_or(1)
 }
 
 #[cfg(not(windows))]
 #[must_use]
+pub fn main_entry_status() -> u8 {
+    run_cli_status_from_args(std::env::args_os())
+}
+
+#[must_use]
 pub fn main_entry() -> ExitCode {
-    ExitCode::from(run_cli_status_from_args(std::env::args_os()))
+    ExitCode::from(main_entry_status())
 }
 
 #[allow(clippy::too_many_lines)]
@@ -308,12 +337,10 @@ fn cmd_install_cli(path: Option<PathBuf>, force: bool) -> Result<()> {
         return Ok(());
     }
 
-    if path.exists() && !force {
+    if path.symlink_metadata().is_ok() && !force {
         return Err(anyhow::anyhow!("{} already exists", path.display()));
     }
-    if path.exists() {
-        let metadata = std::fs::symlink_metadata(&path)
-            .with_context(|| format!("inspecting {}", path.display()))?;
+    if let Ok(metadata) = std::fs::symlink_metadata(&path) {
         if metadata.file_type().is_dir() {
             return Err(anyhow::anyhow!(
                 "refusing to overwrite directory {}",
@@ -337,25 +364,11 @@ fn cmd_install_cli(path: Option<PathBuf>, force: bool) -> Result<()> {
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |duration| duration.as_nanos());
     let temp_path = parent.join(format!(".idrive-install-{}-{nonce}", std::process::id()));
-    if temp_path.exists() {
+    if temp_path.symlink_metadata().is_ok() {
         let _ = std::fs::remove_file(&temp_path);
     }
 
-    std::fs::copy(&current_exe, &temp_path).with_context(|| {
-        format!(
-            "copying {} to {}",
-            current_exe.display(),
-            temp_path.display()
-        )
-    })?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mut permissions = std::fs::metadata(&temp_path)?.permissions();
-        permissions.set_mode(0o755);
-        std::fs::set_permissions(&temp_path, permissions)
-            .with_context(|| format!("marking {} executable", temp_path.display()))?;
-    }
+    install_cli_target(&current_exe, &temp_path, parent)?;
     std::fs::rename(&temp_path, &path)
         .with_context(|| format!("moving {} into {}", temp_path.display(), path.display()))?;
     println!(
@@ -365,6 +378,62 @@ fn cmd_install_cli(path: Option<PathBuf>, force: bool) -> Result<()> {
             "path": path.display().to_string(),
         })
     );
+    Ok(())
+}
+
+fn install_cli_target(current_exe: &Path, temp_path: &Path, target_parent: &Path) -> Result<()> {
+    if is_bundled_runtime() {
+        #[cfg(unix)]
+        {
+            let _ = target_parent;
+            let link_target = current_exe
+                .parent()
+                .map(|dir| dir.join("idrive"))
+                .filter(|candidate| candidate.is_file())
+                .unwrap_or_else(|| current_exe.to_path_buf());
+            std::os::unix::fs::symlink(&link_target, temp_path).with_context(|| {
+                format!(
+                    "linking {} to {}",
+                    link_target.display(),
+                    temp_path.display()
+                )
+            })?;
+            return Ok(());
+        }
+        #[cfg(windows)]
+        {
+            let same_dir = current_exe
+                .parent()
+                .and_then(|src| std::fs::canonicalize(src).ok())
+                .zip(std::fs::canonicalize(target_parent).ok())
+                .is_some_and(|(src, dst)| src == dst);
+            if !same_dir {
+                let dir = current_exe
+                    .parent()
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_else(|| current_exe.display().to_string());
+                return Err(anyhow::anyhow!(
+                    "bundled idrive.exe depends on sibling iris_drive_app_core.dll; add {dir} to PATH or install the standalone idrive archive"
+                ));
+            }
+        }
+    }
+
+    std::fs::copy(current_exe, temp_path).with_context(|| {
+        format!(
+            "copying {} to {}",
+            current_exe.display(),
+            temp_path.display()
+        )
+    })?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut permissions = std::fs::metadata(temp_path)?.permissions();
+        permissions.set_mode(0o755);
+        std::fs::set_permissions(temp_path, permissions)
+            .with_context(|| format!("marking {} executable", temp_path.display()))?;
+    }
     Ok(())
 }
 
@@ -725,5 +794,17 @@ mod daemon_lock_tests {
             CONFLICT_STATUS_PATH_CAP + 1
         );
         assert_eq!(status["overflow_paths"][0]["cap"], CONFLICT_STATUS_PATH_CAP);
+    }
+
+    #[test]
+    fn invoked_as_idrive_matches_cli_basenames_only() {
+        use std::ffi::OsStr;
+        assert!(invoked_as_idrive(Some(OsStr::new("idrive"))));
+        assert!(invoked_as_idrive(Some(OsStr::new("/usr/local/bin/idrive"))));
+        assert!(invoked_as_idrive(Some(OsStr::new("idrive.exe"))));
+        assert!(invoked_as_idrive(Some(OsStr::new("IDRIVE.EXE"))));
+        assert!(!invoked_as_idrive(Some(OsStr::new("idrive-web"))));
+        assert!(!invoked_as_idrive(Some(OsStr::new("/usr/bin/iris-drive"))));
+        assert!(!invoked_as_idrive(None));
     }
 }

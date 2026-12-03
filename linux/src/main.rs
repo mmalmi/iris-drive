@@ -185,6 +185,11 @@ enum TrayCommand {
 }
 
 fn main() -> glib::ExitCode {
+    if idrive::invoked_as_idrive(std::env::args_os().next().as_deref()) {
+        idrive::mark_bundled_runtime();
+        return glib::ExitCode::from(i32::from(idrive::main_entry_status()));
+    }
+
     let app = adw::Application::builder()
         .application_id(APP_ID)
         .flags(gio::ApplicationFlags::HANDLES_OPEN | gio::ApplicationFlags::HANDLES_COMMAND_LINE)

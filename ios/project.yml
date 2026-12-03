@@ -22,6 +22,11 @@ settings:
     IRIS_DRIVE_IOS_UI_TESTS_BUNDLE_ID: fi.siriusbusiness.drive.UITests
     IRIS_DRIVE_IOS_APP_GROUP_IDENTIFIER: group.fi.siriusbusiness.drive
     IRIS_DRIVE_IOS_BACKGROUND_SYNC_TASK_IDENTIFIER: fi.siriusbusiness.drive.background-sync
+  configs:
+    Release:
+      DEAD_CODE_STRIPPING: YES
+      SWIFT_COMPILATION_MODE: wholemodule
+      SWIFT_OPTIMIZATION_LEVEL: -Osize
 
 targets:
   IrisDriveIOS:
