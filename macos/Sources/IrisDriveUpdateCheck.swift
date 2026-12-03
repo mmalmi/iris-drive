@@ -30,58 +30,100 @@ struct IrisDriveUpdateCheck {
     }
 }
 
-/// One step of an update install, worded by the core. The app only renders it.
-struct IrisDriveUpdateProgress: Equatable {
-    var stage = "idle"
-    var text = ""
-    var fraction: Double?
+/// The install steps as the core words them. The shell only renders this.
+struct DesktopUpdateView: Decodable, Equatable {
+    var step = "idle"
     var active = false
-    /// Replaces the update offer with this step.
-    var shown = false
-    var canRetry = false
+    var busy = false
+    var title = ""
+    var detail = ""
+    var progress: Double?
+    var primaryAction = "install"
+    var primaryLabel = "Install"
+    var secondaryAction = ""
+    var secondaryLabel = ""
+    var quit = false
+    var downloadPath = ""
 
-    static let idle = IrisDriveUpdateProgress()
+    static let idle = DesktopUpdateView()
 
     init() {}
 
-    init(_ json: [String: Any]) {
-        stage = json["stage"] as? String ?? "idle"
-        text = json["text"] as? String ?? ""
-        fraction = (json["fraction"] as? NSNumber)?.doubleValue
-        active = json["active"] as? Bool ?? false
-        shown = json["shown"] as? Bool ?? false
-        canRetry = json["can_retry"] as? Bool ?? false
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        step = try container.decodeIfPresent(String.self, forKey: .step) ?? step
+        active = try container.decodeIfPresent(Bool.self, forKey: .active) ?? false
+        busy = try container.decodeIfPresent(Bool.self, forKey: .busy) ?? false
+        title = try container.decodeIfPresent(String.self, forKey: .title) ?? ""
+        detail = try container.decodeIfPresent(String.self, forKey: .detail) ?? ""
+        progress = try container.decodeIfPresent(Double.self, forKey: .progress)
+        primaryAction = try container.decodeIfPresent(String.self, forKey: .primaryAction) ?? ""
+        primaryLabel = try container.decodeIfPresent(String.self, forKey: .primaryLabel) ?? ""
+        secondaryAction = try container.decodeIfPresent(String.self, forKey: .secondaryAction) ?? ""
+        secondaryLabel = try container.decodeIfPresent(String.self, forKey: .secondaryLabel) ?? ""
+        quit = try container.decodeIfPresent(Bool.self, forKey: .quit) ?? false
+        downloadPath = try container.decodeIfPresent(String.self, forKey: .downloadPath) ?? ""
+    }
+
+    var isFailed: Bool {
+        step == "failed"
+    }
+
+    var isDone: Bool {
+        step == "updated" || step == "up_to_date"
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case step, active, busy, title, detail, progress, primaryAction, primaryLabel
+        case secondaryAction, secondaryLabel, quit, downloadPath
     }
 }
 
-/// The install step as the core words it; after a failure, the reason and Try Again.
-struct IrisDriveUpdateProgressRow: View {
-    let progress: IrisDriveUpdateProgress
-    let retry: () -> Void
+/// The install step, its detail and actions, as the core words them.
+struct DesktopUpdateProgressRow: View {
+    let view: DesktopUpdateView
+    let checking: Bool
+    let performAction: (String) -> Void
 
     var body: some View {
-        HStack(spacing: 10) {
-            if progress.canRetry {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
-            } else if progress.active {
-                ProgressView()
-                    .controlSize(.small)
-            } else {
-                Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(.green)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                if view.isFailed {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                } else if view.isDone {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
+                } else if view.busy && view.progress == nil {
+                    ProgressView()
+                        .controlSize(.small)
+                }
+                Text(view.title)
+                    .font(.callout)
+                if view.busy, let progress = view.progress {
+                    ProgressView(value: progress)
+                        .progressViewStyle(.linear)
+                        .frame(maxWidth: 220)
+                }
+                Spacer()
+                if !view.secondaryAction.isEmpty {
+                    Button(view.secondaryLabel) {
+                        performAction(view.secondaryAction)
+                    }
+                }
+                if !view.busy && !view.primaryAction.isEmpty {
+                    Button(view.primaryLabel) {
+                        performAction(view.primaryAction)
+                    }
+                    .disabled(checking)
+                }
             }
-            Text(progress.text)
-                .font(.callout)
-                .lineLimit(2)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if let fraction = progress.fraction {
-                ProgressView(value: fraction)
-                    .frame(width: 140)
-            }
-            if progress.canRetry {
-                Button("Try Again", action: retry)
+            if !view.detail.isEmpty {
+                Text(view.detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                    .lineLimit(3)
             }
         }
     }

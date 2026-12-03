@@ -278,8 +278,23 @@ pub extern "C" fn iris_drive_mirror_json(
 
 mod provider;
 pub use provider::*;
-mod update_progress;
-pub use update_progress::*;
+
+/// Run a desktop update action (`view`, `resume`, `install`, `retry` or a
+/// fallback) and return the view JSON for the shell to render.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[unsafe(no_mangle)]
+pub extern "C" fn iris_drive_desktop_update_json(
+    action: *const c_char,
+    request_json: *const c_char,
+) -> *mut c_char {
+    let action = c_string_lossy(action);
+    let request_json = c_string_lossy(request_json);
+    let json = std::panic::catch_unwind(|| {
+        crate::desktop_update::desktop_update_json(&action, &request_json)
+    })
+    .unwrap_or_else(|_| "{}".to_string());
+    into_c_string(&json)
+}
 
 #[unsafe(no_mangle)]
 pub extern "C" fn iris_drive_share_stage_file_json(

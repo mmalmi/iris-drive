@@ -27,4 +27,19 @@ do {
 } catch {
     precondition(error.localizedDescription == "No current peer observation")
 }
+
+let downloadingJson = """
+{"step":"downloading","active":true,"busy":true,"title":"Downloading v0.1.55… 55%","detail":"38 MB of 69 MB","progress":0.55,"primaryAction":"","primaryLabel":"","secondaryAction":"","secondaryLabel":"","quit":false,"downloadPath":""}
+"""
+let downloading = try JSONDecoder().decode(DesktopUpdateView.self, from: Data(downloadingJson.utf8))
+precondition(downloading.active && downloading.busy && !downloading.isFailed)
+precondition(downloading.title == "Downloading v0.1.55… 55%" && downloading.detail == "38 MB of 69 MB")
+precondition(downloading.progress == 0.55)
+
+let failedJson = """
+{"step":"failed","active":true,"busy":false,"title":"Couldn't install the update.","detail":"Administrator install was cancelled","progress":null,"primaryAction":"retry","primaryLabel":"Retry","secondaryAction":"show_file","secondaryLabel":"Show in Finder","quit":false,"downloadPath":"/tmp/Iris Drive.app"}
+"""
+let failedView = try JSONDecoder().decode(DesktopUpdateView.self, from: Data(failedJson.utf8))
+precondition(failedView.isFailed && failedView.primaryLabel == "Retry" && failedView.secondaryLabel == "Show in Finder")
+
 print("APPLE_STATUS_TESTS_OK")

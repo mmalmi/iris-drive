@@ -14,28 +14,21 @@ pub(crate) fn build_ui(app: &adw::Application, present: bool) {
     header.set_title_widget(Some(&adw::WindowTitle::new("Iris Drive", "")));
     root.append(&header);
 
-    let update_bar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let update_bar = gtk::Box::new(gtk::Orientation::Horizontal, 12);
     update_bar.add_css_class("iris-update-bar");
     update_bar.set_margin_top(8);
     update_bar.set_margin_bottom(8);
     update_bar.set_margin_start(18);
     update_bar.set_margin_end(18);
+    update_bar.set_valign(gtk::Align::Center);
     update_bar.set_visible(false);
-    let update_label = gtk::Label::new(Some(""));
-    update_label.set_xalign(0.0);
-    update_label.set_hexpand(true);
     let update_auto_check = gtk::CheckButton::with_label("Check automatically");
-    let update_auto_install = gtk::CheckButton::with_label("Install automatically");
-    let update_install_button =
-        action_button("folder-download-symbolic", "Download", "Download update");
-    let update_progress = gtk::ProgressBar::new();
-    update_progress.set_valign(gtk::Align::Center);
-    update_progress.set_width_request(140);
-    update_progress.set_pulse_step(0.1);
-    update_progress.set_visible(false);
-    update_bar.append(&update_label);
-    update_bar.append(&update_progress);
-    update_bar.append(&update_install_button);
+    let update_auto_download = gtk::CheckButton::with_label("Download automatically");
+    let update_download_button = action_button(
+        "folder-download-symbolic",
+        "Download update",
+        "Download update",
+    );
     root.append(&update_bar);
 
     let folder_button = action_button(
@@ -372,13 +365,19 @@ pub(crate) fn build_ui(app: &adw::Application, present: bool) {
         "Check Updates",
         "Check for updates",
     );
+    let update_actions_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    update_actions_row.append(&update_check_button);
+    update_actions_row.append(&update_download_button);
+    let update_settings_progress = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    update_settings_progress.set_visible(false);
     let update_status = gtk::Label::new(None);
     update_status.add_css_class("iris-muted");
     update_status.set_xalign(0.0);
     update_status.set_wrap(true);
     settings_page.append(&update_auto_check);
-    settings_page.append(&update_auto_install);
-    settings_page.append(&update_check_button);
+    settings_page.append(&update_auto_download);
+    settings_page.append(&update_actions_row);
+    settings_page.append(&update_settings_progress);
     settings_page.append(&update_status);
     let recovery_phrase_button = action_button(
         "dialog-password-symbolic",
@@ -454,6 +453,7 @@ pub(crate) fn build_ui(app: &adw::Application, present: bool) {
     root.append(&shell);
     window.set_content(Some(&root));
 
+    let update_preferences = updater::load_preferences(&update_preferences_path());
     let (update_sender, update_receiver) = mpsc::channel();
     let (backup_check_sender, backup_check_receiver) = mpsc::channel();
     let model = Rc::new(AppModel {
@@ -461,12 +461,11 @@ pub(crate) fn build_ui(app: &adw::Application, present: bool) {
         ui: Ui {
             sidebar,
             update_bar,
-            update_label,
             update_auto_check,
-            update_auto_install,
-            update_install_button,
-            update_progress,
+            update_auto_download,
+            update_download_button,
             update_check_button,
+            update_settings_progress,
             update_status,
             setup,
             stack,
@@ -536,8 +535,9 @@ pub(crate) fn build_ui(app: &adw::Application, present: bool) {
         tray_available: Cell::new(false),
         settings_refreshing: Cell::new(false),
         update: RefCell::new(updater::UpdateState {
-            auto_check: read_auto_check_updates(),
-            auto_install: read_auto_install_updates(),
+            auto_check: update_preferences.auto_check,
+            auto_download: update_preferences.auto_download,
+            downloaded: update_preferences.downloaded,
             ..updater::UpdateState::default()
         }),
         update_policy: RefCell::new(UpdateAutoCheckPolicy::new(Duration::from_secs(
@@ -712,13 +712,13 @@ pub(crate) fn build_ui(app: &adw::Application, present: bool) {
         });
     }
     {
-        let button = model.ui.update_auto_install.clone();
+        let button = model.ui.update_auto_download.clone();
         let model = Rc::clone(&model);
         button.connect_toggled(move |button| {
             if model.settings_refreshing.get() {
                 return;
             }
-            set_auto_install_updates(&model, button.is_active());
+            set_auto_download_updates(&model, button.is_active());
         });
     }
     {
@@ -727,9 +727,9 @@ pub(crate) fn build_ui(app: &adw::Application, present: bool) {
         button.connect_clicked(move |_| check_updates(&model, true));
     }
     {
-        let button = model.ui.update_install_button.clone();
+        let button = model.ui.update_download_button.clone();
         let model = Rc::clone(&model);
-        button.connect_clicked(move |_| download_update(&model));
+        button.connect_clicked(move |_| run_update_action(&model, ACTION_INSTALL));
     }
     {
         let button = model.ui.recovery_phrase_button.clone();
@@ -751,6 +751,7 @@ pub(crate) fn build_ui(app: &adw::Application, present: bool) {
                 return glib::ControlFlow::Break;
             }
             drain_backup_check_events(&model);
+            drain_update_events(&model);
             glib::ControlFlow::Continue
         });
     }
@@ -764,7 +765,6 @@ pub(crate) fn build_ui(app: &adw::Application, present: bool) {
             if model.ui.main_view.is_visible() {
                 refresh(&model);
             }
-            drain_update_events(&model);
             check_updates_if_due(&model);
             glib::ControlFlow::Continue
         });

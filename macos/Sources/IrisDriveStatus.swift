@@ -18,11 +18,10 @@ final class IrisDriveStatus: ObservableObject {
     @Published var localNhashResolverEnabled = true
     @Published var launchOnStartup = true
     @Published var updateChecking = false
-    @Published var updateInstalling = false
     @Published var updateAvailable = false
     @Published var updateVersion = ""
     @Published var updateStatus = ""
-    @Published var updateProgress = IrisDriveUpdateProgress.idle
+    @Published var updateView = DesktopUpdateView.idle
     @Published var lastSuccessfulUpdateCheck: Date?
     @Published var openingFinder = false
     @Published var finderOpenError: String?
@@ -95,7 +94,22 @@ final class IrisDriveStatus: ObservableObject {
         return snapshotURL
     }
 
+    var updateInstalling: Bool {
+        updateView.busy
+    }
+
+    var updateBannerVisible: Bool {
+        updateAvailable || updateView.active
+    }
+
+    var updateInstallEnabled: Bool {
+        updateAvailable && !updateChecking && !updateInstalling
+    }
+
     var updateStripeText: String {
+        if updateView.active {
+            return updateView.title
+        }
         let version = updateVersion.isEmpty ? "update" : updateVersion
         let current = appVersionText
         return current.isEmpty

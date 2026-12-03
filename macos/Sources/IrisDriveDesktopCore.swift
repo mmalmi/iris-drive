@@ -58,22 +58,10 @@ private func irisDriveUpdateCheckJson(
     _ mode: UnsafePointer<CChar>
 ) -> UnsafeMutablePointer<CChar>?
 
-@_silgen_name("iris_drive_update_download_json")
-private func irisDriveUpdateDownloadJson(
-    _ dataDir: UnsafePointer<CChar>,
-    _ currentVersion: UnsafePointer<CChar>,
-    _ mode: UnsafePointer<CChar>,
-    _ downloadDir: UnsafePointer<CChar>
-) -> UnsafeMutablePointer<CChar>?
-
-@_silgen_name("iris_drive_update_progress_json")
-private func irisDriveUpdateProgressJson(_ dataDir: UnsafePointer<CChar>) -> UnsafeMutablePointer<CChar>?
-
-@_silgen_name("iris_drive_update_report_stage_json")
-private func irisDriveUpdateReportStageJson(
-    _ dataDir: UnsafePointer<CChar>,
-    _ stage: UnsafePointer<CChar>,
-    _ reason: UnsafePointer<CChar>
+@_silgen_name("iris_drive_desktop_update_json")
+private func irisDriveDesktopUpdateJson(
+    _ action: UnsafePointer<CChar>?,
+    _ requestJson: UnsafePointer<CChar>?
 ) -> UnsafeMutablePointer<CChar>?
 
 @_silgen_name("iris_drive_provider_list_json")
@@ -228,58 +216,28 @@ final class IrisDriveDesktopCore {
         return payload
     }
 
-    static func updateDownload(
+    /// Run an update action in the core (`view`, `resume`, `install`, `retry` or
+    /// a fallback such as `show_file`) and return what to show.
+    static func desktopUpdate(
+        _ action: String,
         dataDir: String,
-        currentVersion: String,
-        mode: String = "app",
-        downloadDir: String
-    ) -> [String: Any] {
-        let json = dataDir.withCString { dataDirPointer in
-            currentVersion.withCString { versionPointer in
-                mode.withCString { modePointer in
-                    downloadDir.withCString { downloadDirPointer in
-                        takeString(irisDriveUpdateDownloadJson(
-                            dataDirPointer,
-                            versionPointer,
-                            modePointer,
-                            downloadDirPointer
-                        ))
-                    }
-                }
+        currentVersion: String
+    ) -> DesktopUpdateView {
+        let request = (try? JSONSerialization.data(withJSONObject: [
+            "currentVersion": currentVersion,
+            "dataDir": dataDir,
+        ])).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+        let json = action.withCString { actionPointer in
+            request.withCString { requestPointer in
+                takeString(irisDriveDesktopUpdateJson(actionPointer, requestPointer))
             }
         }
         guard let data = json.data(using: .utf8),
-              let payload = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+              let view = try? JSONDecoder().decode(DesktopUpdateView.self, from: data)
         else {
-            return ["error": "native updater returned invalid JSON"]
+            return DesktopUpdateView.idle
         }
-        return payload
-    }
-
-    /// The current install step for this profile, as the core words it.
-    static func updateProgress(dataDir: String) -> [String: Any] {
-        jsonObject(dataDir.withCString { takeString(irisDriveUpdateProgressJson($0)) })
-    }
-
-    /// Record a step only the app can take (installing, restarting, failed).
-    static func reportUpdateStage(dataDir: String, stage: String, reason: String = "") -> [String: Any] {
-        let json = dataDir.withCString { dataDirPointer in
-            stage.withCString { stagePointer in
-                reason.withCString { reasonPointer in
-                    takeString(irisDriveUpdateReportStageJson(dataDirPointer, stagePointer, reasonPointer))
-                }
-            }
-        }
-        return jsonObject(json)
-    }
-
-    private static func jsonObject(_ json: String) -> [String: Any] {
-        guard let data = json.data(using: .utf8),
-              let payload = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-        else {
-            return [:]
-        }
-        return payload
+        return view
     }
 
     static func providerList(dataDir: String) -> [String: Any] {

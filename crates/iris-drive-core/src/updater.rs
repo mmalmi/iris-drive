@@ -2,17 +2,17 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use hashtree_updater::{
-    DownloadCallback, DownloadEvent, DownloadOptions, HashtreeUpdater, ProductAssetPolicy,
-    ProductUpdateSelection, PubsubRootResolver, SecurePubsubBlossomConfig, UpdateEventCache,
-    UpdateRef, UpdateStore, build_secure_pubsub_store_updater, build_update_store,
-    current_archive_target, dedupe_nonempty, env_csv, platform_app_asset_suffixes,
-    preferred_product_asset, product_result_from_selection, select_product_update,
-    selected_download_path, update_ref_from_override, write_downloaded_asset,
-};
 pub use hashtree_updater::{
-    ProductUpdateMode, ProductUpdateResult, SECURE_SOURCE_NAME, UpdateAsset, UpdateAutoCheckPolicy,
-    UpdateManifest,
+    DownloadCallback, DownloadEvent, ProductUpdateMode, ProductUpdateResult, SECURE_SOURCE_NAME,
+    UpdateAsset, UpdateAutoCheckPolicy, UpdateManifest,
+};
+use hashtree_updater::{
+    DownloadOptions, HashtreeUpdater, ProductAssetPolicy, ProductUpdateSelection,
+    PubsubRootResolver, SecurePubsubBlossomConfig, UpdateEventCache, UpdateRef, UpdateStore,
+    build_secure_pubsub_store_updater, build_update_store, current_archive_target, dedupe_nonempty,
+    env_csv, platform_app_asset_suffixes, preferred_product_asset, product_result_from_selection,
+    select_product_update, selected_download_path, update_ref_from_override,
+    write_downloaded_asset,
 };
 
 use crate::config::{AppConfig, DEFAULT_BLOSSOM_SERVERS};
@@ -20,11 +20,9 @@ use crate::config::{AppConfig, DEFAULT_BLOSSOM_SERVERS};
 type PeerUpdateSelection = ProductUpdateSelection<PubsubRootResolver, UpdateStore>;
 type PeerUpdateUpdater = HashtreeUpdater<PubsubRootResolver, UpdateStore>;
 
-pub mod progress;
 pub(crate) mod pubsub;
 use crate::paths::config_path_in;
 use crate::update_announcement::{load_update_event_cache, persist_update_event_cache};
-use progress::{UpdateProgress, UpdateStage, report_update_progress, update_progress};
 
 pub const HTREE_UPDATE_REF: &str = "htree://npub1xdhnr9mrv47kkrn95k6cwecearydeh8e895990n3acntwvmgk2dsdeeycm/releases%2Firis-drive/latest";
 
@@ -33,6 +31,9 @@ const UPDATE_CONNECT_TIMEOUT_SECS: u64 = 4;
 const UPDATE_MESH_JOIN_TIMEOUT_SECS: u64 = 15;
 const UPDATE_MANIFEST_TIMEOUT_SECS: u64 = 8;
 const UPDATE_DOWNLOAD_TIMEOUT_SECS: u64 = 180;
+/// Hashtree stores files in 2 MiB chunks. Smaller progress reads would fetch
+/// each chunk several times.
+const UPDATE_PROGRESS_CHUNK: u64 = 2 * 1024 * 1024;
 
 fn update_mesh_join_timeout() -> Duration {
     #[cfg(test)]
@@ -158,33 +159,61 @@ pub async fn download_product_update(
     config: ProductUpdateConfig,
     download_dir: Option<&Path>,
 ) -> Result<ProductUpdateResult> {
-    // A profile's install press is reported step by step for its app to show.
-    let reporter = config.config_dir.clone();
-    let report = |progress: UpdateProgress| {
-        if let Some(directory) = reporter.as_deref() {
-            report_update_progress(directory, progress);
-        }
-    };
-    report(UpdateProgress::new(UpdateStage::FindingRelease, ""));
-    let result = async {
-        let selection = select_update(current_version, mode, config).await?;
-        report(UpdateProgress::new(
-            UpdateStage::FindingRelease,
-            &selection.tag,
-        ));
-        let destination = download_selection(&selection, download_dir, reporter.as_deref()).await?;
-        Ok(result_from_selection(
-            current_version,
-            &selection,
-            Some(&destination),
-        ))
-    }
-    .await;
-    if let (Err(error), Some(directory)) = (&result, reporter.as_deref()) {
-        let tag = update_progress(directory).tag;
-        report(UpdateProgress::failed(&tag, &format!("{error:#}")));
-    }
-    result
+    let selection = select_update(current_version, mode, config).await?;
+    let destination = download_selection(&selection, download_dir, None).await?;
+    Ok(result_from_selection(
+        current_version,
+        &selection,
+        Some(&destination),
+    ))
+}
+
+/// The signed desktop app release chosen for an install.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VerifiedAppRelease {
+    pub tag: String,
+    pub asset: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum VerifiedAppDownload {
+    UpToDate {
+        tag: String,
+    },
+    Downloaded {
+        release: VerifiedAppRelease,
+        path: PathBuf,
+    },
+}
+
+/// Resolve the signed app release over the mesh, then download it with byte
+/// progress. `on_found` runs before any asset bytes are read.
+pub fn download_verified_app_update_blocking(
+    current_version: &str,
+    config: ProductUpdateConfig,
+    download_dir: Option<&Path>,
+    on_found: Box<dyn FnOnce(&VerifiedAppRelease) + Send>,
+    on_event: DownloadCallback,
+) -> Result<VerifiedAppDownload> {
+    let current_version = current_version.to_owned();
+    let download_dir = download_dir.map(Path::to_path_buf);
+    on_update_thread(move || {
+        let runtime = update_runtime()?;
+        runtime.block_on(async move {
+            let selection = select_update(&current_version, ProductUpdateMode::App, config).await?;
+            if !selection.update_available {
+                return Ok(VerifiedAppDownload::UpToDate { tag: selection.tag });
+            }
+            let release = VerifiedAppRelease {
+                tag: selection.tag.clone(),
+                asset: selection.asset.name.clone(),
+            };
+            on_found(&release);
+            let path =
+                download_selection(&selection, download_dir.as_deref(), Some(on_event)).await?;
+            Ok(VerifiedAppDownload::Downloaded { release, path })
+        })
+    })
 }
 
 async fn select_update(
@@ -318,10 +347,17 @@ fn blossom_read_servers(config: &ProductUpdateConfig) -> Vec<String> {
     dedupe_nonempty(servers)
 }
 
+fn update_download_options() -> DownloadOptions {
+    DownloadOptions {
+        progress_chunk: Some(UPDATE_PROGRESS_CHUNK),
+        ..DownloadOptions::default()
+    }
+}
+
 async fn download_selection(
     selection: &PeerUpdateSelection,
     download_dir: Option<&Path>,
-    reporter: Option<&Path>,
+    on_event: Option<DownloadCallback>,
 ) -> Result<PathBuf> {
     let workspace = create_update_workspace(download_dir)?;
     let destination = selected_download_path(
@@ -331,11 +367,7 @@ async fn download_selection(
     )?;
     let downloaded = selection
         .updater
-        .download(
-            &selection.check,
-            DownloadOptions::default(),
-            reporter.map(|directory| download_reporter(directory, &selection.tag)),
-        )
+        .download(&selection.check, update_download_options(), on_event)
         .await
         .with_context(|| {
             format!(
@@ -343,36 +375,9 @@ async fn download_selection(
                 selection.asset.name
             )
         })?;
-    // Every chunk was checked against its hash; this writes the checked file.
-    if let Some(directory) = reporter {
-        report_update_progress(
-            directory,
-            UpdateProgress::new(UpdateStage::Verifying, &selection.tag),
-        );
-    }
     write_downloaded_asset(&destination, &downloaded.bytes)?;
     let _ = workspace.keep();
     Ok(destination)
-}
-
-fn download_reporter(directory: &Path, tag: &str) -> DownloadCallback {
-    let directory = directory.to_owned();
-    let tag = tag.to_owned();
-    let total = std::sync::atomic::AtomicU64::new(0);
-    std::sync::Arc::new(move |event: DownloadEvent| {
-        if let DownloadEvent::Started {
-            content_length: Some(length),
-        } = event
-        {
-            total.store(length, std::sync::atomic::Ordering::Relaxed);
-        }
-        let known =
-            Some(total.load(std::sync::atomic::Ordering::Relaxed)).filter(|total| *total > 0);
-        report_update_progress(
-            &directory,
-            UpdateProgress::from_download_event(&tag, &event, known),
-        );
-    })
 }
 
 /// Create a unique, private directory for verified update files.
@@ -640,6 +645,35 @@ mod tests {
         assert!(version_is_newer("v0.2.28", "0.2.27"));
         assert!(!version_is_newer("v0.2.27", "0.2.27"));
         assert!(!version_is_newer("v0.2.26", "0.2.27"));
+    }
+
+    #[test]
+    fn progress_reads_match_two_mib_hashtree_chunks() {
+        assert_eq!(
+            update_download_options().progress_chunk,
+            Some(2 * 1024 * 1024)
+        );
+    }
+
+    #[test]
+    fn verified_app_download_rejects_invalid_signed_reference_immediately() {
+        let destination = tempfile::tempdir().unwrap();
+        let config = ProductUpdateConfig {
+            update_ref: Some("not-a-signed-update-reference".to_string()),
+            ..ProductUpdateConfig::default()
+        };
+        let found = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let found_flag = std::sync::Arc::clone(&found);
+        let result = download_verified_app_update_blocking(
+            "0.0.0",
+            config,
+            Some(destination.path()),
+            Box::new(move |_| found_flag.store(true, std::sync::atomic::Ordering::SeqCst)),
+            std::sync::Arc::new(|_| {}),
+        );
+        assert!(result.is_err());
+        assert!(!found.load(std::sync::atomic::Ordering::SeqCst));
+        assert_eq!(std::fs::read_dir(destination.path()).unwrap().count(), 0);
     }
 
     #[test]

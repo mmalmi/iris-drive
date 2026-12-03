@@ -11,6 +11,7 @@
     <Color x:Key="IrisBorderColor">#D7DDD8</Color>
     <Color x:Key="IrisAccentColor">#276EF1</Color>
     <Color x:Key="IrisSuccessColor">#1F8A5B</Color>
+    <Color x:Key="IrisWarnColor">#C97A00</Color>
 
     <SolidColorBrush x:Key="IrisWindowBrush" Color="{StaticResource IrisWindowColor}" />
     <SolidColorBrush x:Key="IrisPanelBrush" Color="{StaticResource IrisPanelColor}" />
@@ -20,6 +21,7 @@
     <SolidColorBrush x:Key="IrisBorderBrush" Color="{StaticResource IrisBorderColor}" />
     <SolidColorBrush x:Key="IrisAccentBrush" Color="{StaticResource IrisAccentColor}" />
     <SolidColorBrush x:Key="IrisSuccessBrush" Color="{StaticResource IrisSuccessColor}" />
+    <SolidColorBrush x:Key="IrisWarnBrush" Color="{StaticResource IrisWarnColor}" />
 
     <Style TargetType="{x:Type Window}">
       <Setter Property="FontFamily" Value="Segoe UI" />
