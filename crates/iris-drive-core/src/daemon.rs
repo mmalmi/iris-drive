@@ -267,12 +267,15 @@ impl Daemon {
             return Ok(None);
         }
 
-        let merged = crate::primary_merged_root(&self.tree, &self.config).await?;
+        let merged = Box::pin(crate::primary_merged_root(&self.tree, &self.config)).await?;
         if let Some(current) = drive.app_key_roots.get(&account.app_key_pubkey) {
             let current_cid =
                 Cid::parse(&current.root_cid).map_err(|e| DaemonError::Store(e.to_string()))?;
-            let current_visible =
-                crate::indexer::filter_ignored_entries_from_root(&self.tree, &current_cid).await?;
+            let current_visible = Box::pin(crate::indexer::filter_ignored_entries_from_root(
+                &self.tree,
+                &current_cid,
+            ))
+            .await?;
             if current_visible == merged.root_cid
                 && current_root_observes_drive_roots(&self.tree, &current_cid, &account, &drive)
                     .await?
@@ -281,7 +284,7 @@ impl Daemon {
             }
         }
 
-        self.import_visible_root_local_only(merged.root_cid)
+        Box::pin(self.import_visible_root_local_only(merged.root_cid))
             .await
             .map(Some)
     }
@@ -361,14 +364,14 @@ impl Daemon {
         }
         self.ensure_drive_for_import(drive_id)?;
         let (root, tombstone_base_root) = if drive_id == PRIMARY_DRIVE_ID {
-            crate::shared_content::route_shared_edits(
+            Box::pin(crate::shared_content::route_shared_edits(
                 &self.tree,
                 &self.config_dir,
                 &mut self.config,
                 root,
                 tombstone_base_root,
                 local_only,
-            )
+            ))
             .await
             .map_err(|error| DaemonError::Store(error.to_string()))?
         } else {
@@ -458,14 +461,14 @@ impl Daemon {
             .await?;
         let import_root = if let Some(tombstone_base_root) = tombstone_base_root.as_ref() {
             let phase = std::time::Instant::now();
-            let delta = local_visible_root_for_mount_import(
+            let delta = Box::pin(local_visible_root_for_mount_import(
                 &self.tree,
                 &root,
                 previous_delta_root.as_ref(),
                 tombstone_base_root,
                 projection_root.as_ref(),
                 tombstone_paths,
-            )
+            ))
             .await?;
             let mut import_root = delta.root;
             if let Some(mask) = local_only_tombstone_mask.as_ref() {
@@ -488,7 +491,7 @@ impl Daemon {
             .map_or(tombstone_paths, Some);
         let root_cid = if let Some(tombstone_base_root) = tombstone_base_root.as_ref() {
             let phase = std::time::Instant::now();
-            let root_cid =
+            let root_cid = Box::pin(
                 layer_history_and_meta_on_root_with_tombstone_base_paths_and_replacements(
                     &self.tree,
                     import_root,
@@ -498,8 +501,9 @@ impl Daemon {
                     root_meta.as_ref(),
                     tombstone_paths,
                     scoped_kind_replacement_paths.as_ref(),
-                )
-                .await?;
+                ),
+            )
+            .await?;
             tracing::debug!(
                 elapsed_ms = phase.elapsed().as_millis(),
                 "visible root import layered metadata"
@@ -507,13 +511,13 @@ impl Daemon {
             root_cid
         } else {
             let phase = std::time::Instant::now();
-            let root_cid = layer_history_and_meta_on_root(
+            let root_cid = Box::pin(layer_history_and_meta_on_root(
                 &self.tree,
                 import_root,
                 previous_history_root.as_ref(),
                 now,
                 root_meta.as_ref(),
-            )
+            ))
             .await?;
             tracing::debug!(
                 elapsed_ms = phase.elapsed().as_millis(),

@@ -21,12 +21,15 @@ extension IrisDriveMobileModel {
 }
 
 extension View {
-    func deviceApprovalConfirmationDialog(model: IrisDriveMobileModel) -> some View {
+    func deviceApprovalConfirmationDialog(
+        model: IrisDriveMobileModel,
+        enabled: Bool = true
+    ) -> some View {
         alert(
             "Approve this device?",
             isPresented: Binding(
-                get: { model.pendingDeviceApprovalRequest != nil },
-                set: { if !$0 { model.cancelDeviceApprovalConfirmation() } }
+                get: { enabled && model.pendingDeviceApprovalRequest != nil },
+                set: { if !$0, enabled { model.cancelDeviceApprovalConfirmation() } }
             )
         ) {
             Button("Cancel", role: .cancel) {

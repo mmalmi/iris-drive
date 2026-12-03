@@ -76,3 +76,29 @@ fn drive_root_recipients_use_full_cached_app_key_projection() {
 
     assert_eq!(recipients, expected);
 }
+
+#[test]
+fn sync_once_and_materialize_futures_stay_within_ios_worker_stack_budget() {
+    let dir = tempdir().unwrap();
+    let _profile = Profile::create(dir.path(), Some("Owner".into())).unwrap();
+    let sync_size = std::mem::size_of_val(&super::sync_once_inner(
+        dir.path(),
+        &[],
+        std::time::Duration::from_secs(1),
+        None,
+        NetworkSyncOptions::default(),
+    ));
+    let mut daemon = crate::Daemon::open(dir.path()).unwrap();
+    let materialize_size = std::mem::size_of_val(&daemon.materialize_primary_merged_root());
+    eprintln!("sync_once_inner={sync_size}B materialize_primary_merged_root={materialize_size}B");
+    // iOS GCD worker threads have a 512 KiB stack; keep the unboxed future
+    // state machines well below that even in unoptimized Debug builds.
+    assert!(
+        sync_size < 6 * 1024,
+        "sync_once_inner future is {sync_size} bytes (too large for 512 KiB iOS GCD worker stack)"
+    );
+    assert!(
+        materialize_size < 4 * 1024,
+        "materialize_primary_merged_root future is {materialize_size} bytes (too large for 512 KiB iOS GCD worker stack)"
+    );
+}

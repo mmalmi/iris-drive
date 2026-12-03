@@ -98,6 +98,7 @@ final class IrisDriveMobileModel: ObservableObject {
     @Published var localNhashResolverEnabled = true
     @Published var sitesPortalUrl = ""
     @Published var webRoute: IrisWebRoute?
+    @Published var isUtilitySheetPresented = false
     @Published var isOpeningIrisApps = false
     @Published var appleCalendarSyncEnabled = false
     @Published var appleCalendarSyncStatus = "Off"

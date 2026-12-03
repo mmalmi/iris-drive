@@ -24,14 +24,25 @@ struct IrisDriveRootView: View {
         .animation(.easeInOut(duration: 0.18), value: model.copyFeedback)
         .animation(.easeInOut(duration: 0.18), value: model.stateLoaded)
         .animation(.easeInOut(duration: 0.18), value: showStartupLoading)
-        .contentLinkConfirmationDialog(model: model)
-        .deviceApprovalConfirmationDialog(model: model)
-        .fullScreenCover(item: $model.webRoute) { route in
+        .contentLinkConfirmationDialog(model: model, enabled: !model.isUtilitySheetPresented)
+        .deviceApprovalConfirmationDialog(model: model, enabled: !model.isUtilitySheetPresented)
+        .fullScreenCover(item: presentedWebRoute) { route in
             IrisWebBrowserView(model: model, route: route)
         }
         .task(id: model.stateLoaded) {
             await revealStartupLoadingIfNeeded()
         }
+    }
+
+    private var presentedWebRoute: Binding<IrisWebRoute?> {
+        Binding(
+            get: { model.isUtilitySheetPresented ? nil : model.webRoute },
+            set: { newValue in
+                if newValue == nil, !model.isUtilitySheetPresented {
+                    model.webRoute = nil
+                }
+            }
+        )
     }
 
     @ViewBuilder

@@ -1,11 +1,14 @@
 import SwiftUI
 
 extension View {
-    func contentLinkConfirmationDialog(model: IrisDriveMobileModel) -> some View {
+    func contentLinkConfirmationDialog(
+        model: IrisDriveMobileModel,
+        enabled: Bool = true
+    ) -> some View {
         sheet(item: Binding(
-            get: { model.pendingContentLink },
+            get: { enabled ? model.pendingContentLink : nil },
             set: { value in
-                if value == nil {
+                if value == nil, enabled {
                     model.cancelPendingContentLink()
                 }
             }

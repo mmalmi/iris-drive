@@ -276,7 +276,7 @@ async fn sync_once_inner(
         .clone()
         .ok_or_else(|| anyhow::anyhow!("not initialized; create or link a profile first"))?;
     let relays = pick_relays(&config, relay_override);
-    let client = relay_sync::connect(&relays)
+    let client = Box::pin(relay_sync::connect(&relays))
         .await
         .context("connecting to relays")?;
     let mut report = NetworkSyncReport {
@@ -286,19 +286,25 @@ async fn sync_once_inner(
         ..NetworkSyncReport::default()
     };
 
-    let approval_ack_events =
-        relay_sync::fetch_device_approval_applied_ack_events(&client, &initial_state, timeout)
-            .await
-            .context("fetching device approval applied ACK events")?;
+    let approval_ack_events = Box::pin(relay_sync::fetch_device_approval_applied_ack_events(
+        &client,
+        &initial_state,
+        timeout,
+    ))
+    .await
+    .context("fetching device approval applied ACK events")?;
     let mutation = crate::config_lock::ConfigMutationLock::acquire(config_dir).await?;
     config = reload_sync_config(config_dir, &initial_state)?;
     apply_device_approval_ack_events(config_dir, &mut config, &approval_ack_events, &mut report)?;
     drop(mutation);
 
-    let approval_events =
-        relay_sync::fetch_device_approval_events(&client, &initial_state, timeout)
-            .await
-            .context("fetching device approval events")?;
+    let approval_events = Box::pin(relay_sync::fetch_device_approval_events(
+        &client,
+        &initial_state,
+        timeout,
+    ))
+    .await
+    .context("fetching device approval events")?;
     let mutation = crate::config_lock::ConfigMutationLock::acquire(config_dir).await?;
     config = reload_sync_config(config_dir, &initial_state)?;
     report.device_approval_receipts_seen = approval_events.receipt_events.len();
@@ -348,7 +354,13 @@ async fn sync_once_inner(
         events
     };
     drop(mutation);
-    publish_device_approval_applied_acks(&client, &acknowledgements, timeout, &mut report).await;
+    Box::pin(publish_device_approval_applied_acks(
+        &client,
+        &acknowledgements,
+        timeout,
+        &mut report,
+    ))
+    .await;
 
     let profile_id = config
         .profile
@@ -358,9 +370,11 @@ async fn sync_once_inner(
     let profile_events = if approval_still_pending {
         Vec::new()
     } else {
-        relay_sync::fetch_nostr_identity_roster_ops(&client, profile_id, timeout)
-            .await
-            .context("fetching NostrIdentity roster ops")?
+        Box::pin(relay_sync::fetch_nostr_identity_roster_ops(
+            &client, profile_id, timeout,
+        ))
+        .await
+        .context("fetching NostrIdentity roster ops")?
     };
     let mutation = crate::config_lock::ConfigMutationLock::acquire(config_dir).await?;
     config = reload_sync_config(config_dir, &initial_state)?;
@@ -379,60 +393,15 @@ async fn sync_once_inner(
         config.save(config_path_in(config_dir))?;
     }
     drop(mutation);
-    // The profile's other devices first: what they shared, joined, moved or
-    // left decides which folders this device waits to be let into.
-    if !approval_still_pending {
-        let _ =
-            crate::share_person::publish_own_share_acceptance_once(config_dir, &client, timeout)
-                .await;
-        crate::share_index::sync_share_index_once(config_dir, &client, timeout)
-            .await
-            .context("syncing the profile's shared folders")?;
-    }
-    let joins = crate::share_join::sync_share_joins_once(config_dir, &client, timeout)
-        .await
-        .context("syncing share links")?;
-    let added = if approval_still_pending {
-        crate::share_person::ShareAddedSyncReport::default()
-    } else {
-        crate::share_person::sync_share_added_notices_once(config_dir, &client, timeout)
-            .await
-            .unwrap_or_default()
-    };
-    if !joins.joined.is_empty() || !added.joined.is_empty() {
-        // A folder joined just now belongs on the profile's other devices.
-        crate::share_index::publish_share_index(&client, config_dir, false)
-            .await
-            .context("sending the profile's shared folders")?;
-    }
-    config = reload_sync_config(config_dir, &initial_state)?;
-    let share_ids = config
-        .shared_folders
-        .iter()
-        .map(|folder| folder.share_id)
-        .collect::<Vec<_>>();
-    for share_id in share_ids {
-        let share_events = relay_sync::fetch_share_access_snapshots(&client, share_id, timeout)
-            .await
-            .with_context(|| format!("fetching share access snapshots for {share_id}"))?;
-        let mutation = crate::config_lock::ConfigMutationLock::acquire(config_dir).await?;
-        config = reload_sync_config(config_dir, &initial_state)?;
-        let previously_applied = report.share_access_snapshots_applied;
-        report.share_access_snapshots_seen += share_events.len();
-        for event in &share_events {
-            if matches!(
-                relay_sync::apply_remote_share_access_snapshot_event(&mut config, event)
-                    .with_context(|| format!("applying share access snapshot for {share_id}"))?,
-                relay_sync::ShareAccessSnapshotApply::Applied
-            ) {
-                report.share_access_snapshots_applied += 1;
-            }
-        }
-        if report.share_access_snapshots_applied > previously_applied {
-            config.save(config_path_in(config_dir))?;
-        }
-        drop(mutation);
-    }
+    config = Box::pin(shares::sync_shared_folders(
+        config_dir,
+        &client,
+        &initial_state,
+        approval_still_pending,
+        timeout,
+        &mut report,
+    ))
+    .await?;
 
     let state = config
         .profile
@@ -443,24 +412,24 @@ async fn sync_once_inner(
         .as_ref()
         .map_or_else(Default::default, authorized_app_key_pubkeys);
     let root_scope_id = state.root_scope_id();
-    let drive_root_events = relay_sync::fetch_account_drive_roots(
+    let drive_root_events = Box::pin(relay_sync::fetch_account_drive_roots(
         &client,
         &root_scope_id,
         &authorized_app_keys,
         timeout,
-    )
+    ))
     .await
     .context("fetching drive roots")?;
     let mut drive_root_events = drive_root_events;
     for folder in &config.shared_folders {
         let share_writers = crate::shared_folder_authorized_writer_pubkeys(folder);
-        let mut share_events = relay_sync::fetch_drive_roots(
+        let mut share_events = Box::pin(relay_sync::fetch_drive_roots(
             &client,
             &folder.share_id.to_string(),
             PRIMARY_DRIVE_ID,
             &share_writers,
             timeout,
-        )
+        ))
         .await
         .with_context(|| format!("fetching share roots for {}", folder.share_id))?;
         drive_root_events.append(&mut share_events);
@@ -480,13 +449,17 @@ async fn sync_once_inner(
 
     if let Some(account_state) = config.profile.clone().filter(ProfileState::can_write_roots) {
         let (primary, calendar) = tokio::join!(
-            relay_sync::fetch_latest_files_root(
+            Box::pin(relay_sync::fetch_latest_files_root(
                 &client,
                 &account_state.app_key_pubkey,
                 PRIMARY_DRIVE_ID,
                 timeout
-            ),
-            relay_sync::fetch_calendar_roots(&client, &account_state.app_key_pubkey, timeout),
+            )),
+            Box::pin(relay_sync::fetch_calendar_roots(
+                &client,
+                &account_state.app_key_pubkey,
+                timeout
+            )),
         );
         let mutation = crate::config_lock::ConfigMutationLock::acquire(config_dir).await?;
         config = reload_sync_config(config_dir, &initial_state)?;
@@ -525,26 +498,26 @@ async fn sync_once_inner(
             config.save(config_path_in(config_dir))?;
         }
         drop(mutation);
-        crate::calendar::append_missing_roots(
+        Box::pin(crate::calendar::append_missing_roots(
             config_dir,
             &config,
             &account,
             &mut root_cids_to_download,
-        )
+        ))
         .await?;
     }
 
     // A UI action may have changed settings or authorization during the fetch.
     // Never write the earlier snapshot over that newer local transaction.
     config = reload_sync_config(config_dir, &initial_state)?;
-    download_roots(
+    Box::pin(download_roots(
         config_dir,
         &config,
         &root_cids_to_download,
         fips,
         options,
         &mut report,
-    )
+    ))
     .await;
     let downloaded_roots = report.fips_download.is_some() || report.blossom_download.is_some();
     let applied_remote_root =
@@ -554,8 +527,7 @@ async fn sync_once_inner(
     {
         let mut daemon =
             Daemon::open(config_dir).context("opening daemon to materialize merged root")?;
-        if let Some(import) = daemon
-            .materialize_primary_merged_root()
+        if let Some(import) = Box::pin(daemon.materialize_primary_merged_root())
             .await
             .context("materializing merged root")?
         {
@@ -564,8 +536,10 @@ async fn sync_once_inner(
     }
 
     if !approval_still_pending
-        && let Err(error) =
-            crate::calendar::publish_pending_replica(&client, config_dir, timeout).await
+        && let Err(error) = Box::pin(crate::calendar::publish_pending_replica(
+            &client, config_dir, timeout,
+        ))
+        .await
     {
         tracing::warn!(%error, "Calendar changes will retry on the next sync");
     }
@@ -579,12 +553,14 @@ async fn sync_once_inner(
         tracing::debug!(%error, "shared file returns will retry on the next sync");
     }
     if !approval_still_pending
-        && let Err(error) =
-            crate::link_shares::sync_link_shares_once(config_dir, &client, timeout).await
+        && let Err(error) = Box::pin(crate::link_shares::sync_link_shares_once(
+            config_dir, &client, timeout,
+        ))
+        .await
     {
         tracing::debug!(%error, "link shares will retry on the next sync");
     }
-    relay_sync::shutdown_client(&client).await;
+    Box::pin(relay_sync::shutdown_client(&client)).await;
     Ok(report)
 }
 
@@ -968,6 +944,8 @@ fn push_unique(values: &mut Vec<String>, value: String) {
         values.push(value);
     }
 }
+
+mod shares;
 
 #[cfg(test)]
 mod tests;

@@ -40,23 +40,28 @@ struct DriveHomeView: View {
         _recents = StateObject(wrappedValue: DriveRecentHistory(directory: model.sharedContainerPath, profile: model.localProfileId))
     }
 
+    private func openUtility(_ item: DriveUtility) {
+        model.isUtilitySheetPresented = true
+        utility = item
+    }
+
     var body: some View {
         TabView(selection: $tab) {
-            IrisDriveFilesView(model: model, recent: false, visible: tab == .drive, openTools: { utility = $0 })
+            IrisDriveFilesView(model: model, recent: false, visible: tab == .drive, openTools: openUtility)
                 .tabItem { Label("My Drive", systemImage: "folder.fill") }.tag(HomeTab.drive)
-            IrisDriveFilesView(model: model, recent: true, visible: tab == .recent, openTools: { utility = $0 })
+            IrisDriveFilesView(model: model, recent: true, visible: tab == .recent, openTools: openUtility)
                 .tabItem { Label("Recent", systemImage: "clock.fill") }.tag(HomeTab.recent)
             NavigationStack {
                 SharesView(model: model)
                     .toolbar {
-                        ToolbarItem(placement: .topBarLeading) { DriveToolsMenu { utility = $0 } }
+                        ToolbarItem(placement: .topBarLeading) { DriveToolsMenu(open: openUtility) }
                     }
             }
             .tabItem { Label("Shared", systemImage: "person.2.fill") }.tag(HomeTab.shared)
         }
         .environmentObject(recents)
         .environmentObject(thumbnails)
-        .sheet(item: $utility) { item in
+        .sheet(item: $utility, onDismiss: { model.isUtilitySheetPresented = false }) { item in
             NavigationStack {
                 Group {
                     switch item {
@@ -72,8 +77,16 @@ struct DriveHomeView: View {
                     }
                 }
             }
+            .deviceApprovalConfirmationDialog(model: model, enabled: model.isUtilitySheetPresented)
         }
         .onAppear { if model.shareDialogRequestId > 0 { tab = .shared } }
+        .onDisappear { model.isUtilitySheetPresented = false }
+        .onChange(of: model.webRoute != nil) { _, hasRoute in
+            if hasRoute { utility = nil }
+        }
+        .onChange(of: model.pendingContentLink != nil) { _, hasLink in
+            if hasLink { utility = nil }
+        }
         .onChange(of: model.shareDialogRequestId) { _, _ in
             utility = nil
             tab = .shared
