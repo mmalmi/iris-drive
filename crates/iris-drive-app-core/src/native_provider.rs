@@ -180,13 +180,20 @@ pub(crate) fn native_provider_import_content_link(
         }
         anyhow::bail!("{error}");
     }
-    let url = classification.local_open_url.trim();
-    if url.is_empty() {
-        anyhow::bail!("content link has no local resolver URL");
-    }
-    let display_name = sanitized_provider_file_name(&classification.open_display_name);
     let runtime = native_provider_runtime()?;
     runtime.block_on(async {
+        // Prefer direct hashtree/Blossom resolution so directories, ?k= link-visible
+        // links, and offline-gateway mobile flows all save cleanly.
+        if let Ok(saved) =
+            browser_share::save_remote_link_to_drive(data_dir, None, link, "", "").await
+        {
+            return Ok(saved);
+        }
+        let url = classification.local_open_url.trim();
+        if url.is_empty() {
+            anyhow::bail!("content link has no local resolver URL");
+        }
+        let display_name = sanitized_provider_file_name(&classification.open_display_name);
         let bytes = download_content_link_bytes(url).await?;
         import_provider_bytes(data_dir, &display_name, &bytes).await
     })
@@ -515,14 +522,22 @@ fn run_native_provider_rename(
             iris_drive_core::config_lock::ConfigMutationLock::acquire(Path::new(data_dir)).await?;
         let (mut daemon, provider, visible_root) = native_provider(data_dir).await?;
         rename_provider_path(&provider, &old_path, &new_path).await?;
-        import_provider_mutation(
+        let config_snapshot = daemon.config().clone();
+        let result = import_provider_mutation(
             &mut daemon,
             &provider,
             &new_path,
             Some(visible_root),
             config_lock,
         )
-        .await
+        .await?;
+        let _ = iris_drive_core::link_shares::follow_link_shares_rename(
+            Path::new(data_dir),
+            &config_snapshot,
+            &old_path,
+            &new_path,
+        );
+        Ok(result)
     })
 }
 
@@ -581,6 +596,7 @@ where
 }
 
 pub(crate) mod browser;
+pub(crate) mod browser_share;
 mod delete;
 pub(crate) use delete::native_provider_delete_json;
 mod path;

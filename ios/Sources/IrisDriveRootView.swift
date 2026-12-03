@@ -1300,19 +1300,28 @@ struct SharesView: View {
                     .disabled(model.shareSourceInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .accessibilityIdentifier("createShareButton")
                 }
-                DisclosureGroup("Join with a link", isExpanded: $joining) {
-                    TextField("Paste a share link", text: $model.shareInviteInput)
+                DisclosureGroup("Open or join link", isExpanded: $joining) {
+                    TextField("Paste a drive.iris.to or share link", text: $model.shareInviteInput)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                        .onSubmit { model.acceptShareInvite() }
+                        .onSubmit { openOrJoinLink() }
                         .accessibilityIdentifier("shareInviteInput")
+                    let trimmedLink = model.shareInviteInput.trimmingCharacters(in: .whitespacesAndNewlines)
                     Button {
-                        model.acceptShareInvite()
+                        openOrJoinLink()
                     } label: {
-                        Label("Join", systemImage: "tray.and.arrow.down.fill")
+                        Label("Open in Drive", systemImage: "tray.and.arrow.down.fill")
                     }
-                    .disabled(model.shareInviteInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(trimmedLink.isEmpty)
                     .accessibilityIdentifier("acceptShareInviteButton")
+                    if trimmedLink.lowercased().hasPrefix("https://") || trimmedLink.lowercased().hasPrefix("http://") {
+                        Button {
+                            model.openInExternalBrowser(trimmedLink)
+                        } label: {
+                            Label("Open in browser", systemImage: "safari.fill")
+                        }
+                        .accessibilityIdentifier("openShareLinkInBrowserButton")
+                    }
                 }
             }
 
@@ -1320,6 +1329,18 @@ struct SharesView: View {
         .navigationTitle("Shared")
         .onAppear { revealRequestedAction() }
         .onChange(of: model.shareDialogRequestId) { _, _ in revealRequestedAction() }
+    }
+
+    private func openOrJoinLink() {
+        let trimmed = model.shareInviteInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let classified = IrisDriveNativeLinkInput.classify(trimmed)
+        if classified.kind == "nhash_file" || classified.kind == "mutable_file" {
+            model.shareInviteInput = ""
+            model.openContentLink(classified)
+            return
+        }
+        model.acceptShareInvite()
     }
 
     private func revealRequestedAction() {
@@ -1419,7 +1440,11 @@ private struct ShareRow: View {
             }
         }
         .sheet(isPresented: $showingInvite) {
-            ShareLinkSheet(model: model, share: share)
+            if !share.location.isEmpty {
+                IrisDriveItemShareSheet(model: model, path: share.location)
+            } else {
+                ShareLinkSheet(model: model, share: share)
+            }
         }
         .onChange(of: model.shareSheetShareId, initial: true) { _, id in
             guard id == share.shareId else { return }

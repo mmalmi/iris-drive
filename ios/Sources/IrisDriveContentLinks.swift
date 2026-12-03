@@ -19,24 +19,22 @@ extension IrisDriveMobileModel {
     func openContentLink(_ linkInput: NativeLinkInputClassification) {
         let displayName = linkInput.openDisplayName.trimmingCharacters(in: .whitespacesAndNewlines)
         let label = displayName.isEmpty ? "file" : displayName
-        guard linkInput.isValid,
-              URL(string: localGatewayURL(linkInput.localOpenUrl)) != nil
-        else {
+        guard linkInput.isValid else {
             statusTitle = "Could not open \(label)"
             statusDetail = linkInput.error.isEmpty ? linkInput.normalizedInput : linkInput.error
             persist()
             return
         }
         pendingContentLink = PendingContentLink(linkInput: linkInput)
-        statusTitle = "Iris link opened"
-        statusDetail = label
+        statusTitle = "Opened \(label)"
+        statusDetail = "Iris Drive"
         persist()
     }
 
     func openPendingContentLink() {
         guard let pending = pendingContentLink else { return }
         pendingContentLink = nil
-        openResolvedContentLink(pending.linkInput)
+        openInExternalBrowser(pending.linkInput.normalizedInput)
     }
 
     func savePendingContentLink() {
@@ -49,14 +47,13 @@ extension IrisDriveMobileModel {
         pendingContentLink = nil
     }
 
-    private func openResolvedContentLink(_ linkInput: NativeLinkInputClassification) {
-        let displayName = linkInput.openDisplayName.trimmingCharacters(in: .whitespacesAndNewlines)
-        let label = displayName.isEmpty ? "file" : displayName
-        let localOpenURL = localGatewayURL(linkInput.localOpenUrl)
-        statusTitle = "Opening \(label)"
-        statusDetail = localOpenURL
-        openIrisBrowser(localOpenURL)
-        persist()
+    /// Open a `drive.iris.to` (or any https) URL in the user's system browser.
+    /// On iOS, calling `UIApplication.shared.open` from within the app opens
+    /// Safari / the default browser rather than looping back via Universal Links.
+    func openInExternalBrowser(_ rawURL: String) {
+        let trimmed = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: trimmed) else { return }
+        UIApplication.shared.open(url, options: [.universalLinksOnly: false])
     }
 
     private func saveContentLink(_ linkInput: NativeLinkInputClassification) {

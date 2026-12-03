@@ -459,6 +459,60 @@ pub(crate) enum SharesCmd {
         #[arg(long)]
         diagnostics: bool,
     },
+    /// Manage General access (`off`, `link`, `public`) on a file, folder, or document.
+    #[command(name = "link-access")]
+    LinkAccess {
+        #[command(subcommand)]
+        command: LinkAccessCmd,
+    },
+    /// Create a read-only `nhash` snapshot copy link for a file, folder, or document.
+    #[command(name = "copy-link")]
+    CopyLink {
+        /// Path inside My Drive.
+        path: String,
+    },
+    /// Look up a person by npub or hex pubkey on relays and add their devices to a share.
+    #[command(name = "add-person")]
+    AddPerson {
+        /// Share UUID.
+        share_id: String,
+        /// Recipient npub or 64-char hex pubkey.
+        pubkey: String,
+        /// Recipient role: reader, editor, or admin.
+        #[arg(long, default_value = "editor")]
+        role: String,
+        /// Optional display name for this person.
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// Inspect or download a remote `drive.iris.to` dir/file link (`nhash` or `npub/tree?k=...`).
+    #[command(name = "open-link")]
+    OpenLink {
+        /// Link URL (`https://drive.iris.to/#/...`, `htree://...`, or `iris-drive://...`).
+        link: String,
+        /// Optional relative path inside a linked directory.
+        #[arg(long, default_value = "")]
+        subpath: String,
+        /// Download a linked file directly to this local path.
+        #[arg(long)]
+        output: Option<PathBuf>,
+        /// Fetch all files from the linked file or directory.
+        #[arg(long)]
+        save: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub(crate) enum LinkAccessCmd {
+    /// Set General access (`off`, `link`, `public`) for a path in My Drive.
+    Set {
+        /// Path inside My Drive.
+        path: String,
+        /// Access level: off, link, or public.
+        access: String,
+    },
+    /// List known link-access records on this device.
+    List,
 }
 
 #[derive(Debug, Args)]

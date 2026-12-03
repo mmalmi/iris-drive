@@ -235,7 +235,7 @@ extension IrisDriveMobileModel {
                 return .redirect(localURL)
             }
             return .allow
-        case "share_dialog", "nhash_file", "mutable_file", "invite", "app_key_approval":
+        case "share_dialog", "share_join", "share_invite", "nhash_file", "mutable_file", "invite", "app_key_approval":
             return .handleNative(url)
         default:
             if irisWebShouldOpenExternally(url) {

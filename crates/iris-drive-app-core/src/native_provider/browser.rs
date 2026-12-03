@@ -43,7 +43,58 @@ pub(crate) fn list_json(dir: &str, profile: &str, parent: &str) -> Value {
             });
             let writable =
                 ensure_shared_path_writable(daemon.config(), &format!("{parent}/file")).is_ok();
-            Ok(json!({"entries": entries, "writable": writable}))
+            let dir_path = Path::new(dir);
+            let link_store =
+                iris_drive_core::link_shares::LinkShareStore::load(dir_path).unwrap_or_default();
+            let active_join_links =
+                iris_drive_core::link_shares::active_join_link_share_ids(dir_path);
+            let enriched_entries: Vec<Value> = entries
+                .into_iter()
+                .map(|entry| {
+                    let access = iris_drive_core::link_shares::item_access_for_provider_path(
+                        daemon.config(),
+                        &link_store.records,
+                        &active_join_links,
+                        &entry.path,
+                    );
+                    let can_share =
+                        iris_drive_core::link_shares::can_set_link_access_at_provider_path(
+                            daemon.config(),
+                            &entry.path,
+                        );
+                    let mut obj = serde_json::to_value(&entry).unwrap_or_else(|_| json!({}));
+                    if let Some(map) = obj.as_object_mut() {
+                        map.insert("access".to_owned(), json!(access.kind()));
+                        map.insert("access_label".to_owned(), json!(access.label()));
+                        map.insert("access_detail".to_owned(), json!(access.detail()));
+                        map.insert("can_share".to_owned(), json!(can_share));
+                    }
+                    obj
+                })
+                .collect();
+            let folder_access = if parent.is_empty() {
+                iris_drive_core::link_shares::ItemAccess::Private
+            } else {
+                iris_drive_core::link_shares::item_access_for_provider_path(
+                    daemon.config(),
+                    &link_store.records,
+                    &active_join_links,
+                    &parent,
+                )
+            };
+            let can_share_folder = !parent.is_empty()
+                && iris_drive_core::link_shares::can_set_link_access_at_provider_path(
+                    daemon.config(),
+                    &parent,
+                );
+            Ok(json!({
+                "entries": enriched_entries,
+                "writable": writable,
+                "folder_access": folder_access.kind(),
+                "folder_access_label": folder_access.label(),
+                "folder_access_detail": folder_access.detail(),
+                "can_share": can_share_folder,
+            }))
         })
     });
     result.unwrap_or_else(|error| json!({"error": format!("{error:#}")}))

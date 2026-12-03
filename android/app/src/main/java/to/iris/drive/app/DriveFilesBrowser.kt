@@ -36,6 +36,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -49,15 +50,23 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import to.iris.drive.app.core.AppState
 
 @Composable
-internal fun DriveFilesBrowser(padding: PaddingValues, state: AppState, onDetails: () -> Unit) {
+internal fun DriveFilesBrowser(
+    padding: PaddingValues,
+    state: AppState,
+    onDetails: () -> Unit,
+    onCopyText: (String, String) -> Unit = { _, _ -> },
+) {
     val profile = requireNotNull(state.profile).profileId
     val context = LocalContext.current
     val activity = LocalActivity.current as ComponentActivity
+    val scope = rememberCoroutineScope()
     val store = remember(state.paths.dataDir, profile) { DriveFileStore(state.paths.dataDir, profile) }
+    val shareClient = remember(state.paths.dataDir, profile) { DriveShareClient(state.paths.dataDir, profile) }
     val transfers = remember(activity, store) {
         ViewModelProvider(activity)["drive-files:${store.directory}:$profile", DriveFileTransfers::class.java]
     }
@@ -68,11 +77,13 @@ internal fun DriveFilesBrowser(padding: PaddingValues, state: AppState, onDetail
     var folder by rememberSaveable { mutableStateOf("") }
     var pickerFolder by rememberSaveable { mutableStateOf<String?>(null) }
     var createIn by rememberSaveable { mutableStateOf<String?>(null) }
+    var shareTargetPath by rememberSaveable { mutableStateOf<String?>(null) }
     var newMenu by remember { mutableStateOf(false) }
     var refresh by remember { mutableIntStateOf(0) }
     var listing by remember(folder) { mutableStateOf<DriveListing?>(null) }
     var listError by remember(folder) { mutableStateOf("") }
     var openError by remember(folder) { mutableStateOf("") }
+    var copyStatus by remember(folder) { mutableStateOf("") }
     var syncMessage by remember { mutableStateOf("") }
     var canRetrySync by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -136,6 +147,12 @@ internal fun DriveFilesBrowser(padding: PaddingValues, state: AppState, onDetail
             }
             Text(folder.substringAfterLast('/').ifEmpty { "My Drive" }, Modifier.weight(1f).padding(start = 8.dp),
                 maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge)
+            if (folder.isNotEmpty() && listing?.canShare == true) {
+                IconButton(
+                    onClick = { shareTargetPath = folder },
+                    modifier = Modifier.testTag("shareCurrentFolder"),
+                ) { Icon(painterResource(R.drawable.ic_share), "Share folder") }
+            }
             Box {
                 Button(onClick = { newMenu = true }, enabled = listing?.writable == true && listError.isBlank() && transfer.progress == null) {
                     Icon(painterResource(R.drawable.ic_add), null, Modifier.size(18.dp))
@@ -164,6 +181,7 @@ internal fun DriveFilesBrowser(padding: PaddingValues, state: AppState, onDetail
         if (state.error.isNotBlank()) Notice(state.error)
         if (transfer.error.isNotBlank()) Notice(transfer.error)
         if (openError.isNotBlank()) Notice(openError)
+        if (copyStatus.isNotBlank()) FileStatus(copyStatus)
         val progress = transfer.progress
         if (progress != null) {
             FileStatus(progress.label)
@@ -190,6 +208,13 @@ internal fun DriveFilesBrowser(padding: PaddingValues, state: AppState, onDetail
                 key(folder) {
                     LazyColumn(state = rememberLazyListState()) {
                         items(loaded.entries, key = { it.path }) { file ->
+                            var itemMenu by remember(file.path) { mutableStateOf(false) }
+                            val accessIconRes = when (file.access) {
+                                "public" -> R.drawable.ic_public
+                                "link" -> R.drawable.ic_link
+                                "people" -> R.drawable.ic_shares
+                                else -> null
+                            }
                             ListItem(
                                 modifier = Modifier.clickable {
                                     if (file.directory) {
@@ -206,7 +231,58 @@ internal fun DriveFilesBrowser(padding: PaddingValues, state: AppState, onDetail
                                 },
                                 leadingContent = { Icon(painterResource(if (file.directory) R.drawable.ic_folder else R.drawable.ic_file), null, tint = Teal) },
                                 headlineContent = { Text(file.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                                trailingContent = { if (!file.directory) Text(byteString(file.size), color = Muted) },
+                                supportingContent = if (!file.directory || accessIconRes != null) {
+                                    {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            if (accessIconRes != null) {
+                                                Icon(
+                                                    painterResource(accessIconRes),
+                                                    contentDescription = file.accessLabel,
+                                                    modifier = Modifier.size(14.dp).padding(end = 4.dp),
+                                                    tint = Muted,
+                                                )
+                                                Text(file.accessLabel, style = MaterialTheme.typography.bodySmall, color = Muted)
+                                            }
+                                            if (!file.directory) {
+                                                val prefix = if (accessIconRes != null) " · " else ""
+                                                Text("$prefix${byteString(file.size)}", style = MaterialTheme.typography.bodySmall, color = Muted)
+                                            }
+                                        }
+                                    }
+                                } else null,
+                                trailingContent = {
+                                    Box {
+                                        IconButton(
+                                            onClick = { itemMenu = true },
+                                            modifier = Modifier.testTag("driveItemActions-${file.path}"),
+                                        ) {
+                                            Icon(painterResource(R.drawable.ic_more_vert), "Actions for ${file.name}")
+                                        }
+                                        DropdownMenu(expanded = itemMenu, onDismissRequest = { itemMenu = false }) {
+                                            DropdownMenuItem(text = { Text("Share") }, onClick = {
+                                                itemMenu = false
+                                                shareTargetPath = file.path
+                                            })
+                                            DropdownMenuItem(text = { Text("Copy read-only link") }, onClick = {
+                                                itemMenu = false
+                                                openError = ""
+                                                copyStatus = "Creating read-only link…"
+                                                scope.launch {
+                                                    try {
+                                                        val url = withContext(Dispatchers.IO) {
+                                                            shareClient.publishCopyLink(file.path)
+                                                        }
+                                                        onCopyText("Read-only link", url)
+                                                        copyStatus = "Read-only link copied for ${file.name}"
+                                                    } catch (error: Exception) {
+                                                        copyStatus = ""
+                                                        openError = error.localizedMessage ?: "Could not create copy link"
+                                                    }
+                                                }
+                                            })
+                                        }
+                                    }
+                                },
                             )
                         }
                     }
@@ -225,6 +301,16 @@ internal fun DriveFilesBrowser(padding: PaddingValues, state: AppState, onDetail
                 }) { Text("Create") }
             },
             dismissButton = { TextButton(onClick = { createIn = null }) { Text("Cancel") } },
+        )
+    }
+    shareTargetPath?.let { target ->
+        DriveItemShareDialog(
+            dataDir = store.directory,
+            profileId = profile,
+            path = target,
+            onCopyText = onCopyText,
+            onChanged = { refresh++ },
+            onDismiss = { shareTargetPath = null },
         )
     }
 }

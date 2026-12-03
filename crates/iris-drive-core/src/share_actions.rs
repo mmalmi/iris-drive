@@ -813,12 +813,16 @@ fn normalize_pubkey_hex(input: &str) -> Result<String> {
 }
 
 fn default_share_display_name(source_path: &str) -> String {
-    source_path
+    let segment = source_path
         .trim_matches('/')
         .rsplit('/')
         .find(|segment| !segment.trim().is_empty())
-        .unwrap_or("Shared folder")
-        .to_owned()
+        .unwrap_or("Shared folder");
+    if crate::link_shares::is_document_folder_name(segment) {
+        crate::link_shares::document_title(segment).to_owned()
+    } else {
+        segment.to_owned()
+    }
 }
 
 fn trimmed_option(value: Option<String>) -> Option<String> {

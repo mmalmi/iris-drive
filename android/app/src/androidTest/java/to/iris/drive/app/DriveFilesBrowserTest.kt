@@ -91,6 +91,25 @@ class DriveFilesBrowserTest {
             waitForText("My Drive")
             compose.onNodeWithText(source.name).assertDoesNotExist()
             compose.onNodeWithText("Projects").assertIsDisplayed()
+
+            val shareClient = DriveShareClient(dir.absolutePath, requireNotNull(state.profile).profileId)
+            val (joinUrl, afterJoin) = shareClient.createJoinLink("Projects", "editor")
+            assertTrue(joinUrl.startsWith("https://drive.iris.to/#/share-join/"))
+            assertEquals("people", afterJoin.access)
+
+            val afterLink = shareClient.setLinkAccess("Projects", "link")
+            assertEquals("link", afterLink.linkAccess)
+            assertTrue(afterLink.linkUrl.orEmpty().contains("?k="))
+
+            val copyUrl = shareClient.publishCopyLink("Projects")
+            val remote = RemoteLinkClient(dir.absolutePath, requireNotNull(state.profile).profileId)
+            val inspected = remote.inspect(copyUrl, "")
+            assertTrue(inspected.isDirectory)
+            assertEquals(copyUrl, inspected.webUrl)
+            assertEquals(listOf(source.name), inspected.entries.map { it.name })
+            val saved = remote.save(copyUrl, "")
+            assertEquals("directory", saved.kind)
+            assertEquals("Projects (2)", saved.path)
         } finally {
             source.delete()
         }

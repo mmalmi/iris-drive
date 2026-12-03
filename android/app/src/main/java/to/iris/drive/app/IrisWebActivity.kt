@@ -234,7 +234,7 @@ class IrisWebActivity : ComponentActivity() {
                 }
             }
 
-            "share_dialog", "nhash_file", "mutable_file", "invite", "app_key_approval" -> {
+            "share_dialog", "share_join", "share_invite", "nhash_file", "mutable_file", "invite", "app_key_approval" -> {
                 startActivity(
                     Intent(this, MainActivity::class.java)
                         .setAction(Intent.ACTION_VIEW)

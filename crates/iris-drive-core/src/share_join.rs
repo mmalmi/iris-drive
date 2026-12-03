@@ -67,6 +67,9 @@ impl ShareJoinLink {
                 "links can only add viewers or editors".into(),
             ));
         }
+        let source_name = folder.source_path.rsplit('/').next().unwrap_or("");
+        let doc = crate::link_shares::is_document_folder_name(source_name)
+            .then(|| source_name.to_owned());
         Ok(Self {
             v: 1,
             share_id: folder.share_id,
@@ -75,7 +78,7 @@ impl ShareJoinLink {
             name: folder.display_name.clone(),
             role,
             key: Keys::generate().secret_key().to_secret_hex(),
-            doc: None,
+            doc,
         })
     }
 

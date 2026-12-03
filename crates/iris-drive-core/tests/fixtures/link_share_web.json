@@ -1,0 +1,157 @@
+{
+  "owner_secret_key": "1111111111111111111111111111111111111111111111111111111111111111",
+  "other_device_secret_key": "2222222222222222222222222222222222222222222222222222222222222222",
+  "member_secret_key": "3333333333333333333333333333333333333333333333333333333333333333",
+  "profile_id": "11111111-1111-4111-8111-111111111111",
+  "share_id": "22222222-2222-4222-8222-222222222222",
+  "cid_hash_hex": "4444444444444444444444444444444444444444444444444444444444444444",
+  "cid_key_hex": "015555555555555555555555555555555555555555555555555555555555555555",
+  "folder_record": {
+    "profile": "11111111-1111-4111-8111-111111111111",
+    "path": "Trip",
+    "npub": "npub1fu64hh9hes90w2808n8tjc2ajp5yhddjef0ctx4s7zmsgp6cwx4qgy4eg9",
+    "tree": "Trip",
+    "key": "ababababababababababababababababababababababababababababababababab",
+    "access": "link",
+    "at": 1700000001234
+  },
+  "file_record": {
+    "profile": "11111111-1111-4111-8111-111111111111",
+    "path": "Trip/plan 1.txt",
+    "file": true,
+    "npub": "npub1fu64hh9hes90w2808n8tjc2ajp5yhddjef0ctx4s7zmsgp6cwx4qgy4eg9",
+    "tree": "plan 1.txt",
+    "key": "",
+    "access": "public",
+    "at": 1700000002345
+  },
+  "doc_record": {
+    "profile": "11111111-1111-4111-8111-111111111111",
+    "path": "Plans/Notes.irisdoc",
+    "npub": "npub1fu64hh9hes90w2808n8tjc2ajp5yhddjef0ctx4s7zmsgp6cwx4qgy4eg9",
+    "tree": "Notes",
+    "key": "ababababababababababababababababababababababababababababababababab",
+    "access": "link",
+    "at": 1700000003456
+  },
+  "urls": {
+    "folder": "https://drive.iris.to/#/npub1fu64hh9hes90w2808n8tjc2ajp5yhddjef0ctx4s7zmsgp6cwx4qgy4eg9/Trip?k=ababababababababababababababababababababababababababababababababab",
+    "folder_inside": "https://drive.iris.to/#/npub1fu64hh9hes90w2808n8tjc2ajp5yhddjef0ctx4s7zmsgp6cwx4qgy4eg9/Trip/Day%201/map%202.png?k=ababababababababababababababababababababababababababababababababab",
+    "file": "https://drive.iris.to/#/npub1fu64hh9hes90w2808n8tjc2ajp5yhddjef0ctx4s7zmsgp6cwx4qgy4eg9/plan%201.txt/plan%201.txt",
+    "doc": "https://drive.iris.to/#/npub1fu64hh9hes90w2808n8tjc2ajp5yhddjef0ctx4s7zmsgp6cwx4qgy4eg9/Notes/Notes.irisdoc?k=ababababababababababababababababababababababababababababababababab",
+    "copy_file": "https://drive.iris.to/#/nhash1qqsyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3q9yyq424242424242424242424242424242424242424242424242424g8ruk9v/plan%201.txt",
+    "copy_folder": "https://drive.iris.to/#/nhash1qqsyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3q9yyq424242424242424242424242424242424242424242424242424g8ruk9v?name=My%20Trip",
+    "copy_doc": "https://drive.iris.to/#/nhash1qqsyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3q9yyq424242424242424242424242424242424242424242424242424g8ruk9v?doc=Notes",
+    "copy_sheet": "https://drive.iris.to/#/nhash1qqsyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3q9yyq424242424242424242424242424242424242424242424242424g8ruk9v?doc=Budget&kind=sheet"
+  },
+  "link_share_note": {
+    "kind": 30078,
+    "created_at": 1700000001,
+    "content": "AtCzWUivhOklf9W8ZHmxNvZYl61d20/gE97xefkND3PsvF7w2x55P0jQt0s7aG+F/KlC1A1ik/q8SogXuF+PYrs2u50JFJjzVKlnypGza1+brXCFZcICWAxCFokJAHBQQ/YYYf5N/vh7iZmbByJQQUmwekJO+H72ITSFNiKyj3Afrwf7f83lWd5AFH+gXJ2jJ7Q9qLIiYUAEWiK7YM/qBeVZC6QJWg7Uujcg9eumyg/MJ8ymZx+CUd5SWCppP1nnDE9QN5K6A7nsykRGu4zozKy57/epEhFdCG2zkR3GupwhRY0nx0OesXT6XrSYeLeR1n63nbf4u0qfszRQ2tvuk0id/KESH71rdbzv+pF8mtSKj11W/4s5E4UDcvz7cDtD1AqIr8vf9g8XBJ2fpSCowMkB6N+c2fl8F6XVmIr8twufKsw7mqKDkZH3Web/l/nEra2g/5Z5odZzeLKAGV7p/suX+Jw/CcYvKURtWTtX647CWaxtc8Ck1Y4dtB2/cHYtovm5",
+    "tags": [
+      [
+        "d",
+        "154de536cc377b6eb4f2ee1bd25debb1266de044e541f65c9aebcaac9dce500e"
+      ],
+      [
+        "l",
+        "iris-drive/link-share"
+      ],
+      [
+        "p",
+        "466d7fcae563e5cb09a0d1870bb580344804617879a14949cf22285f1bae3f27"
+      ]
+    ],
+    "pubkey": "4f355bdcb7cc0af728ef3cceb9615d90684bb5b2ca5f859ab0f0b704075871aa",
+    "id": "f721244954ac391d38eab8f18a5de569e0be3e64abed05335567e94dca5081d7",
+    "sig": "5fc515a1cb1c38addf110d9dc461ad4cc8f0988466074ea7662e55b4ed340d15becd23bfdcb2558226897adc2b7a027c0d513a4c115c4eb89f642c2c7c296d44"
+  },
+  "share_link_note": {
+    "kind": 30078,
+    "created_at": 1700000002,
+    "content": "Av/CtYmQd6CHvBUQfcmedZCj4631IA5X0gpa0uQWqVPAvQTaXHOF9hky8rXc90yr/qEmBW5GG7c5fnSXy9uo8ECGGHQgsc61PQqhtVbX4XWNzZiJn5Mc/+mAu5zYACbHD+79NsPrzrRhhnpyg61fnKta7n9r5E3wGw9R9SDEyJAPswLoZcfNk0n2BqYyBXnrp0Zic88SXmFZNGM+8F+AkWEJgUMJamcZDIA1dVp2rFQcPCLNttKcPArtS+pBCn/yaCwvBCe8LHzy7Yb/tNALpkWOb01jeKagYZpvaq6FlKULLjBMavtxHRWGHGHeQ7zT0QlhRE+CoRUM1Bs+tgveap63lgG4jJpMridO7KHkmObXVjfUSwxoDW5kNoNxuCZIHyKf/74Pq1QR755raWsBcmh6jleGk80gcs9Axf4nqIjIgOs=",
+    "tags": [
+      [
+        "d",
+        "b746184b173fefd0d0cdb924b3bb571492e9d8d1437f5dc9ef119d39bfcee10f"
+      ],
+      [
+        "l",
+        "iris-drive/share-link"
+      ],
+      [
+        "p",
+        "3c72addb4fdf09af94f0c94d7fe92a386a7e70cf8a1d85916386bb2535c7b1b1"
+      ]
+    ],
+    "pubkey": "4f355bdcb7cc0af728ef3cceb9615d90684bb5b2ca5f859ab0f0b704075871aa",
+    "id": "e33c1f2be4b210ff2d01fac5bb3e314f5446cbd76a5d2e3471f9f163d8caa4d6",
+    "sig": "11fcbfab76a9bd421be1ae55800e05d77e15606235d1a6cc23c346920e75b1b8c6095974597849218906766c966228b53276fc3757a52d345f88ac93957cca18"
+  },
+  "hashtree_link_event": {
+    "kind": 30064,
+    "content": "",
+    "tags": [
+      [
+        "d",
+        "Trip"
+      ],
+      [
+        "l",
+        "hashtree"
+      ],
+      [
+        "hash",
+        "4444444444444444444444444444444444444444444444444444444444444444"
+      ],
+      [
+        "ms",
+        "1796301355888"
+      ],
+      [
+        "encryptedKey",
+        "aafefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefe"
+      ],
+      [
+        "keyId",
+        "7c17f8afc765c5ca"
+      ],
+      [
+        "selfEncryptedKey",
+        "AgcEfE2PnC7TyE2RImCG3LAXgmBdeoPZbWVE8srDwRQpkUGbDGDJ+zYSt6XvazTDHa0htM88DckCLijVLGJN5FUJ10/MI+0KyE/VWb2eHcSy7AxUZC5R+7OGKzGP0RltK1GRw9bwzQpM8Jo2FAihrJt8YH7XMR1Adhl+EFQu8Vdun5DbTg9W9+zLDC29U6b407dzxjnctxw6+qUBRyxYL+GPQg=="
+      ],
+      [
+        "selfEncryptedLinkKey",
+        "Ar/5F4wx4ghEBuz7nhOZpb/vwvIJFTqy2rWD9xT1LfobVg8nQtlMJwWzZR3k0208n2iTtQH8dHELXnTWMY//JAlfwLrwThCPtHlR/2Ab12DmHIwxPPx8fWbW6+dCfIOkJEvTSZ+HDh2vYcJ3JBosDzd3ElldKABkF5MPM/W/F308iptmRC+HLRICRJ8tiRuWm73FGa36kTnCkYOsdb/7qCZlGA=="
+      ]
+    ],
+    "created_at": 1796301355
+  },
+  "hashtree_public_event": {
+    "kind": 30064,
+    "content": "",
+    "tags": [
+      [
+        "d",
+        "plan 1.txt"
+      ],
+      [
+        "l",
+        "hashtree"
+      ],
+      [
+        "hash",
+        "4444444444444444444444444444444444444444444444444444444444444444"
+      ],
+      [
+        "ms",
+        "1796301355897"
+      ],
+      [
+        "key",
+        "015555555555555555555555555555555555555555555555555555555555555555"
+      ]
+    ],
+    "created_at": 1796301355
+  }
+}

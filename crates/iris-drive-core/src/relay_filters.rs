@@ -55,6 +55,14 @@ pub fn subscription_filters_for_shared_roots(
         push_drive_root_filters(&mut filters, &share_scope, crate::PRIMARY_DRIVE_ID);
     }
     if let Ok(current_app_key) = PublicKey::from_hex(current_app_key_pubkey_hex) {
+        if let Some(filter) = crate::share_added::share_added_filter(current_app_key_pubkey_hex) {
+            filters.push(filter);
+        }
+        if let Some(filter) =
+            crate::link_shares::link_share_notes_filter(current_app_key_pubkey_hex)
+        {
+            filters.push(filter);
+        }
         filters.push(calendar_replica_filter(current_app_key));
         let mut tree_names = vec![drive_id, CALENDAR_TREE_NAME];
         tree_names.sort_unstable();

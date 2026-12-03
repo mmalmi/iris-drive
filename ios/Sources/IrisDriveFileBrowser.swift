@@ -66,6 +66,39 @@ struct DriveBrowserError: Decodable, LocalizedError {
 struct DriveBrowserListing: Decodable {
     let entries: [Entry]
     let writable: Bool
+    let folderAccess: String
+    let folderAccessLabel: String
+    let canShare: Bool
+
+    init(
+        entries: [Entry],
+        writable: Bool,
+        folderAccess: String = "private",
+        folderAccessLabel: String = "Private",
+        canShare: Bool = false
+    ) {
+        self.entries = entries
+        self.writable = writable
+        self.folderAccess = folderAccess
+        self.folderAccessLabel = folderAccessLabel
+        self.canShare = canShare
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case entries, writable
+        case folderAccess = "folder_access"
+        case folderAccessLabel = "folder_access_label"
+        case canShare = "can_share"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        entries = try container.decode([Entry].self, forKey: .entries)
+        writable = try container.decode(Bool.self, forKey: .writable)
+        folderAccess = try container.decodeIfPresent(String.self, forKey: .folderAccess) ?? "private"
+        folderAccessLabel = try container.decodeIfPresent(String.self, forKey: .folderAccessLabel) ?? "Private"
+        canShare = try container.decodeIfPresent(Bool.self, forKey: .canShare) ?? false
+    }
 
     struct Entry: Decodable, Identifiable {
         let path: String
@@ -73,15 +106,41 @@ struct DriveBrowserListing: Decodable {
         let kind: String
         let size: UInt64
         let version: String
+        let access: String
+        let accessLabel: String
+        let canShare: Bool
 
         var fileKind: DriveFileKind { DriveFileKind(name: displayName, isDirectory: isDirectory) }
 
         var id: String { path }
         var isDirectory: Bool { kind == "directory" }
 
+        var accessSymbol: String? {
+            switch access {
+            case "public": "globe"
+            case "link": "link"
+            case "people": "person.2.fill"
+            default: nil
+            }
+        }
+
         enum CodingKeys: String, CodingKey {
-            case path, kind, size, version
+            case path, kind, size, version, access
             case displayName = "display_name"
+            case accessLabel = "access_label"
+            case canShare = "can_share"
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            path = try container.decode(String.self, forKey: .path)
+            displayName = try container.decode(String.self, forKey: .displayName)
+            kind = try container.decode(String.self, forKey: .kind)
+            size = try container.decode(UInt64.self, forKey: .size)
+            version = try container.decode(String.self, forKey: .version)
+            access = try container.decodeIfPresent(String.self, forKey: .access) ?? "private"
+            accessLabel = try container.decodeIfPresent(String.self, forKey: .accessLabel) ?? "Private"
+            canShare = try container.decodeIfPresent(Bool.self, forKey: .canShare) ?? true
         }
     }
 }

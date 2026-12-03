@@ -98,12 +98,24 @@ struct DriveFileLabel: View {
             .accessibilityHidden(true)
     }
 
+    @ViewBuilder
+    private var accessIcon: some View {
+        if let symbol = entry.accessSymbol {
+            Image(systemName: symbol)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel(entry.accessLabel)
+        }
+    }
+
     var body: some View {
         if grid && entry.isDirectory {
             HStack(spacing: 10) {
                 symbol.font(.body)
                 Text(entry.displayName).font(.subheadline.weight(.medium))
                     .foregroundStyle(.primary).lineLimit(2)
+                Spacer(minLength: 2)
+                accessIcon
             }
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
@@ -122,6 +134,8 @@ struct DriveFileLabel: View {
                 HStack(spacing: 7) {
                     if thumbnail != nil { symbol.font(.footnote) }
                     Text(entry.displayName).font(.subheadline.weight(.medium)).lineLimit(2)
+                    Spacer(minLength: 2)
+                    accessIcon
                 }
                 .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
                 .padding(.horizontal, 10)
@@ -143,6 +157,7 @@ struct DriveFileLabel: View {
                     if let detail { Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                 }
                 Spacer(minLength: 4)
+                accessIcon
                 if entry.isDirectory {
                     Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
                 }

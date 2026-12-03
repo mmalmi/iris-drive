@@ -40,6 +40,41 @@ internal object NativeCore {
     external fun browserListJson(dataDir: String, profileId: String, parent: String): String
     external fun browserAddJson(dataDir: String, profileId: String, parent: String, name: String, source: String): String
     external fun browserPublishJson(dataDir: String, profileId: String, allowNetwork: Boolean): String
+    external fun browserShareInfoJson(dataDir: String, profileId: String, path: String): String
+    external fun browserShareCreateJoinLinkJson(dataDir: String, profileId: String, path: String, role: String): String
+    external fun browserShareDisableJoinLinksJson(dataDir: String, profileId: String, path: String): String
+    external fun browserShareAddPersonJson(
+        dataDir: String,
+        profileId: String,
+        path: String,
+        pubkey: String,
+        role: String,
+        displayName: String,
+    ): String
+    external fun browserShareSetMemberRoleJson(
+        dataDir: String,
+        profileId: String,
+        path: String,
+        memberProfileId: String,
+        role: String,
+    ): String
+    external fun browserShareRemoveMemberJson(
+        dataDir: String,
+        profileId: String,
+        path: String,
+        memberProfileId: String,
+    ): String
+    external fun browserShareSetLinkAccessJson(dataDir: String, profileId: String, path: String, access: String): String
+    external fun browserSharePublishCopyLinkJson(dataDir: String, profileId: String, path: String): String
+    external fun remoteLinkInspectJson(dataDir: String, link: String, subpath: String): String
+    external fun remoteLinkReadFileJson(dataDir: String, link: String, subpath: String, outputPath: String): String
+    external fun remoteLinkSaveJson(
+        dataDir: String,
+        profileId: String,
+        link: String,
+        subpath: String,
+        destParent: String,
+    ): String
     external fun providerListJson(dataDir: String): String
     external fun providerReadJson(dataDir: String, path: String, outputPath: String): String
     external fun providerWriteJson(dataDir: String, path: String, sourcePath: String): String

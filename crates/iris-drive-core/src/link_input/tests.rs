@@ -212,6 +212,39 @@ fn classify_drive_npub_file_link_opens_mutable_content_path() {
             crate::gateway::IRIS_SITES_PORTAL_NPUB
         )
     );
+
+    let key = "ab".repeat(33);
+    let dir_link = format!(
+        "https://drive.iris.to/#/{}/Trip?k={key}",
+        crate::gateway::IRIS_SITES_PORTAL_NPUB
+    );
+    let dir = classify_link_input(&dir_link);
+    assert_eq!(dir.kind, "mutable_file");
+    assert!(dir.is_complete);
+    assert!(dir.is_valid);
+    assert_eq!(dir.content_path_hint, "");
+    assert_eq!(dir.open_display_name, "Trip");
+    assert_eq!(
+        dir.local_open_url,
+        format!(
+            "http://iris.localhost:17321/{}/Trip?k={key}",
+            crate::gateway::IRIS_SITES_PORTAL_NPUB
+        )
+    );
+
+    let nhash_dir = classify_link_input(
+        "https://drive.iris.to/#/nhash1qqsyktrn6c5r444rhjt2qfv6a6uu5hcsrlcvk202whqhxyk3fwkl83s9yr8ngvg5489t2sqnpzqyk7um2ug688j42y57375qex7vgpc384vdv9mr60t?name=Holiday%20Pics",
+    );
+    assert_eq!(nhash_dir.kind, "nhash_file");
+    assert!(nhash_dir.is_valid);
+    assert_eq!(nhash_dir.open_display_name, "Holiday Pics");
+
+    let nhash_doc = classify_link_input(
+        "https://drive.iris.to/#/nhash1qqsyktrn6c5r444rhjt2qfv6a6uu5hcsrlcvk202whqhxyk3fwkl83s9yr8ngvg5489t2sqnpzqyk7um2ug688j42y57375qex7vgpc384vdv9mr60t?doc=Budget&kind=sheet",
+    );
+    assert_eq!(nhash_doc.kind, "nhash_file");
+    assert!(nhash_doc.is_valid);
+    assert_eq!(nhash_doc.open_display_name, "Budget");
 }
 
 #[test]

@@ -3,4 +3,7 @@
     <cache-path
         name="updates"
         path="updates/" />
+    <cache-path
+        name="remote_preview"
+        path="remote-preview/" />
 </paths>

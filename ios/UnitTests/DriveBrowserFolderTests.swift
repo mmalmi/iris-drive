@@ -65,5 +65,37 @@ final class DriveBrowserFolderTests: XCTestCase {
         let staleFolder = DriveBrowserFolder(directory: profileDir, profile: "different profile", path: folder.path)
         XCTAssertThrowsError(try staleFolder.add(name: "Other.txt", source: source))
         XCTAssertEqual(try folder.list().entries.count, 1)
+
+        // Share folder & file directly from mobile browser + open read-only copy natively
+        let shareService = DriveShareService(directory: profileDir, profile: profile)
+        let folderInfo = try shareService.info(path: folder.path)
+        XCTAssertTrue(folderInfo.isDir)
+        XCTAssertTrue(folderInfo.canSharePeople)
+        XCTAssertEqual(folderInfo.linkAccess, "off")
+
+        let (joinUrl, afterJoin) = try shareService.createJoinLink(path: folder.path, role: "editor")
+        XCTAssertTrue(joinUrl.hasPrefix("https://drive.iris.to/#/share-join/"))
+        XCTAssertEqual(afterJoin.access, "people")
+        XCTAssertEqual(try root.list().entries.first?.access, "people")
+
+        let afterLink = try shareService.setLinkAccess(path: folder.path, access: "link")
+        XCTAssertEqual(afterLink.linkAccess, "link")
+        XCTAssertTrue((afterLink.linkUrl ?? "").contains("?k="))
+
+        let fileInfo = try shareService.info(path: added)
+        XCTAssertFalse(fileInfo.isDir)
+        XCTAssertFalse(fileInfo.canSharePeople)
+        XCTAssertEqual(fileInfo.effectiveLinkAccess, "link")
+
+        let copyUrl = try shareService.publishCopyLink(path: folder.path)
+        let remoteService = RemoteLinkService(directory: profileDir, profile: profile)
+        let remoteView = try remoteService.inspect(link: copyUrl, subpath: "")
+        XCTAssertTrue(remoteView.isDirectory)
+        XCTAssertEqual(remoteView.webUrl, copyUrl)
+        XCTAssertEqual(remoteView.entries.map(\.name), ["Notes.txt"])
+
+        let saved = try remoteService.save(link: copyUrl, subpath: "")
+        XCTAssertEqual(saved.kind, "directory")
+        XCTAssertEqual(saved.path, "Trip (2)")
     }
 }

@@ -107,9 +107,16 @@ pub async fn dispatch_share_action_with_content(
     if changed {
         config.save(config_path_in(config_dir))?;
     }
+    let should_publish_access = matches!(
+        action,
+        ShareAction::RevokeShareMember { .. } | ShareAction::SetShareMemberRole { .. }
+    );
     let mut result = dispatch_share_action(config_dir, action, now_seconds)?;
     let mut saved = AppConfig::load_or_default(config_path_in(config_dir))?;
-    if repair_shortcut_collisions(daemon.tree(), &mut saved).await? {
+    let mut saved_changed =
+        crate::shared_content::seed_shared_roots(daemon.tree(), &mut saved).await?;
+    saved_changed |= repair_shortcut_collisions(daemon.tree(), &mut saved).await?;
+    if saved_changed {
         saved.save(config_path_in(config_dir))?;
         result.shares = shared_folder_views(
             &saved.shared_folders,
@@ -134,6 +141,11 @@ pub async fn dispatch_share_action_with_content(
         publish_share_content(config_dir, result.share_id.context("Share missing")?).await?;
         result.last_share_invite =
             Some(crate::share_links::publish_compact_invite(config_dir, invite).await?);
+    } else if should_publish_access
+        && let Some(share_id) = result.share_id
+        && !saved.relays.is_empty()
+    {
+        let _ = publish_share_content(config_dir, share_id).await;
     }
     Ok(result)
 }

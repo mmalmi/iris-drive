@@ -245,9 +245,13 @@ fn classify_invite_link_input(input: &str) -> Option<LinkInputClassification> {
 /// A link that joins a shared folder (`share_join`) or accepts a signed
 /// invite (`share_invite`); native shells open their Join prompt for these.
 fn classify_share_link_input(input: &str) -> Option<LinkInputClassification> {
+    let lower = input.to_ascii_lowercase();
     let web_or_native = |route: &str| {
-        (input.starts_with("https://drive.iris.to/") && input.contains(&format!("#{route}")))
-            || input.starts_with(&format!("iris-drive:/{route}"))
+        (lower.starts_with("https://drive.iris.to/")
+            && (lower.contains(&format!("#{route}"))
+                || lower.starts_with(&format!("https://drive.iris.to{route}"))))
+            || lower.starts_with(&format!("iris-drive:/{route}"))
+            || lower.starts_with(&format!("iris-drive://{route}"))
     };
     let mut classification = LinkInputClassification {
         normalized_input: input.to_owned(),
@@ -360,6 +364,7 @@ struct DriveMutableFileLink {
     path_segments: Vec<String>,
     path_hint: String,
     display_name: String,
+    link_key_hex: Option<String>,
 }
 
 fn classify_drive_nhash_file_link_input(input: &str) -> Option<LinkInputClassification> {
@@ -401,9 +406,24 @@ fn classify_drive_nhash_file_link_input(input: &str) -> Option<LinkInputClassifi
 
 fn drive_iris_to_fragment_or_path_route(input: &str) -> Option<&str> {
     let lower = input.to_ascii_lowercase();
-    let rest = lower.strip_prefix("https://drive.iris.to/")?;
-    let after_origin = &input[input.len() - rest.len()..];
-    Some(after_origin.strip_prefix("#/").unwrap_or(after_origin))
+    if let Some(rest) = lower.strip_prefix("https://drive.iris.to/") {
+        let after_origin = &input[input.len() - rest.len()..];
+        return Some(after_origin.strip_prefix("#/").unwrap_or(after_origin));
+    }
+    if let Some(rest) = lower.strip_prefix("htree://") {
+        return Some(&input[input.len() - rest.len()..]);
+    }
+    if let Some(rest) = lower.strip_prefix("iris-drive://") {
+        let after = input[input.len() - rest.len()..].trim_start_matches('/');
+        let after_lower = after.to_ascii_lowercase();
+        if after_lower.starts_with("nhash1")
+            || after_lower.starts_with("nhash/")
+            || after_lower.starts_with("npub1")
+        {
+            return Some(after);
+        }
+    }
+    None
 }
 
 fn drive_route_could_be_nhash_file(route: &str) -> bool {
@@ -415,7 +435,7 @@ fn drive_route_could_be_nhash_file(route: &str) -> bool {
 }
 
 fn parse_drive_nhash_file_route(route: &str) -> Result<DriveNhashFileLink> {
-    let path = route.split_once('?').map_or(route, |(path, _)| path);
+    let (path, query) = route.split_once('?').unwrap_or((route, ""));
     let mut segments = path.split('/').filter(|segment| !segment.is_empty());
     let first = segments.next().ok_or_else(|| anyhow!("missing nhash"))?;
     let raw_nhash = if first.eq_ignore_ascii_case("nhash") {
@@ -436,10 +456,14 @@ fn parse_drive_nhash_file_route(route: &str) -> Result<DriveNhashFileLink> {
         .collect::<Result<Vec<_>>>()?;
     validate_drive_content_path_segments(&path_segments)?;
     let path_hint = path_segments.join("/");
+    let query_name = decoded_first_query_value(query, &["doc", "name"])?
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty());
     let display_name = path_segments
         .last()
         .filter(|segment| !segment.trim().is_empty())
         .cloned()
+        .or(query_name)
         .unwrap_or_else(|| nhash.clone());
 
     Ok(DriveNhashFileLink {
@@ -467,12 +491,17 @@ fn classify_drive_mutable_file_link_input(input: &str) -> Option<LinkInputClassi
             classification.is_valid = true;
             classification.content_path_hint = link.path_hint;
             classification.open_display_name = link.display_name;
-            classification.local_open_url = local_portal_npub_path_url(
+            let mut local_url = local_portal_npub_path_url(
                 DEFAULT_GATEWAY_PORT,
                 &link.npub,
                 &link.tree_name,
                 &link.path_segments,
             );
+            if let Some(key_hex) = link.link_key_hex {
+                local_url.push_str("?k=");
+                local_url.push_str(&key_hex);
+            }
+            classification.local_open_url = local_url;
         }
         Err(error) => {
             classification.error = error.to_string();
@@ -494,7 +523,7 @@ fn drive_route_could_be_mutable_file(route: &str) -> bool {
 }
 
 fn parse_drive_mutable_file_route(route: &str) -> Result<DriveMutableFileLink> {
-    let path = route.split_once('?').map_or(route, |(path, _)| path);
+    let (path, query) = route.split_once('?').unwrap_or((route, ""));
     let mut segments = path.split('/').filter(|segment| !segment.is_empty());
     let raw_npub = segments.next().ok_or_else(|| anyhow!("missing npub"))?;
     let decoded_npub = percent_decode_path_component(raw_npub)?
@@ -521,16 +550,30 @@ fn parse_drive_mutable_file_route(route: &str) -> Result<DriveMutableFileLink> {
     let path_segments = segments
         .map(percent_decode_path_component)
         .collect::<Result<Vec<_>>>()?;
-    if path_segments.is_empty() {
-        return Err(anyhow!("missing content path"));
-    }
     validate_drive_content_path_segments(&path_segments)?;
+    let link_key_hex = match decoded_query_value(query, "k")? {
+        Some(raw) if !raw.trim().is_empty() => {
+            let trimmed = raw.trim().to_ascii_lowercase();
+            hashtree_core::LinkKeyBytes::from_hex(&trimmed)
+                .map_err(|_| anyhow!("invalid link key"))?;
+            Some(trimmed)
+        }
+        _ => None,
+    };
     let path_hint = path_segments.join("/");
     let display_name = path_segments
         .last()
         .filter(|segment| !segment.trim().is_empty())
-        .cloned()
-        .unwrap_or_else(|| tree_name.clone());
+        .map_or_else(
+            || tree_name.clone(),
+            |segment| {
+                if crate::link_shares::is_document_folder_name(segment) {
+                    crate::link_shares::document_title(segment).to_owned()
+                } else {
+                    segment.clone()
+                }
+            },
+        );
 
     Ok(DriveMutableFileLink {
         npub,
@@ -538,6 +581,7 @@ fn parse_drive_mutable_file_route(route: &str) -> Result<DriveMutableFileLink> {
         path_segments,
         path_hint,
         display_name,
+        link_key_hex,
     })
 }
 

@@ -69,7 +69,15 @@ pub(super) async fn add_shared_mounts<S: Store>(
         // member added it to My Drive. There is no "Shared with me" folder.
         let mut paths = BTreeMap::new();
         if owner {
-            paths.insert(folder.source_path.clone(), String::new());
+            let source_name = folder.source_path.rsplit('/').next().unwrap_or("");
+            let target_path = if !folder.app_key_roots.is_empty()
+                && crate::link_shares::is_document_folder_name(source_name)
+            {
+                source_name.to_owned()
+            } else {
+                String::new()
+            };
+            paths.insert(folder.source_path.clone(), target_path);
         }
         for shortcut in config
             .share_shortcuts

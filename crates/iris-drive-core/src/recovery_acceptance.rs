@@ -86,7 +86,7 @@ fn sign_acceptance_with_nonce(
 /// web keeps it, and its phrase sign-in looks for events that tag their own
 /// signer. Put it back in its sorted place among the `p` index tags, which
 /// sit between the `i`/`e` tags and the facts, and sign again.
-fn with_signer_index_tag(built: &Event, keys: &Keys) -> Result<Event, String> {
+pub(crate) fn with_signer_index_tag(built: &Event, keys: &Keys) -> Result<Event, String> {
     let signer_tag = vec!["p".to_owned(), keys.public_key().to_hex()];
     let mut tags = built
         .tags

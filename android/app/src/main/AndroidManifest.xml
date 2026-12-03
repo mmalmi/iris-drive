@@ -58,6 +58,15 @@
                 <data
                     android:host="share"
                     android:scheme="iris-drive" />
+                <data
+                    android:host="share-join"
+                    android:scheme="iris-drive" />
+                <data
+                    android:host="share-invite"
+                    android:scheme="iris-drive" />
+                <data
+                    android:host="nhash"
+                    android:scheme="iris-drive" />
             </intent-filter>
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />

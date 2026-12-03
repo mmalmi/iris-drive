@@ -36,13 +36,20 @@ fn run_native_provider_delete(data_dir: &str, path: &str) -> anyhow::Result<serd
             }));
         }
         delete_provider_path(&provider, &path).await?;
-        import_provider_mutation(
+        let config_snapshot = daemon.config().clone();
+        let result = import_provider_mutation(
             &mut daemon,
             &provider,
             &path,
             Some(visible_root),
             config_lock,
         )
-        .await
+        .await?;
+        let _ = iris_drive_core::link_shares::follow_link_shares_delete(
+            Path::new(data_dir),
+            &config_snapshot,
+            &path,
+        );
+        Ok(result)
     })
 }

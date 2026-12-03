@@ -1,6 +1,9 @@
 #[allow(clippy::wildcard_imports)]
 use super::*;
 
+#[path = "shares/link_access.rs"]
+mod link_access;
+
 pub(crate) fn cmd_shares(config_dir: &Path, command: Option<SharesCmd>) -> Result<()> {
     match command.unwrap_or(SharesCmd::List { diagnostics: false }) {
         SharesCmd::Create { source_path, name } => {
@@ -77,6 +80,24 @@ pub(crate) fn cmd_shares(config_dir: &Path, command: Option<SharesCmd>) -> Resul
             share_id,
             diagnostics,
         } => cmd_shares_repair_wraps(config_dir, &share_id, diagnostics),
+        SharesCmd::LinkAccess { command } => {
+            link_access::cmd_shares_link_access(config_dir, command)
+        }
+        SharesCmd::CopyLink { path } => link_access::cmd_shares_copy_link(config_dir, &path),
+        SharesCmd::AddPerson {
+            share_id,
+            pubkey,
+            role,
+            name,
+        } => link_access::cmd_shares_add_person(config_dir, &share_id, &pubkey, &role, name),
+        SharesCmd::OpenLink {
+            link,
+            subpath,
+            output,
+            save,
+        } => {
+            link_access::cmd_shares_open_link(config_dir, &link, &subpath, output.as_deref(), save)
+        }
     }
 }
 
@@ -686,3 +707,7 @@ mod devices_tests;
 #[cfg(test)]
 #[path = "shares/added_tests.rs"]
 mod added_tests;
+
+#[cfg(test)]
+#[path = "shares/link_access_tests.rs"]
+mod link_access_tests;

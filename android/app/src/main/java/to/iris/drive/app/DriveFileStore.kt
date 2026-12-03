@@ -12,18 +12,45 @@ import kotlinx.coroutines.ensureActive
 import org.json.JSONObject
 import to.iris.drive.app.core.NativeCore
 
-internal data class DriveFile(val path: String, val name: String, val directory: Boolean, val size: Long)
-internal data class DriveListing(val entries: List<DriveFile>, val writable: Boolean)
+internal data class DriveFile(
+    val path: String,
+    val name: String,
+    val directory: Boolean,
+    val size: Long,
+    val access: String = "private",
+    val accessLabel: String = "Private",
+    val canShare: Boolean = true,
+)
+
+internal data class DriveListing(
+    val entries: List<DriveFile>,
+    val writable: Boolean,
+    val folderAccess: String = "private",
+    val canShare: Boolean = false,
+)
 
 internal class DriveFileStore(val directory: String, val profileId: String) {
     fun list(folder: String): DriveListing {
         check(directory.isNotBlank()) { "Drive storage is unavailable" }
         val listing = checked(NativeCore.browserListJson(directory, profileId, folder))
         val entries = listing.getJSONArray("entries")
-        return DriveListing(List(entries.length()) { index ->
-            val item = entries.getJSONObject(index)
-            DriveFile(item.getString("path"), item.getString("display_name"), item.getString("kind") == "directory", item.getLong("size"))
-        }, listing.getBoolean("writable"))
+        return DriveListing(
+            entries = List(entries.length()) { index ->
+                val item = entries.getJSONObject(index)
+                DriveFile(
+                    path = item.getString("path"),
+                    name = item.getString("display_name"),
+                    directory = item.getString("kind") == "directory",
+                    size = item.getLong("size"),
+                    access = item.optString("access", "private"),
+                    accessLabel = item.optString("access_label", "Private"),
+                    canShare = item.optBoolean("can_share", true),
+                )
+            },
+            writable = listing.getBoolean("writable"),
+            folderAccess = listing.optString("folder_access", "private"),
+            canShare = listing.optBoolean("can_share", false),
+        )
     }
 
     fun add(folder: String, name: String, source: String = ""): String =

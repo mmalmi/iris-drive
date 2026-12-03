@@ -1,7 +1,6 @@
 package to.iris.drive.app
 
 import android.Manifest
-import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -87,6 +86,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        RemoteLinkBus.onSaved = { refresh() }
         AndroidDebugSupport.applyEnvironment(this, intent)
         refreshAndroidCalendarSyncEnabled()
         selfUpdateManager =
@@ -565,7 +565,7 @@ class MainActivity : ComponentActivity() {
 
             "nhash_file", "mutable_file" -> {
                 if (classification.optBoolean("is_valid")) {
-                    openIrisWebWhenReady(classification.optString("local_open_url"))
+                    openContentLink(classification)
                 } else {
                     val error = classification.optString("error").trim()
                     Toast.makeText(
@@ -676,9 +676,9 @@ class MainActivity : ComponentActivity() {
 
     private fun openContentLink(classification: JSONObject) {
         val displayName = classification.optString("open_display_name").trim()
-        val label = displayName.ifBlank { "file" }
-        val localOpenUrl = classification.optString("local_open_url").trim()
-        if (!classification.optBoolean("is_valid") || localOpenUrl.isBlank()) {
+        val label = displayName.ifBlank { "Shared link" }
+        val link = classification.optString("normalized_input").trim()
+        if (!classification.optBoolean("is_valid") || link.isBlank()) {
             val error = classification.optString("error").trim()
             Toast.makeText(
                 this,
@@ -687,31 +687,7 @@ class MainActivity : ComponentActivity() {
             ).show()
             return
         }
-        val link = classification.optString("normalized_input").trim()
-        AlertDialog.Builder(this)
-            .setTitle("Open $label?")
-            .setMessage("Open it now or save a copy to Iris Drive.")
-            .setPositiveButton("Open") { _, _ ->
-                Toast.makeText(this, "Opening $label", Toast.LENGTH_SHORT).show()
-                openUrl(localOpenUrl)
-            }
-            .setNegativeButton("Save to Drive") { _, _ ->
-                if (link.isBlank()) {
-                    Toast.makeText(this, "Could not save $label", Toast.LENGTH_SHORT).show()
-                    return@setNegativeButton
-                }
-                Toast.makeText(this, "Saving $label", Toast.LENGTH_SHORT).show()
-                dispatch(NativeActions.importContentLink(link)) { state ->
-                    val error = state.error.trim()
-                    Toast.makeText(
-                        this,
-                        if (error.isBlank()) "Saved $label to Iris Drive" else error,
-                        Toast.LENGTH_SHORT,
-                    ).show()
-                }
-            }
-            .setNeutralButton("Cancel", null)
-            .show()
+        RemoteLinkBus.open(link, label)
     }
 
     private fun openDriveFolder() {

@@ -130,3 +130,110 @@ fn browser_checks_shared_folder_access_again_after_listing() {
     );
     assert_eq!(list_json(data, &profile, "Plans")["entries"], json!([]));
 }
+
+#[test]
+fn browser_share_info_link_access_copy_link_and_remote_open_work_end_to_end() {
+    use crate::native_provider::browser_share::{
+        remote_link_inspect_json, remote_link_read_file_json, remote_link_save_json,
+        share_create_join_link_json, share_disable_join_links_json, share_info_json,
+        share_publish_copy_link_json, share_set_link_access_json,
+    };
+
+    let (dir, profile) = offline_profile();
+    let data = dir.path().to_str().unwrap();
+    assert_eq!(add_json(data, &profile, "", "Trip", "")["path"], "Trip");
+    let source = dir.path().join("note.txt");
+    std::fs::write(&source, b"pack jacket").unwrap();
+    assert_eq!(
+        add_json(data, &profile, "Trip", "plan.txt", source.to_str().unwrap())["path"],
+        "Trip/plan.txt"
+    );
+    assert_eq!(publish_json(data, &profile, false)["pending"], true);
+
+    // Inspect initial share info on folder and single file
+    let folder_info = share_info_json(data, &profile, "Trip");
+    assert_eq!(folder_info["is_dir"], true, "{folder_info}");
+    assert_eq!(folder_info["can_share_people"], true);
+    assert_eq!(folder_info["can_set_link_access"], true);
+    assert_eq!(folder_info["link_access"], "off");
+    assert!(
+        folder_info["copy_link"]
+            .as_str()
+            .unwrap()
+            .contains("?name=Trip"),
+        "{folder_info}"
+    );
+
+    let file_info = share_info_json(data, &profile, "Trip/plan.txt");
+    assert_eq!(file_info["is_dir"], false, "{file_info}");
+    assert_eq!(file_info["can_share_people"], false);
+    assert_eq!(file_info["can_set_link_access"], true);
+    assert!(
+        file_info["copy_link"]
+            .as_str()
+            .unwrap()
+            .ends_with("/plan.txt"),
+        "{file_info}"
+    );
+
+    // Enable People join link directly from folder
+    let joined = share_create_join_link_json(data, &profile, "Trip", "editor");
+    assert!(
+        joined["url"]
+            .as_str()
+            .unwrap()
+            .starts_with("https://drive.iris.to/#/share-join/"),
+        "{joined}"
+    );
+    assert_eq!(joined["share_info"]["access"], "people");
+    let listing = list_json(data, &profile, "");
+    assert_eq!(listing["entries"][0]["access"], "people", "{listing}");
+
+    // Enable General access (Anyone with the link) on folder -> leads badge + propagates to child
+    let linked = share_set_link_access_json(data, &profile, "Trip", "link");
+    let folder_url = linked["url"].as_str().unwrap().to_owned();
+    assert!(folder_url.contains("?k="), "{linked}");
+    assert_eq!(linked["share_info"]["link_access"], "link");
+    assert_eq!(linked["share_info"]["access"], "link");
+
+    let child_info = share_info_json(data, &profile, "Trip/plan.txt");
+    assert_eq!(child_info["effective_link_access"], "link", "{child_info}");
+    assert_eq!(child_info["inherited_from_path"], "Trip");
+    assert!(
+        child_info["effective_link_url"]
+            .as_str()
+            .unwrap()
+            .contains("/plan.txt?k="),
+        "{child_info}"
+    );
+
+    // Turn off General access and disable join links -> back to people (share still exists)
+    let turned_off = share_set_link_access_json(data, &profile, "Trip", "off");
+    assert_eq!(turned_off["share_info"]["link_access"], "off");
+    let disabled = share_disable_join_links_json(data, &profile, "Trip");
+    assert!(disabled["share_info"]["join_link_editor"].is_null());
+
+    // Read-only copy link for folder -> open natively via remote_link_inspect/read/save!
+    let copy = share_publish_copy_link_json(data, &profile, "Trip");
+    let copy_url = copy["url"].as_str().unwrap().to_owned();
+    let remote = remote_link_inspect_json(data, &copy_url, "");
+    assert_eq!(remote["kind"], "directory", "{remote}");
+    assert_eq!(remote["title"], "Trip");
+    assert_eq!(remote["web_url"], copy_url);
+    assert_eq!(remote["entries"].as_array().unwrap().len(), 1);
+    assert_eq!(remote["entries"][0]["name"], "plan.txt");
+
+    let preview_out = dir.path().join("preview.txt");
+    let read =
+        remote_link_read_file_json(data, &copy_url, "plan.txt", preview_out.to_str().unwrap());
+    assert_eq!(read["name"], "plan.txt", "{read}");
+    assert_eq!(std::fs::read(&preview_out).unwrap(), b"pack jacket");
+
+    // Save the remote directory copy into My Drive (should deduplicate to "Trip (2)")
+    let saved = remote_link_save_json(data, &profile, &copy_url, "", "");
+    assert_eq!(saved["kind"], "directory", "{saved}");
+    assert_eq!(saved["path"], "Trip (2)");
+    assert_eq!(saved["file_count"], 1);
+    let saved_list = list_json(data, &profile, "Trip (2)");
+    assert_eq!(saved_list["entries"][0]["display_name"], "plan.txt");
+}

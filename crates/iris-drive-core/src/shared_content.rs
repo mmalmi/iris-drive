@@ -100,6 +100,15 @@ pub(crate) async fn seed_shared_roots<S: Store>(
         if !tree.is_dir(&root).await? {
             bail!("Only folders can be shared");
         }
+        let source_name = folder.source_path.rsplit('/').next().unwrap_or("");
+        let root = if crate::link_shares::is_document_folder_name(source_name) {
+            tree.put_directory(vec![
+                hashtree_core::DirEntry::from_cid(source_name, &root).with_link_type(LinkType::Dir),
+            ])
+            .await?
+        } else {
+            root
+        };
         let meta = share_root_meta(folder, &app_key);
         let root = crate::indexer::layer_history_and_meta_on_root(
             tree,
@@ -330,8 +339,27 @@ pub(crate) async fn import_owned_shared_folders<S: Store>(
             tree.is_dir(&root).await?,
             "A shared folder must remain a folder"
         );
+        let source_name = folder.source_path.rsplit('/').next().unwrap_or("");
+        let is_doc = crate::link_shares::is_document_folder_name(source_name);
+        let root = if is_doc {
+            tree.put_directory(vec![
+                hashtree_core::DirEntry::from_cid(source_name, &root).with_link_type(LinkType::Dir),
+            ])
+            .await?
+        } else {
+            root
+        };
         let imported_base = if let Some(previous) = previous_import {
-            tree.resolve(previous, &folder.source_path).await?
+            match tree.resolve(previous, &folder.source_path).await? {
+                Some(prev) if is_doc => Some(
+                    tree.put_directory(vec![
+                        hashtree_core::DirEntry::from_cid(source_name, &prev)
+                            .with_link_type(LinkType::Dir),
+                    ])
+                    .await?,
+                ),
+                other => other,
+            }
         } else {
             None
         };

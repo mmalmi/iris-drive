@@ -47,6 +47,8 @@ private struct DriveFolderView: View {
     @State private var scopedPreview: DrivePreviewAccess?
     @State private var preview: URL?
     @State private var actionError: String?
+    @State private var shareTarget: ShareSheetTarget?
+    @State private var copyStatus: String?
 
     private struct RefreshKey: Equatable {
         let visible: Bool
@@ -93,6 +95,14 @@ private struct DriveFolderView: View {
                 ToolbarItem(placement: .topBarLeading) { DriveToolsMenu(open: openTools) }
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
+                if !folder.path.isEmpty && !recent && listing?.canShare == true {
+                    Button {
+                        shareTarget = ShareSheetTarget(path: folder.path)
+                    } label: {
+                        Label("Share folder", systemImage: "square.and.arrow.up.fill")
+                    }
+                    .accessibilityIdentifier("shareCurrentFolder")
+                }
                 Button { grid.toggle() } label: {
                     Label(grid ? "Show list" : "Show grid", systemImage: grid ? "list.bullet" : "square.grid.2x2")
                 }
@@ -151,6 +161,11 @@ private struct DriveFolderView: View {
         .onChange(of: preview) { _, url in
             if url == nil { scopedPreview = nil }
         }
+        .sheet(item: $shareTarget) { target in
+            IrisDriveItemShareSheet(model: model, path: target.path) {
+                Task { await loadFolder() }
+            }
+        }
     }
 
     @ViewBuilder private func gridItems(_ entries: ArraySlice<DriveBrowserListing.Entry>) -> some View {
@@ -171,6 +186,11 @@ private struct DriveFolderView: View {
         } else if transfers.connection == .offline {
             Label("Offline", systemImage: "icloud.slash")
         }
+        if let copyStatus {
+            Label(copyStatus, systemImage: "checkmark.circle.fill")
+                .font(.footnote)
+                .foregroundStyle(.green)
+        }
         if let message = actionError ?? transfers.saveError {
             Label(message, systemImage: "exclamationmark.triangle.fill")
                 .foregroundStyle(.red)
@@ -187,7 +207,7 @@ private struct DriveFolderView: View {
     @ViewBuilder private func item(_ entry: DriveBrowserListing.Entry) -> some View {
         let label = DriveFileLabel(entry: entry, grid: grid, profile: folder.profile, model: model,
                                    detail: detail(for: entry))
-        Group {
+        let navOrOpen = Group {
             if entry.isDirectory {
                 NavigationLink(value: entry.path) { label }
             } else {
@@ -196,6 +216,57 @@ private struct DriveFolderView: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("driveItem-\(entry.path)")
+
+        Group {
+            if grid {
+                navOrOpen
+            } else {
+                HStack(spacing: 4) {
+                    navOrOpen
+                    Menu {
+                        Button("Share", systemImage: "square.and.arrow.up.fill") {
+                            shareTarget = ShareSheetTarget(path: entry.path)
+                        }
+                        Button("Copy read-only link", systemImage: "doc.on.doc.fill") {
+                            copyReadOnlyLink(entry)
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle.fill")
+                            .font(.body)
+                            .foregroundStyle(.secondary)
+                            .frame(width: 36, height: 36)
+                    }
+                    .accessibilityLabel("Actions for \(entry.displayName)")
+                    .accessibilityIdentifier("driveItemActions-\(entry.path)")
+                }
+            }
+        }
+        .contextMenu {
+            Button("Share", systemImage: "square.and.arrow.up.fill") {
+                shareTarget = ShareSheetTarget(path: entry.path)
+            }
+            Button("Copy read-only link", systemImage: "doc.on.doc.fill") {
+                copyReadOnlyLink(entry)
+            }
+        }
+    }
+
+    private func copyReadOnlyLink(_ entry: DriveBrowserListing.Entry) {
+        actionError = nil
+        copyStatus = nil
+        let service = DriveShareService(directory: folder.directory, profile: folder.profile)
+        let targetPath = entry.path
+        Task {
+            do {
+                let url = try await Task.detached(priority: .userInitiated) {
+                    try service.publishCopyLink(path: targetPath)
+                }.value
+                model.copyToClipboard(url, feedback: "Read-only link copied")
+                copyStatus = "Read-only link copied for \(entry.displayName)"
+            } catch {
+                actionError = error.localizedDescription
+            }
+        }
     }
 
     private func detail(for entry: DriveBrowserListing.Entry) -> String? {

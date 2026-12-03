@@ -124,7 +124,7 @@ internal fun AuthenticatedContent(
             )
         } else {
             filesState.SaveableStateProvider(profileId) {
-                DriveFilesBrowser(padding, state, onDetails = { details = true })
+                DriveFilesBrowser(padding, state, onDetails = { details = true }, onCopyText = onCopyText)
             }
         }
         MainTab.Devices -> DevicesContent(
@@ -652,17 +652,29 @@ private fun SharesPanel(
     }
 
     inviteTarget?.let { share ->
-        InviteShareMemberDialog(
-            share = share,
-            link = state.lastShareInvite,
-            onRole = { role -> onCreateShareLink(share.shareId, role) },
-            onCopy = { onCopyText("Link", state.lastShareInvite) },
-            onDisable = {
-                onDisableShareLinks(share.shareId)
-                inviteTarget = null
-            },
-            onDismiss = { inviteTarget = null },
-        )
+        val profileId = state.profile?.profileId.orEmpty()
+        if (share.location.isNotBlank() && profileId.isNotBlank() && state.paths.dataDir.isNotBlank()) {
+            DriveItemShareDialog(
+                dataDir = state.paths.dataDir,
+                profileId = profileId,
+                path = share.location,
+                onCopyText = onCopyText,
+                onChanged = {},
+                onDismiss = { inviteTarget = null },
+            )
+        } else {
+            InviteShareMemberDialog(
+                share = share,
+                link = state.lastShareInvite,
+                onRole = { role -> onCreateShareLink(share.shareId, role) },
+                onCopy = { onCopyText("Link", state.lastShareInvite) },
+                onDisable = {
+                    onDisableShareLinks(share.shareId)
+                    inviteTarget = null
+                },
+                onDismiss = { inviteTarget = null },
+            )
+        }
     }
 
     revokeTarget?.let { target ->
@@ -765,7 +777,7 @@ private fun SharesPanel(
             Text("Create shared folder")
         }
 
-        Text("Join Shared Folder", fontWeight = FontWeight.SemiBold)
+        Text("Open or Join Link", fontWeight = FontWeight.SemiBold)
         state.pendingShareJoins.forEach { join ->
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.weight(1f).testTag("pendingShareJoin")) {
@@ -775,24 +787,43 @@ private fun SharesPanel(
                 TextButton(onClick = { onCancelShareJoin(join.shareId) }) { Text("Cancel") }
             }
         }
+        val shareContext = LocalContext.current
         OutlinedTextField(
             value = inviteInput,
             onValueChange = { inviteInput = it },
-            label = { Text("Paste a share link") },
+            label = { Text("Paste a drive.iris.to or share link") },
             singleLine = true,
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("shareInviteInput"),
         )
-        OutlinedButton(
-            onClick = {
-                onAcceptShareInvite(inviteInput)
-                inviteInput = ""
-            },
-            enabled = inviteInput.isNotBlank(),
-            modifier = Modifier.testTag("acceptShareInviteButton"),
-        ) {
-            Text("Join")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = {
+                    val trimmed = inviteInput.trim()
+                    val classified = to.iris.drive.app.core.NativeCore.classifyLinkInput(trimmed)
+                    val kind = classified.optString("kind")
+                    if (kind == "nhash_file" || kind == "mutable_file") {
+                        RemoteLinkBus.open(trimmed, classified.optString("open_display_name"))
+                    } else {
+                        onAcceptShareInvite(trimmed)
+                    }
+                    inviteInput = ""
+                },
+                enabled = inviteInput.isNotBlank(),
+                modifier = Modifier.testTag("acceptShareInviteButton"),
+            ) {
+                Text("Open in Drive")
+            }
+            val trimmedInvite = inviteInput.trim()
+            if (trimmedInvite.startsWith("https://", ignoreCase = true) || trimmedInvite.startsWith("http://", ignoreCase = true)) {
+                TextButton(
+                    onClick = { openInExternalBrowser(shareContext, trimmedInvite) },
+                    modifier = Modifier.testTag("openShareLinkInBrowserButton"),
+                ) {
+                    Text("Open in browser")
+                }
+            }
         }
 
         if (state.shares.isEmpty()) {

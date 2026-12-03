@@ -382,6 +382,9 @@ async fn sync_once_inner(
     // The profile's other devices first: what they shared, joined, moved or
     // left decides which folders this device waits to be let into.
     if !approval_still_pending {
+        let _ =
+            crate::share_person::publish_own_share_acceptance_once(config_dir, &client, timeout)
+                .await;
         crate::share_index::sync_share_index_once(config_dir, &client, timeout)
             .await
             .context("syncing the profile's shared folders")?;
@@ -389,7 +392,14 @@ async fn sync_once_inner(
     let joins = crate::share_join::sync_share_joins_once(config_dir, &client, timeout)
         .await
         .context("syncing share links")?;
-    if !joins.joined.is_empty() {
+    let added = if approval_still_pending {
+        crate::share_person::ShareAddedSyncReport::default()
+    } else {
+        crate::share_person::sync_share_added_notices_once(config_dir, &client, timeout)
+            .await
+            .unwrap_or_default()
+    };
+    if !joins.joined.is_empty() || !added.joined.is_empty() {
         // A folder joined just now belongs on the profile's other devices.
         crate::share_index::publish_share_index(&client, config_dir, false)
             .await
@@ -567,6 +577,12 @@ async fn sync_once_inner(
         .await
     {
         tracing::debug!(%error, "shared file returns will retry on the next sync");
+    }
+    if !approval_still_pending
+        && let Err(error) =
+            crate::link_shares::sync_link_shares_once(config_dir, &client, timeout).await
+    {
+        tracing::debug!(%error, "link shares will retry on the next sync");
     }
     relay_sync::shutdown_client(&client).await;
     Ok(report)

@@ -252,6 +252,7 @@ internal fun IrisDriveAndroidApp(
     }
 
     IrisDriveTheme {
+        DriveRemoteLinkHost(state)
         if (confirmLogout) {
             val pending = state.isAwaitingApproval
             AlertDialog(
