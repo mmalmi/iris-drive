@@ -187,7 +187,7 @@ print("macOS profile isolation passed: stable domains, scoped ownership, runtime
 
 #if PACKAGED_DRIVE_RUNTIME
 if CommandLine.arguments.count > 2 {
-    try MainActor.assumeIsolated { try checkHomePanels() }
     try checkMigratedDrive(helper: URL(fileURLWithPath: CommandLine.arguments[2]), root: root)
+    MainActor.assumeIsolated { checkHomePanels() }
 }
 #endif
