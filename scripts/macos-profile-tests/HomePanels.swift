@@ -4,19 +4,20 @@ import SwiftUI
 /// Observe the production controls after SwiftUI resolves the conditional body.
 private struct ActionCountLayout: Layout {
     let count: Binding<Int>
-    private let stack = VStackLayout()
 
-    func makeCache(subviews: Subviews) -> VStackLayout.Cache {
-        stack.makeCache(subviews: subviews)
-    }
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout VStackLayout.Cache) -> CGSize {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         count.wrappedValue = subviews.count
-        return stack.sizeThatFits(proposal: proposal, subviews: subviews, cache: &cache)
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        return CGSize(width: sizes.map(\.width).max() ?? 0, height: sizes.reduce(0) { $0 + $1.height })
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout VStackLayout.Cache) {
-        stack.placeSubviews(in: bounds, proposal: proposal, subviews: subviews, cache: &cache)
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var top = bounds.minY
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            subview.place(at: CGPoint(x: bounds.minX, y: top), anchor: .topLeading, proposal: ProposedViewSize(size))
+            top += size.height
+        }
     }
 }
 
