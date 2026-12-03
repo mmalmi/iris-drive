@@ -52,6 +52,10 @@ android {
         ndk {
             abiFilters += "arm64-v8a"
         }
+
+        androidResources {
+            localeFilters += "en"
+        }
     }
 
     if (hasReleaseSigning) {
@@ -97,7 +101,8 @@ android {
             buildConfigField("boolean", "SELF_UPDATE_ENABLED", "false")
         }
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("releaseEnv")
             }
@@ -123,6 +128,7 @@ android {
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            excludes += listOf("DebugProbesKt.bin", "kotlin-tooling-metadata.json")
         }
     }
 }

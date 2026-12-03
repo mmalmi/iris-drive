@@ -183,6 +183,30 @@ function Test-ReleaseNativePathRemapping {
   }
 }
 
+function Build-ReleaseCliLauncher {
+  param(
+    [string]$Compiler,
+    [string[]]$Flags,
+    [string]$OutputPath
+  )
+
+  $LauncherSource = Join-Path $Root "windows\Launcher\idrive_launcher.c"
+  $WorkDir = Join-Path $Root "target\release\windows-launcher"
+  $LauncherObj = Join-Path $WorkDir "idrive_launcher.obj"
+  if (Test-Path $WorkDir) {
+    Remove-Item -Path $WorkDir -Recurse -Force
+  }
+  New-Item -ItemType Directory -Force -Path $WorkDir | Out-Null
+  try {
+    $Args = @("/nologo", "/O2", "/MD", $LauncherSource, "/Fo$LauncherObj", "/Fe$OutputPath") +
+      $Flags +
+      @("/link", "/DEBUG:NONE", "/SUBSYSTEM:CONSOLE", "kernel32.lib")
+    Invoke-Checked $Compiler $Args
+  } finally {
+    Remove-Item -Path $WorkDir -Recurse -Force -ErrorAction SilentlyContinue
+  }
+}
+
 # The csproj stamps IrisDrive.exe from this same workspace version; a release
 # tag must name it too, so the installer, the exe and its update check agree.
 $AppVersion = Get-WorkspaceVersion
@@ -226,7 +250,7 @@ if (-not $SkipCliBuild) {
   $CargoArgs += @("-p", "idrive")
 }
 if ($Configuration -eq "Release") {
-  $CargoArgs += "--release"
+  $CargoArgs += @("--features", "iris-drive-app-core/bundled-cli", "--release")
 }
 if (-not $AllowLockfileUpdate) {
   $CargoArgs += "--locked"
@@ -265,8 +289,14 @@ if ($StampedApp.ProductVersion -ne $AppVersion -or $StampedApp.FileVersion -ne "
   throw "IrisDrive.exe is stamped $($StampedApp.ProductVersion) (file $($StampedApp.FileVersion)), expected workspace version $AppVersion"
 }
 
-Copy-Item $Idrive (Join-Path $PublishDir "idrive.exe") -Force
+$PublishedIdrive = Join-Path $PublishDir "idrive.exe"
 Copy-Item $AppCore (Join-Path $PublishDir "iris_drive_app_core.dll") -Force
+if ($Configuration -eq "Release") {
+  Build-ReleaseCliLauncher -Compiler $ReleaseNative.Compiler -Flags $ReleaseNative.Flags -OutputPath $PublishedIdrive
+  Invoke-Checked $PublishedIdrive @("--version")
+} else {
+  Copy-Item $Idrive (Join-Path $PublishDir "idrive.exe") -Force
+}
 $PublishedLicense = Join-Path $PublishDir "LICENSE"
 Copy-Item $RootLicense $PublishedLicense -Force
 

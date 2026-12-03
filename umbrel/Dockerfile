@@ -49,9 +49,8 @@ COPY crates ./crates
 RUN --mount=type=cache,id=iris-drive-umbrel-cargo-registry-${TARGETPLATFORM},target=/usr/local/cargo/registry \
     --mount=type=cache,id=iris-drive-umbrel-cargo-git-${TARGETPLATFORM},target=/usr/local/cargo/git \
     --mount=type=cache,id=iris-drive-umbrel-cargo-target-${TARGETPLATFORM},target=/work/target \
-    cargo build --release --locked -p idrive -p iris-drive-web \
+    cargo build --release --locked -p iris-drive-web \
     && mkdir -p /out \
-    && cp /work/target/release/idrive /out/idrive \
     && cp /work/target/release/idrive-web /out/idrive-web
 
 FROM debian:bookworm-slim@sha256:99c0b25c46d0214d5a2091092e7908907dcaecd6a962cde0ac700acee222b6f3 AS runtime
@@ -66,8 +65,8 @@ RUN --mount=type=bind,from=bookworm-index,target=/snapshot \
       procps \
     && rm -rf /var/lib/apt/lists/*
 
-COPY --from=rust-builder /out/idrive /usr/local/bin/idrive
 COPY --from=rust-builder /out/idrive-web /usr/local/bin/idrive-web
+RUN ln -s /usr/local/bin/idrive-web /usr/local/bin/idrive
 COPY --from=web-builder /work/web/control-panel/dist /usr/share/iris-drive/web
 
 ENV HOME=/data/home \

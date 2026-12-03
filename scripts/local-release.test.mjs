@@ -551,7 +551,7 @@ test('local-release dry-run stages Linux CLI and selects the exact Debian output
   assert.match(result.stdout, /\$ mkdir -p .*target\/release/)
   assert.match(
     result.stdout,
-    /\$ cp .*\/x86_64-unknown-linux-gnu\/release\/idrive .*linux\/target\/release\/idrive[\s\S]*\$ cargo deb --no-build --output .*\/linux\/target\/debian\/iris-drive-v9\.9\.9-linux-x64\.deb(?:\n|$)/,
+    /\$ cc -O2 -s .*linux\/launcher\/idrive\.c -o .*linux\/target\/release\/idrive[\s\S]*\$ cp .*\/x86_64-unknown-linux-gnu\/release\/iris-drive .*linux\/target\/release\/iris-drive[\s\S]*\$ cargo deb --no-build --output .*\/linux\/target\/debian\/iris-drive-v9\.9\.9-linux-x64\.deb(?:\n|$)/,
   )
 })
 

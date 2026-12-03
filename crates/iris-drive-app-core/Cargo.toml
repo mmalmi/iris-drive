@@ -12,8 +12,13 @@ publish = false
 name = "iris_drive_app_core"
 crate-type = ["cdylib", "staticlib", "rlib"]
 
+[features]
+default = []
+bundled-cli = ["dep:idrive"]
+
 [dependencies]
 anyhow.workspace = true
+idrive = { path = "../iris-drive-cli", optional = true }
 iris-drive-core.workspace = true
 hashtree-provider.workspace = true
 hashtree-core.workspace = true

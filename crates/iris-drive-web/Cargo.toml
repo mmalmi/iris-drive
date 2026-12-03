@@ -19,6 +19,7 @@ clap.workspace = true
 dirs.workspace = true
 futures.workspace = true
 http.workspace = true
+idrive = { path = "../iris-drive-cli" }
 iris-drive-app-core.workspace = true
 iris-drive-core.workspace = true
 mime_guess.workspace = true

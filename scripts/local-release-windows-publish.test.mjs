@@ -316,3 +316,17 @@ test('the Windows app reports and update-checks its stamped version without a fa
   assert.match(updateSource, /CheckUpdate\(DefaultConfigDirectory,\s*AppVersion\)/)
   assert.match(updateSource, /DesktopUpdate\(action,\s*DefaultConfigDirectory,\s*AppVersion\)/)
 })
+
+test('Windows Release deduplicates idrive via bundled-cli DLL, filters locales, and uses ultra64 LZMA2', () => {
+  const installerSource = readFileSync(new URL('./windows-installer.iss', import.meta.url), 'utf8')
+  const launcherSource = readFileSync(new URL('../windows/Launcher/idrive_launcher.c', import.meta.url), 'utf8')
+
+  assert.match(projectSource, /<SatelliteResourceLanguages>en<\/SatelliteResourceLanguages>/)
+  assert.match(installerSource, /^Compression=lzma2\/ultra64$/m)
+  assert.match(source, /--features["']\s*,\s*["']iris-drive-app-core\/bundled-cli["']/)
+  assert.match(source, /Build-ReleaseCliLauncher\s+-Compiler\s+\$ReleaseNative\.Compiler\s+-Flags\s+\$ReleaseNative\.Flags\s+-OutputPath\s+\$PublishedIdrive/)
+  assert.match(source, /\/DEBUG:NONE/)
+  assert.match(source, /Invoke-Checked\s+\$PublishedIdrive\s+@\(["']--version["']\)/)
+  assert.match(launcherSource, /LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR\s*\|\s*LOAD_LIBRARY_SEARCH_SYSTEM32/)
+  assert.match(launcherSource, /GetProcAddress\(core,\s*"iris_drive_cli_main_os"\)/)
+})
