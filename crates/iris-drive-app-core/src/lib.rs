@@ -1,5 +1,4 @@
 pub mod actions;
-pub mod app_data;
 pub mod c_abi;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod desktop_update;

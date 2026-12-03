@@ -72,6 +72,21 @@ pub unsafe extern "C" fn iris_drive_cli_main(
     }
 }
 
+/// Keep reads of the selected folder in the app process that received the macOS grant.
+#[unsafe(no_mangle)]
+pub extern "C" fn iris_drive_adopt_previous_app_data_json(
+    from: *const c_char,
+    to: *const c_char,
+) -> *mut c_char {
+    let source = c_string_lossy(from);
+    let target = c_string_lossy(to);
+    let response = match idrive::adopt_previous_app_data(Path::new(&source), Path::new(&target)) {
+        Ok(()) => json!({"success": true}),
+        Err(error) => json!({"error": format!("{error:#}")}),
+    };
+    into_c_json(&response)
+}
+
 /// In-process File Provider entry point used by `IrisDriveFileProvider.appex`.
 ///
 /// Returns a heap-allocated JSON string (`{"ok_json": "<payload json>"}` or `{"error": "<msg>"}`)

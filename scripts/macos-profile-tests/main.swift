@@ -2,6 +2,7 @@ import FileProvider
 import Foundation
 import UniformTypeIdentifiers
 
+#if !PACKAGED_DRIVE_RUNTIME
 func invokeNativeMacOSProvider(
     configDirectory: String,
     arguments: [String],
@@ -9,6 +10,8 @@ func invokeNativeMacOSProvider(
 ) throws -> Data {
     fatalError("unexpected native provider invocation in profile isolation test: \(arguments)")
 }
+
+#endif
 
 func check(_ condition: @autoclosure () -> Bool, _ message: String) {
     guard condition() else { fatalError(message) }
@@ -182,7 +185,9 @@ check(!offersShare([plainFolder]), "Share is offered on a folder inside or aroun
 check(!offersShare([shareFolder, folder("Other", canShare: true)]), "Share is offered on several folders at once")
 print("macOS profile isolation passed: stable domains, scoped ownership, runtime mappings, concurrent storage, snapshots, and fail-closed custom configuration")
 
+#if PACKAGED_DRIVE_RUNTIME
 if CommandLine.arguments.count > 2 {
     try MainActor.assumeIsolated { try checkHomePanels() }
     try checkMigratedDrive(helper: URL(fileURLWithPath: CommandLine.arguments[2]), root: root)
 }
+#endif

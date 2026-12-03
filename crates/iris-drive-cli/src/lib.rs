@@ -98,6 +98,16 @@ const LOCAL_ROOT_AVAILABILITY_RETRY_DELAYS_MS: &[u64] = &[250, 500, 1_000, 2_000
 
 pub use drive::run_provider_args_json;
 
+/// Migrate the selected previous profile with the access rights of the calling app.
+pub fn adopt_previous_app_data(from: &std::path::Path, to: &std::path::Path) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        from.is_absolute() && to.is_absolute() && from != to,
+        "Invalid Drive migration folders"
+    );
+    app_data::adopt(from, to, service::retire_service)?;
+    Ok(())
+}
+
 #[cfg(windows)]
 pub fn main_entry() -> ExitCode {
     std::thread::Builder::new()

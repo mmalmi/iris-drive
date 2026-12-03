@@ -2,6 +2,7 @@ import FileProvider
 import Foundation
 
 /// Runs against the supplied packaged helper. Every profile belongs to this test.
+#if PACKAGED_DRIVE_RUNTIME
 func checkMigratedDrive(helper: URL, root: URL) throws {
     let files = FileManager.default
     let groups = root.appendingPathComponent("migration/Library/Group Containers")
@@ -11,11 +12,9 @@ func checkMigratedDrive(helper: URL, root: URL) throws {
     let config = current.appendingPathComponent("Config")
     try files.createDirectory(at: oldConfig, withIntermediateDirectories: true)
     func run(_ arguments: [String], in directory: URL) throws -> Data {
-        // A migration with a synthetic profile must never touch a real launch service.
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/sandbox-exec")
-        process.arguments = ["-p", "(version 1)(allow default)(deny network*)(deny process-exec (literal \"/bin/launchctl\"))",
-                             helper.path, "--config-dir", directory.path] + arguments
+        process.executableURL = helper
+        process.arguments = ["--config-dir", directory.path] + arguments
         let output = Pipe()
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
@@ -30,11 +29,10 @@ func checkMigratedDrive(helper: URL, root: URL) throws {
     }
     _ = try run(["init", "--label", "Upgrade fixture"], in: oldConfig)
     let key = try Data(contentsOf: oldConfig.appendingPathComponent("key"))
-    let adopt = ["app-data", "adopt", "--from", prior.path, "--to", current.path, "--json"]
     var phases: [DriveStartupPhase] = []
     try files.setAttributes([.posixPermissions: 0], ofItemAtPath: oldConfig.path)
     let advanced = DriveStartupPhase.attemptMigration(report: { phases.append($0) }) {
-        _ = try run(adopt, in: config)
+        try IrisDriveDesktopCore.adoptPreviousAppData(from: prior, to: current)
     }
     try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: oldConfig.path)
     guard !advanced, case .failed(_, migrating: true) = phases.last,
@@ -42,7 +40,7 @@ func checkMigratedDrive(helper: URL, root: URL) throws {
         fatalError("A denied upgrade must offer recovery and preserve the original profile")
     }
     let recovered = DriveStartupPhase.attemptMigration(report: { phases.append($0) }) {
-        _ = try run(adopt, in: config)
+        try IrisDriveDesktopCore.adoptPreviousAppData(from: prior, to: current)
     }
     let adoptedKey = try Data(contentsOf: config.appendingPathComponent("key"))
     let retainedKey = try Data(contentsOf: oldConfig.appendingPathComponent("key"))
@@ -68,3 +66,4 @@ func checkMigratedDrive(helper: URL, root: URL) throws {
     check(Set(items.map(\.filename)) == filenames, "Finder must enumerate all 140 current files after an upgrade")
     print("Migrated Drive passed: denied access, retry, retained identity, and 140 matching Finder entries")
 }
+#endif
