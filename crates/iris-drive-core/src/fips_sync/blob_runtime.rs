@@ -137,10 +137,10 @@ impl<L: Store + Send + Sync + 'static> DriveBlobRuntime<L> {
     }
 }
 
-fn peer_identities(peers: &[FipsPeerConfig]) -> Vec<PeerIdentity> {
+pub(super) fn peer_identities(peers: &[FipsPeerConfig]) -> Vec<PeerIdentity> {
     let mut identities = Vec::new();
     for peer in peers {
-        let Ok(identity) = PeerIdentity::from_npub(&peer.npub) else {
+        let Ok(identity) = PeerIdentity::from_pubkey_str(&peer.npub) else {
             continue;
         };
         if !identities.contains(&identity) {

@@ -70,7 +70,7 @@ rustix = { version = "1", features = ["fs"] }
 
 [dev-dependencies]
 # Exercise signed backup retention and ordinary eviction on the shipping server.
-hashtree-cli = { version = "=0.4.10", default-features = false }
+hashtree-cli = { version = "=0.4.11", default-features = false }
 tokio = { workspace = true, features = ["full", "macros", "rt-multi-thread"] }
 
 [lints]

@@ -1,11 +1,11 @@
 //! Verified Nostr events over the shared FIPS pubsub adapter.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use fips_core::FipsEndpoint;
+use fips_core::{FipsEndpoint, PeerIdentity};
 use fips_core::discovery::nostr::{ADVERT_IDENTIFIER, ADVERT_KIND};
 use nostr_pubsub::{
     EventBus, EventRetentionPolicy, EventSource, FileEventBus, Filter, VerifiedEvent,
@@ -51,7 +51,7 @@ pub(super) struct DriveNostrPubsubRuntime {
     update_routes: Arc<crate::updater::pubsub::UpdateRoutes>,
     deliveries: broadcast::Sender<FipsNostrPubsubEvent>,
     receiver_task: Option<JoinHandle<()>>,
-    feed_peers: watch::Sender<Vec<String>>,
+    feed_peers: watch::Sender<Vec<PeerIdentity>>,
     feed_task: Option<JoinHandle<()>>,
 }
 
@@ -85,7 +85,7 @@ impl<L: hashtree_core::Store + Send + Sync + 'static> FipsBlockSync<L> {
     /// Pass this device's Drive events into the FIPS feed, then admit the
     /// account's other devices to it. Negentropy then sends each side only the
     /// events it lacks, and later events follow live.
-    pub async fn admit_drive_feed_peers(&self, peers: Vec<String>, events: Vec<Event>) {
+    pub async fn admit_drive_feed_peers(&self, peers: Vec<PeerIdentity>, events: Vec<Event>) {
         if let Some(runtime) = self.nostr_runtime.as_ref() {
             runtime.admit_drive_feed_peers(peers, events).await;
         }
@@ -112,7 +112,7 @@ impl<L: hashtree_core::Store + Send + Sync + 'static> FipsBlockSync<L> {
 impl DriveNostrPubsubRuntime {
     pub(super) async fn bind(
         endpoint: Arc<FipsEndpoint>,
-        routed_peers: Vec<String>,
+        routed_peers: Vec<PeerIdentity>,
         trusted_raters: Vec<String>,
         device_directory: Option<&Path>,
         filters: Vec<Filter>,
@@ -284,7 +284,7 @@ impl DriveNostrPubsubRuntime {
         }
     }
 
-    pub(super) fn set_routed_peers(&self, peers: Vec<String>) -> Result<(), FipsSyncError> {
+    pub(super) fn set_routed_peers(&self, peers: Vec<PeerIdentity>) -> Result<(), FipsSyncError> {
         if let Some(client) = &self.client {
             self.update_routes
                 .set_application_peers(bounded_routed_peers(
@@ -316,15 +316,22 @@ impl DriveNostrPubsubRuntime {
         Ok(peers)
     }
 
-    pub(super) async fn admit_drive_feed_peers(&self, peers: Vec<String>, events: Vec<Event>) {
+    pub(super) async fn admit_drive_feed_peers(
+        &self,
+        peers: Vec<PeerIdentity>,
+        events: Vec<Event>,
+    ) {
         for event in events.into_iter().filter(is_drive_feed_event) {
             if let Err(error) = self.publish(event).await {
                 tracing::debug!(%error, "passing a Drive event into the FIPS feed");
             }
         }
-        let mut peers = peers;
-        peers.sort_unstable();
-        peers.dedup();
+        let peers: Vec<PeerIdentity> = peers
+            .into_iter()
+            .map(|peer| (peer.pubkey_bytes(), peer))
+            .collect::<BTreeMap<_, _>>()
+            .into_values()
+            .collect();
         self.feed_peers.send_if_modified(|current| {
             let changed = *current != peers;
             *current = peers;
@@ -367,7 +374,7 @@ async fn run_drive_feed(
     client: Arc<FipsPubsubClient>,
     mut feed: nostr_pubsub_fips::FipsPubsubSubscription,
     deliveries: broadcast::Sender<FipsNostrPubsubEvent>,
-    mut peers: watch::Receiver<Vec<String>>,
+    mut peers: watch::Receiver<Vec<PeerIdentity>>,
 ) {
     loop {
         loop {
@@ -487,11 +494,15 @@ fn endpoint_error(error: impl Into<String>) -> FipsSyncError {
     FipsSyncError::Endpoint(error.into())
 }
 
-fn bounded_routed_peers(peers: Vec<String>, max_connected_peers: usize) -> Vec<String> {
+fn bounded_routed_peers(
+    peers: Vec<PeerIdentity>,
+    max_connected_peers: usize,
+) -> Vec<PeerIdentity> {
     peers
         .into_iter()
-        .collect::<std::collections::BTreeSet<_>>()
-        .into_iter()
+        .map(|peer| (peer.pubkey_bytes(), peer))
+        .collect::<BTreeMap<_, _>>()
+        .into_values()
         .take(max_connected_peers.min(63))
         .collect()
 }

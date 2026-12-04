@@ -27,10 +27,10 @@ base64 = "0.22"
 bip39 = { version = "2.2", features = ["rand"] }
 clap = { version = "4.5", features = ["derive", "env"] }
 dirs = "6"
-nvpn-fips-core = { version = "=0.4.125" }
-nvpn-fips-endpoint = { version = "=0.4.125" }
-nvpn-fips-tcp = { version = "=0.2.6" }
-nvpn-fips-tcp-endpoint = { version = "=0.2.59" }
+nvpn-fips-core = { version = "=0.4.129" }
+nvpn-fips-endpoint = { version = "=0.4.129" }
+nvpn-fips-tcp = { version = "=0.2.7" }
+nvpn-fips-tcp-endpoint = { version = "=0.2.63" }
 futures = "0.3"
 hex = "0.4"
 http = "1"
@@ -50,7 +50,7 @@ uniffi = "0.29"
 uuid = { version = "1", features = ["v4", "serde"] }
 nostr-sdk = { version = "0.44", default-features = false, features = ["nip06", "nip44", "nip59"] }
 nostr-pubsub = { version = "=0.1.24", features = ["file-store"] }
-nostr-pubsub-fips = "=0.6.8"
+nostr-pubsub-fips = "=0.7.0"
 nostr-pubsub-relay = "=0.1.15"
 nostr-identity = "=0.3.1"
 # Iris Drive's provider abstraction and FIPS adapter remain local workspace

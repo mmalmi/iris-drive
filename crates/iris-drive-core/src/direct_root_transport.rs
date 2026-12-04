@@ -143,7 +143,7 @@ impl DirectRootExchange {
             .iter()
             .filter_map(|event| nostr_sdk::Event::from_json(&event.event_json).ok())
             .collect();
-        sync.admit_drive_feed_peers(sync.authorized_peer_ids(), feed_events)
+        sync.admit_drive_feed_peers(sync.authorized_peer_identities(), feed_events)
             .await;
         let events = self.events_for_publish(current);
         let now = Instant::now();

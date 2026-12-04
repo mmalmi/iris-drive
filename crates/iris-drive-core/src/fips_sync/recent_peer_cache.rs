@@ -179,6 +179,7 @@ mod tests {
     fn connected_udp_peer(npub: String, addr: &str) -> FipsEndpointPeer {
         let identity = PeerIdentity::from_npub(&npub).unwrap();
         FipsEndpointPeer {
+            identity,
             npub,
             node_addr: *identity.node_addr(),
             connected: true,

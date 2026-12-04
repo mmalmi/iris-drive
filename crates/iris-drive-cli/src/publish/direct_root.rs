@@ -128,7 +128,7 @@ impl DirectRootExchange {
             .iter()
             .filter_map(|event| Event::from_json(&event.json).ok())
             .collect();
-        sync.admit_drive_feed_peers(sync.authorized_peer_ids(), feed_events)
+        sync.admit_drive_feed_peers(sync.authorized_peer_identities(), feed_events)
             .await;
         let events = self.events_for_publish(local_events);
         let now = std::time::Instant::now();

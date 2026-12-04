@@ -45,7 +45,7 @@ mod replay_store;
 pub(crate) mod settings_runtime;
 #[cfg(feature = "stack-fixture")]
 mod stack_fixture_traffic;
-use blob_runtime::{DriveBlobRuntime, configured_shared_lmdb_route};
+use blob_runtime::{DriveBlobRuntime, configured_shared_lmdb_route, peer_identities};
 use control_runtime::DriveControlRuntime;
 pub use control_runtime::FipsAppMessage;
 use download::download_tree_with_router;
@@ -271,7 +271,7 @@ impl<L: Store + Send + Sync + 'static> FipsBlockSync<L> {
             Some(
                 DriveNostrPubsubRuntime::bind(
                     native_endpoint.clone(),
-                    peer_ids(&blob_peers).into_iter().collect(),
+                    peer_identities(&blob_peers),
                     transport_settings.trusted_raters.clone(),
                     recent_peers_path
                         .as_deref()
@@ -410,8 +410,7 @@ impl<L: Store + Send + Sync + 'static> FipsBlockSync<L> {
             return;
         }
         if let Some(runtime) = self.nostr_runtime.as_ref()
-            && let Err(error) =
-                runtime.set_routed_peers(peer_ids(&blob_peers).into_iter().collect())
+            && let Err(error) = runtime.set_routed_peers(peer_identities(&blob_peers))
         {
             tracing::warn!(%error, "failed to refresh Drive pubsub peers");
             return;
@@ -437,6 +436,14 @@ impl<L: Store + Send + Sync + 'static> FipsBlockSync<L> {
             .map_or_else(Default::default, |snapshot| {
                 snapshot.blob.iter().map(|peer| peer.npub.clone()).collect()
             })
+    }
+
+    #[must_use]
+    pub fn authorized_peer_identities(&self) -> Vec<fips_core::PeerIdentity> {
+        self.peer_config_refresh
+            .applied()
+            .as_ref()
+            .map_or_else(Default::default, |snapshot| peer_identities(&snapshot.blob))
     }
 
     pub async fn connected_peer_ids(&self) -> Vec<String> {

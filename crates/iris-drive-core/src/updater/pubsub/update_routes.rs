@@ -1,9 +1,10 @@
 //! Scoped update routes share the app client without replacing its peer roster.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, Weak};
 
 use anyhow::{Context, Result};
+use fips_core::PeerIdentity;
 use nostr_pubsub_fips::FipsPubsubClient;
 
 pub(crate) struct UpdateRoutes {
@@ -12,20 +13,20 @@ pub(crate) struct UpdateRoutes {
 }
 
 struct RouteState {
-    application: Vec<String>,
-    checks: BTreeMap<String, usize>,
+    application: Vec<PeerIdentity>,
+    checks: BTreeMap<[u8; 32], (PeerIdentity, usize)>,
 }
 
 impl RouteState {
-    fn merged(&self, application: &[String], extra: Option<&str>) -> Vec<String> {
+    fn merged(&self, application: &[PeerIdentity], extra: Option<PeerIdentity>) -> Vec<PeerIdentity> {
         application
             .iter()
-            .map(String::as_str)
-            .chain(self.checks.keys().map(String::as_str))
+            .copied()
+            .chain(self.checks.values().map(|(peer, _)| *peer))
             .chain(extra)
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .map(str::to_owned)
+            .map(|peer| (peer.pubkey_bytes(), peer))
+            .collect::<BTreeMap<_, _>>()
+            .into_values()
             .collect()
     }
 }
@@ -41,7 +42,7 @@ impl UpdateRoutes {
         })
     }
 
-    pub(crate) fn set_application_peers(&self, peers: Vec<String>) -> Result<()> {
+    pub(crate) fn set_application_peers(&self, peers: Vec<PeerIdentity>) -> Result<()> {
         let mut state = self
             .state
             .lock()
@@ -51,20 +52,25 @@ impl UpdateRoutes {
         Ok(())
     }
 
-    pub(super) fn lease(self: &Arc<Self>, publisher: String) -> Result<UpdateRouteLease> {
+    pub(super) fn lease(self: &Arc<Self>, publisher: PeerIdentity) -> Result<UpdateRouteLease> {
         let mut state = self
             .state
             .lock()
             .map_err(|_| anyhow::anyhow!("update route lock poisoned"))?;
-        self.apply(state.merged(&state.application, Some(&publisher)))?;
-        *state.checks.entry(publisher.clone()).or_default() += 1;
+        self.apply(state.merged(&state.application, Some(publisher)))?;
+        let key = publisher.pubkey_bytes();
+        state
+            .checks
+            .entry(key)
+            .and_modify(|(_, count)| *count += 1)
+            .or_insert((publisher, 1));
         Ok(UpdateRouteLease {
             routes: self.clone(),
-            publisher,
+            publisher: key,
         })
     }
 
-    fn apply(&self, peers: Vec<String>) -> Result<()> {
+    fn apply(&self, peers: Vec<PeerIdentity>) -> Result<()> {
         self.client
             .upgrade()
             .context("update pubsub client is closed")?
@@ -75,7 +81,7 @@ impl UpdateRoutes {
 
 pub(super) struct UpdateRouteLease {
     routes: Arc<UpdateRoutes>,
-    publisher: String,
+    publisher: [u8; 32],
 }
 
 impl Drop for UpdateRouteLease {
@@ -83,7 +89,7 @@ impl Drop for UpdateRouteLease {
         let Ok(mut state) = self.routes.state.lock() else {
             return;
         };
-        if let Some(count) = state.checks.get_mut(&self.publisher) {
+        if let Some((_, count)) = state.checks.get_mut(&self.publisher) {
             *count -= 1;
             if *count == 0 {
                 state.checks.remove(&self.publisher);

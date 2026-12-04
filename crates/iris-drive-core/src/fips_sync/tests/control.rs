@@ -36,7 +36,7 @@ async fn pubsub_roster_refresh_accepts_more_contacts_than_connection_slots() {
     .await
     .unwrap();
     let peers: Vec<_> = (0..70)
-        .map(|_| AppKey::generate("roster-contact").pubkey_bech32())
+        .map(|_| PeerIdentity::from_hex(&AppKey::generate("roster-contact").pubkey_hex()).unwrap())
         .collect();
     let error = DriveNostrPubsubRuntime::bind(
         bound.native_endpoint.clone(),
@@ -370,7 +370,7 @@ async fn shared_pubsub_carries_only_verified_nostr_events() {
     .await
     .expect("cached update was not replayed to a late FIPS peer");
     assert_eq!(delivery.event.id, event.id);
-    assert_eq!(delivery.origin_peer_id, alice.pubkey_bech32());
+    assert_eq!(delivery.origin_peer_id, alice.pubkey_hex());
     // After Bob receives the cached release, Alice has Bob's real wire filters.
     // A matching publication would send an inventory instead of just caching it.
     let signed = |kind, identifier: &str, keys: &Keys| {

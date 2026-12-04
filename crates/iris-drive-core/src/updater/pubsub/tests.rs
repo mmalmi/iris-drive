@@ -165,7 +165,9 @@ async fn shared_updater_routes_to_release_author_through_transit() {
 #[tokio::test]
 async fn update_route_leases_preserve_peer_changes_and_release_capacity() {
     let endpoint = endpoint(Vec::new()).await;
-    let identity = || Keys::generate().public_key().to_bech32().unwrap();
+    let identity = || {
+        fips_core::PeerIdentity::from_bytes(&Keys::generate().public_key().to_bytes()).unwrap()
+    };
     let original = identity();
     let publisher = identity();
     let replacement = identity();
@@ -175,7 +177,7 @@ async fn update_route_leases_preserve_peer_changes_and_release_capacity() {
             FipsPubsubClientOptions {
                 max_connected_peers: 2,
                 fanout: 2,
-                routed_peers: vec![original.clone()],
+                routed_peers: vec![original],
                 ..Default::default()
             },
         )
@@ -183,19 +185,19 @@ async fn update_route_leases_preserve_peer_changes_and_release_capacity() {
         .unwrap(),
     );
     let routes = UpdateRoutes::new(&client);
-    let first = routes.lease(publisher.clone()).unwrap();
-    let second = routes.lease(publisher.clone()).unwrap();
-    assert!(routes.lease(replacement.clone()).is_err());
+    let first = routes.lease(publisher).unwrap();
+    let second = routes.lease(publisher).unwrap();
+    assert!(routes.lease(replacement).is_err());
     routes.set_application_peers(vec![replacement]).unwrap();
     drop(first);
     assert!(
-        routes.lease(original.clone()).is_err(),
+        routes.lease(original).is_err(),
         "the second check still owns the publisher route"
     );
     drop(second);
-    let third = routes.lease(original.clone()).unwrap();
+    let third = routes.lease(original).unwrap();
     assert!(
-        routes.lease(publisher.clone()).is_err(),
+        routes.lease(publisher).is_err(),
         "the new application peer must survive check cleanup"
     );
     drop(third);

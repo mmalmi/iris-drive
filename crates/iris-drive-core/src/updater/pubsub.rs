@@ -1,6 +1,6 @@
 //! Reuse the running app's pubsub client, or bootstrap a temporary FIPS client.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
@@ -139,9 +139,8 @@ impl UpdatePubsub {
             }));
         }
         let reference = super::product_update_reference(config.update_ref.as_deref())?;
-        let publisher = PublicKey::parse(&reference.npub)
-            .context("invalid update publisher")?
-            .to_bech32()?;
+        let publisher = fips_core::PeerIdentity::from_pubkey_str(&reference.npub)
+            .context("invalid update publisher")?;
         let shared = config.config_dir.as_ref().and_then(|directory| {
             let clients = SHARED_CLIENTS.get()?.lock().ok()?;
             let entry = clients.get(directory)?;
@@ -185,10 +184,11 @@ impl UpdatePubsub {
             let options = FipsPubsubClientOptions {
                 routed_peers: peers
                     .into_iter()
-                    .map(|peer| peer.npub)
+                    .filter_map(|peer| fips_core::PeerIdentity::from_pubkey_str(&peer.npub).ok())
                     .chain(std::iter::once(publisher))
-                    .collect::<BTreeSet<_>>()
-                    .into_iter()
+                    .map(|peer| (peer.pubkey_bytes(), peer))
+                    .collect::<BTreeMap<_, _>>()
+                    .into_values()
                     .collect(),
                 ..Default::default()
             };

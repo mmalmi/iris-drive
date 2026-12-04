@@ -69,24 +69,26 @@ async fn own_devices_exchange_only_their_missing_drive_events_over_the_fips_feed
     let unrelated = EventBuilder::text_note("not a Drive event")
         .sign_with_keys(alice.keys())
         .unwrap();
+    let alice_identity = fips_core::PeerIdentity::from_hex(&alice.pubkey_hex()).unwrap();
+    let bob_identity = fips_core::PeerIdentity::from_hex(&bob.pubkey_hex()).unwrap();
     alice_runtime
         .admit_drive_feed_peers(
-            vec![bob.pubkey_bech32()],
+            vec![bob_identity],
             vec![shared.clone(), alice_root.clone(), unrelated],
         )
         .await;
     bob_runtime
-        .admit_drive_feed_peers(vec![alice.pubkey_bech32()], vec![shared, bob_root.clone()])
+        .admit_drive_feed_peers(vec![alice_identity], vec![shared, bob_root.clone()])
         .await;
     connect_endpoint_pair(&alice_bound, &alice, alice_addr, &bob_bound, &bob, bob_addr).await;
 
     let delivery = next_drive_event(&mut bob_received, &alice_root).await;
-    assert_eq!(delivery.origin_peer_id, alice.pubkey_bech32());
+    assert_eq!(delivery.origin_peer_id, alice.pubkey_hex());
     next_drive_event(&mut alice_received, &bob_root).await;
 
     let live = drive_root(&alice, "live");
     alice_runtime
-        .admit_drive_feed_peers(vec![bob.pubkey_bech32()], vec![live.clone()])
+        .admit_drive_feed_peers(vec![bob_identity], vec![live.clone()])
         .await;
     next_drive_event(&mut bob_received, &live).await;
     // Nothing else of the feed arrives: the shared root was never resent.

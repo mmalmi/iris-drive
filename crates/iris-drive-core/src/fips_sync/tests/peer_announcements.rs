@@ -181,7 +181,7 @@ async fn restarted_drive_serves_valid_peer_announcements_without_relays_or_origi
         .events;
     assert_eq!(events.len(), 1, "valid announcement survived restart");
     assert_eq!(events[0].event.as_event(), &valid);
-    assert_eq!(events[0].source.id.as_str(), key.pubkey_bech32());
+    assert_eq!(events[0].source.id.as_str(), key.pubkey_hex());
     let rejected = reader
         .query(
             vec![Filter::new().ids([malformed.id, other_scope.id])],
