@@ -15,7 +15,7 @@ use nostr_pubsub_fips::{
     FipsPubsubClientOptions, FipsPubsubPolicyOptions,
 };
 use nostr_sdk::Event;
-use tokio::sync::{broadcast, watch};
+use tokio::sync::{Mutex, mpsc, watch};
 use tokio::task::JoinHandle;
 
 use super::replay_store::{DriveReplaySource, ReleaseHeads};
@@ -49,7 +49,7 @@ pub(super) struct DriveNostrPubsubRuntime {
     announcement_store: Option<Arc<FileEventBus>>,
     release_heads: Option<Arc<ReleaseHeads>>,
     update_routes: Arc<crate::updater::pubsub::UpdateRoutes>,
-    deliveries: broadcast::Sender<FipsNostrPubsubEvent>,
+    pub(super) received: Mutex<mpsc::Receiver<FipsNostrPubsubEvent>>,
     receiver_task: Option<JoinHandle<()>>,
     feed_peers: watch::Sender<Vec<String>>,
     feed_task: Option<JoinHandle<()>>,
@@ -67,19 +67,13 @@ impl<L: hashtree_core::Store + Send + Sync + 'static> FipsBlockSync<L> {
     }
 
     pub async fn drain_nostr_pubsub_events(&self) -> Vec<FipsNostrPubsubEvent> {
-        let Some(receiver) = self.nostr_receiver.as_ref() else {
+        let Some(runtime) = self.nostr_runtime.as_ref() else {
             return Vec::new();
         };
-        let mut receiver = receiver.lock().await;
-        let mut events = Vec::new();
-        while events.len() < 64 {
-            match receiver.try_recv() {
-                Ok(event) => events.push(event),
-                Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_)) => {}
-                Err(_) => break,
-            }
-        }
-        events
+        let mut receiver = runtime.received.lock().await;
+        std::iter::from_fn(|| receiver.try_recv().ok())
+            .take(64)
+            .collect()
     }
 
     /// Pass this device's Drive events into the FIPS feed, then admit the
@@ -92,7 +86,10 @@ impl<L: hashtree_core::Store + Send + Sync + 'static> FipsBlockSync<L> {
     }
 
     pub async fn recv_nostr_pubsub_event(&self) -> FipsNostrPubsubEvent {
-        recv_optional_nostr_pubsub_event(self.nostr_receiver.as_ref()).await
+        recv_optional_nostr_pubsub_event(
+            self.nostr_runtime.as_ref().map(|runtime| &runtime.received),
+        )
+        .await
     }
 
     pub fn mesh_peer_limit(&self) -> Option<usize> {
@@ -177,7 +174,9 @@ impl DriveNostrPubsubRuntime {
             return Err(endpoint_error(error.to_string()));
         }
         let update_routes = crate::updater::pubsub::UpdateRoutes::new(&client);
-        let (deliveries, _) = broadcast::channel(DELIVERY_CAPACITY);
+        // The daemon and mobile runtime each use one consumer. A burst of replayed
+        // heads must wait for that consumer instead of evicting older deliveries.
+        let (deliveries, received) = mpsc::channel(DELIVERY_CAPACITY);
         let task_deliveries = deliveries.clone();
         let task_client = client.clone();
         let task_announcement_store = announcement_store.clone();
@@ -213,10 +212,16 @@ impl DriveNostrPubsubRuntime {
                             recent_ids.remove(&expired);
                         }
                     }
-                    let _ = task_deliveries.send(FipsNostrPubsubEvent {
-                        origin_peer_id: delivery.source.id.0,
-                        event,
-                    });
+                    if task_deliveries
+                        .send(FipsNostrPubsubEvent {
+                            origin_peer_id: delivery.source.id.0,
+                            event,
+                        })
+                        .await
+                        .is_err()
+                    {
+                        return;
+                    }
                 }
                 tokio::time::sleep(SUBSCRIPTION_RETRY_INTERVAL).await;
             }
@@ -241,7 +246,7 @@ impl DriveNostrPubsubRuntime {
         let feed_task = tokio::spawn(run_drive_feed(
             client.clone(),
             feed,
-            deliveries.clone(),
+            deliveries,
             feed_peers_rx,
         ));
         Ok(Self {
@@ -249,7 +254,7 @@ impl DriveNostrPubsubRuntime {
             announcement_store,
             release_heads,
             update_routes,
-            deliveries,
+            received: Mutex::new(received),
             receiver_task: Some(receiver_task),
             feed_peers,
             feed_task: Some(feed_task),
@@ -259,10 +264,6 @@ impl DriveNostrPubsubRuntime {
     #[cfg(any(feature = "stack-fixture", test))]
     pub(super) fn stack_fixture_client(&self) -> Option<&FipsPubsubClient> {
         self.client.as_deref()
-    }
-
-    pub(super) fn subscribe(&self) -> broadcast::Receiver<FipsNostrPubsubEvent> {
-        self.deliveries.subscribe()
     }
 
     pub(super) fn register_updater(&self, config_dir: &std::path::Path) {
@@ -366,7 +367,7 @@ impl Drop for DriveNostrPubsubRuntime {
 async fn run_drive_feed(
     client: Arc<FipsPubsubClient>,
     mut feed: nostr_pubsub_fips::FipsPubsubSubscription,
-    deliveries: broadcast::Sender<FipsNostrPubsubEvent>,
+    deliveries: mpsc::Sender<FipsNostrPubsubEvent>,
     mut peers: watch::Receiver<Vec<String>>,
 ) {
     loop {
@@ -376,10 +377,12 @@ async fn run_drive_feed(
                     let Some(delivery) = delivery else {
                         break;
                     };
-                    let _ = deliveries.send(FipsNostrPubsubEvent {
+                    if deliveries.send(FipsNostrPubsubEvent {
                         origin_peer_id: delivery.source.id.0,
                         event: delivery.event.into_event(),
-                    });
+                    }).await.is_err() {
+                        return;
+                    }
                 }
                 changed = peers.changed() => {
                     if changed.is_err() {
@@ -409,17 +412,16 @@ async fn run_drive_feed(
 }
 
 pub(super) async fn recv_optional_nostr_pubsub_event(
-    receiver: Option<&tokio::sync::Mutex<broadcast::Receiver<FipsNostrPubsubEvent>>>,
+    receiver: Option<&Mutex<mpsc::Receiver<FipsNostrPubsubEvent>>>,
 ) -> FipsNostrPubsubEvent {
     let Some(receiver) = receiver else {
         return std::future::pending().await;
     };
-    receiver
-        .lock()
-        .await
-        .recv()
-        .await
-        .expect("Nostr pubsub runtime stopped")
+    if let Some(event) = receiver.lock().await.recv().await {
+        return event;
+    }
+    // A shut-down runtime has no more deliveries to wake the daemon's select loop.
+    std::future::pending().await
 }
 
 async fn observe_announcement(

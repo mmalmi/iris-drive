@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use futures::FutureExt;
 use nostr_sdk::{Event, Tag};
 
 use super::control::connect_endpoint_pair;
@@ -15,8 +16,51 @@ fn drive_root(device: &AppKey, label: &str) -> Event {
         .unwrap()
 }
 
+#[tokio::test]
+async fn mesh_pubsub_preserves_backlogged_drive_roots_in_order() {
+    let (sender, receiver) = tokio::sync::mpsc::channel(1);
+    let receiver = tokio::sync::Mutex::new(receiver);
+    let device = AppKey::generate("queue-test");
+    let [first, second] = ["first", "second"].map(|label| FipsNostrPubsubEvent {
+        origin_peer_id: device.pubkey_bech32(),
+        event: drive_root(&device, label),
+    });
+    let expected = [first.event.id, second.event.id];
+
+    sender.send(first).await.unwrap();
+    let mut next = std::pin::pin!(sender.send(second));
+    assert!(futures::poll!(&mut next).is_pending());
+    assert_eq!(
+        recv_optional_nostr_pubsub_event(Some(&receiver))
+            .await
+            .event
+            .id,
+        expected[0]
+    );
+    next.await.unwrap();
+    assert_eq!(
+        recv_optional_nostr_pubsub_event(Some(&receiver))
+            .await
+            .event
+            .id,
+        expected[1]
+    );
+}
+
+#[tokio::test]
+async fn closed_mesh_pubsub_receiver_stays_pending() {
+    let (sender, receiver) = tokio::sync::mpsc::channel(1);
+    drop(sender);
+    let receiver = tokio::sync::Mutex::new(receiver);
+    assert!(
+        recv_optional_nostr_pubsub_event(Some(&receiver))
+            .now_or_never()
+            .is_none()
+    );
+}
+
 async fn next_drive_event(
-    received: &mut tokio::sync::broadcast::Receiver<FipsNostrPubsubEvent>,
+    received: &mut tokio::sync::mpsc::Receiver<FipsNostrPubsubEvent>,
     expected: &Event,
 ) -> FipsNostrPubsubEvent {
     tokio::time::timeout(Duration::from_secs(10), async {
@@ -59,8 +103,10 @@ async fn own_devices_exchange_only_their_missing_drive_events_over_the_fips_feed
     };
     let mut alice_runtime = bind(alice_bound.native_endpoint.clone()).await.unwrap();
     let mut bob_runtime = bind(bob_bound.native_endpoint.clone()).await.unwrap();
-    let (mut alice_received, mut bob_received) =
-        (alice_runtime.subscribe(), bob_runtime.subscribe());
+    let (mut alice_received, mut bob_received) = (
+        alice_runtime.received.lock().await,
+        bob_runtime.received.lock().await,
+    );
 
     // Both devices already hold the shared root; each holds one the other lacks.
     let shared = drive_root(&alice, "shared");
@@ -99,6 +145,8 @@ async fn own_devices_exchange_only_their_missing_drive_events_over_the_fips_feed
         );
     }
 
+    drop(alice_received);
+    drop(bob_received);
     alice_runtime.shutdown().await;
     bob_runtime.shutdown().await;
     alice_bound.native_endpoint.shutdown().await.unwrap();
