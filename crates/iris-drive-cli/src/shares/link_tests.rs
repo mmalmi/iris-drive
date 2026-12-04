@@ -73,7 +73,7 @@ fn a_guest_joins_by_link_and_reads_the_shared_file() {
         iris_drive_core::ShareAction::AcceptShareInvite { invite: link },
     )
     .unwrap();
-    assert!(asked.pending_joins.is_empty());
+    assert_eq!(asked.pending_joins.len(), 0);
     assert_eq!(asked.shares[0].share_id, share_id);
     sync(owner_dir.path());
     let owner = AppConfig::load_or_default(config_path_in(owner_dir.path())).unwrap();

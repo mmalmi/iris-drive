@@ -7,7 +7,7 @@ use crate::{AppKeyRootRef, Daemon};
 /// Production share actions prepare folder content and return short,
 /// remotely retrievable invite links. The synchronous reducer remains usable
 /// for pure membership operations and deterministic protocol tests.
-#[must_use]
+#[must_use = "share actions take effect when the returned future is polled"]
 pub fn dispatch_share_action_with_content(
     config_dir: &Path,
     action: ShareAction,
