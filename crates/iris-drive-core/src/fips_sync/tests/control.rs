@@ -345,7 +345,7 @@ async fn shared_pubsub_carries_only_verified_nostr_events() {
         DriveNostrPubsubRuntime::bind(bob_endpoint.clone(), Vec::new(), Vec::new(), None, filters)
             .await
             .unwrap();
-    let mut received = bob_runtime.subscribe();
+    let mut received = bob_runtime.received.lock().await;
     let event = EventBuilder::new(Kind::Custom(30_064), "verified update")
         .tags([
             Tag::identifier(tree_name),
@@ -430,6 +430,7 @@ async fn shared_pubsub_carries_only_verified_nostr_events() {
             .unwrap()
     );
 
+    drop(received);
     alice_runtime.shutdown().await;
     bob_runtime.shutdown().await;
     alice_endpoint.shutdown().await.unwrap();

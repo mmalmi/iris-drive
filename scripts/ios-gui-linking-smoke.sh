@@ -428,14 +428,15 @@ with open(path, "rb") as handle:
     data = plistlib.load(handle)
 
 for target in data.values():
-    if not isinstance(target, dict) or not target.get("IsUITestBundle"):
+    if not isinstance(target, dict) or "TestBundlePath" not in target:
         continue
-    for env_key in (
-        "EnvironmentVariables",
-        "TestingEnvironmentVariables",
-        "UITargetAppEnvironmentVariables",
-    ):
-        target.setdefault(env_key, {}).update(updates)
+    if target.get("IsUITestBundle"):
+        for env_key in ("EnvironmentVariables", "TestingEnvironmentVariables", "UITargetAppEnvironmentVariables"):
+            target.setdefault(env_key, {}).update(updates)
+    else:
+        fixtures = {key: value for key, value in updates.items() if key.startswith("IRIS_DRIVE_TEST_SHARE_")}
+        for env_key in ("EnvironmentVariables", "TestingEnvironmentVariables"):
+            target.setdefault(env_key, {}).update(fixtures)
 
 with open(path, "wb") as handle:
     plistlib.dump(data, handle)
@@ -616,10 +617,16 @@ fi
 xcrun simctl boot "$DEVICE_UDID" >/dev/null 2>&1 || true
 xcrun simctl bootstatus "$DEVICE_UDID" -b >/dev/null
 
-run_ui_test "IrisDriveIOSShareExtensionTests"
-
 start_local_relay
 start_ios_smoke_blossom
+run_ui_test "IrisDriveIOSShareExtensionTests" \
+  "IRIS_DRIVE_TEST_SHARE_RELAY_PORT=${LOCAL_RELAY_URL##*:}" \
+  "IRIS_DRIVE_TEST_SHARE_BLOSSOM_PORT=${IOS_SMOKE_BLOSSOM_URL##*:}"
+if ! grep -q "DriveBrowserFolderTests testFolderPublishesIndependentGuestLinksAndSavesSnapshot].* passed (" "$BUILD_LOG"; then
+  echo "FAIL: iOS did not complete the folder sharing and snapshot test" >&2
+  exit 1
+fi
+
 reset_sim_app_state
 run_ui_test "IrisDriveIOSUITests/IrisDriveIOSUITests/testWelcomeRoutesWithoutSetupTitle"
 

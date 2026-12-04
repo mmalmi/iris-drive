@@ -33,9 +33,9 @@ final class DriveBrowserFolderTests: XCTestCase {
         XCTAssertGreaterThan(thumbnail.cgImage.width, thumbnail.cgImage.height)
     }
 
-    func testImportUsesSelectedFolderAndSurvivesReopening() throws {
+    private func offlineProfile() throws -> (URL, String, IrisDriveNativeCore) {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: directory) }
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
         let profileDir = directory.appendingPathComponent("profile").path
         let core = IrisDriveNativeCore(dataDir: profileDir, appVersion: "test")
         let json = core.dispatchJson(#"{"type":"create_profile","app_key_label":"Files test"}"#)
@@ -44,6 +44,12 @@ final class DriveBrowserFolderTests: XCTestCase {
         _ = core.dispatchJson(#"{"type":"replace_relays","urls":[]}"#)
         _ = core.dispatchJson(#"{"type":"replace_blossom_servers","urls":[]}"#)
 
+        return (directory, profile, core)
+    }
+
+    func testImportUsesSelectedFolderAndSurvivesReopening() throws {
+        let (directory, profile, _) = try offlineProfile()
+        let profileDir = directory.appendingPathComponent("profile").path
         let root = DriveBrowserFolder(directory: profileDir, profile: profile, path: "")
         let folder = DriveBrowserFolder(directory: profileDir, profile: profile,
                                        path: try root.add(name: "Trip", source: nil))
@@ -66,16 +72,52 @@ final class DriveBrowserFolderTests: XCTestCase {
         XCTAssertThrowsError(try staleFolder.add(name: "Other.txt", source: source))
         XCTAssertEqual(try folder.list().entries.count, 1)
 
-        // Share folder & file directly from mobile browser + open read-only copy natively
         let shareService = DriveShareService(directory: profileDir, profile: profile)
         let folderInfo = try shareService.info(path: folder.path)
         XCTAssertTrue(folderInfo.isDir)
         XCTAssertTrue(folderInfo.canSharePeople)
         XCTAssertEqual(folderInfo.linkAccess, "off")
 
-        let (joinUrl, afterJoin) = try shareService.createJoinLink(path: folder.path, role: "editor")
-        XCTAssertTrue(joinUrl.hasPrefix("https://drive.iris.to/#/share-join/"))
-        XCTAssertEqual(afterJoin.access, "people")
+        XCTAssertThrowsError(try shareService.createJoinLink(path: folder.path, role: "editor"))
+        XCTAssertNil(try shareService.info(path: folder.path).joinLinkEditor)
+
+        let reopened = DriveBrowserFolder(directory: profileDir, profile: profile, path: folder.path)
+        XCTAssertEqual(try reopened.list().entries.map(\.path), [added])
+    }
+
+    func testFolderPublishesIndependentGuestLinksAndSavesSnapshot() throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard let relayPort = environment["IRIS_DRIVE_TEST_SHARE_RELAY_PORT"].flatMap(UInt16.init),
+              let blossomPort = environment["IRIS_DRIVE_TEST_SHARE_BLOSSOM_PORT"].flatMap(UInt16.init) else {
+            throw XCTSkip("Run the iOS GUI smoke with its local relay and storage fixtures")
+        }
+        let (directory, profile, core) = try offlineProfile()
+        let profileDir = directory.appendingPathComponent("profile").path
+        let root = DriveBrowserFolder(directory: profileDir, profile: profile, path: "")
+        let folder = DriveBrowserFolder(directory: profileDir, profile: profile,
+                                       path: try root.add(name: "Trip", source: nil))
+        let source = directory.appendingPathComponent("Notes.txt")
+        try Data("the original bytes".utf8).write(to: source)
+        let added = try folder.add(name: source.lastPathComponent, source: source)
+        let shareService = DriveShareService(directory: profileDir, profile: profile)
+        let relay = "ws://127.0.0.1:\(relayPort)"
+        let blossom = "http://127.0.0.1:\(blossomPort)"
+        for (action, endpoint) in [("replace_relays", relay), ("replace_blossom_servers", blossom)] {
+            let input = try JSONSerialization.data(withJSONObject: ["type": action, "urls": [endpoint]])
+            let output = core.dispatchJson(String(decoding: input, as: UTF8.self))
+            let state = try JSONDecoder().decode(NativeAppState.self, from: Data(output.utf8))
+            XCTAssertTrue(state.error.isEmpty, "\(action): \(state.error)")
+        }
+
+        let (viewURL, afterView) = try shareService.createJoinLink(path: folder.path, role: "reader")
+        XCTAssertEqual(afterView.joinLinkReader, viewURL)
+        XCTAssertNil(afterView.joinLinkEditor)
+        let (editURL, afterEdit) = try shareService.createJoinLink(path: folder.path, role: "editor")
+        XCTAssertTrue(editURL.hasPrefix("https://drive.iris.to/#/share-join/"))
+        XCTAssertNotEqual(viewURL, editURL)
+        XCTAssertEqual(afterEdit.joinLinkReader, viewURL)
+        XCTAssertEqual(afterEdit.joinLinkEditor, editURL)
+        XCTAssertEqual(afterEdit.access, "people")
         XCTAssertEqual(try root.list().entries.first?.access, "people")
 
         let afterLink = try shareService.setLinkAccess(path: folder.path, access: "link")

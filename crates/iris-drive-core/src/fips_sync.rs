@@ -91,8 +91,6 @@ pub struct FipsBlockSync<L: Store + Send + Sync + 'static> {
     blob_runtime: Option<DriveBlobRuntime<L>>,
     control_runtime: Option<DriveControlRuntime>,
     nostr_runtime: Option<DriveNostrPubsubRuntime>,
-    nostr_receiver:
-        Option<tokio::sync::Mutex<tokio::sync::broadcast::Receiver<FipsNostrPubsubEvent>>>,
     local_store: Arc<L>,
     endpoint_npub: String,
     discovery_scope: String,
@@ -283,9 +281,6 @@ impl<L: Store + Send + Sync + 'static> FipsBlockSync<L> {
         } else {
             None
         };
-        let nostr_receiver = nostr_runtime
-            .as_ref()
-            .map(|runtime| tokio::sync::Mutex::new(runtime.subscribe()));
         let local_inbound_capability =
             authenticated_local_inbound_capability(native_endpoint.as_ref(), &local_peer_id).await;
         let peer_snapshot = fips_peer_config_snapshot(
@@ -302,7 +297,6 @@ impl<L: Store + Send + Sync + 'static> FipsBlockSync<L> {
             blob_runtime: Some(blob_runtime),
             control_runtime: Some(control_runtime),
             nostr_runtime,
-            nostr_receiver,
             local_store,
             endpoint_npub: local_peer_id,
             discovery_scope,
