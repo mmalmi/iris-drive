@@ -217,7 +217,53 @@ desktop_gui_reverse_link_complete
         calls = (d / "calls").read_text().splitlines()
         assert calls.count("windows") <= 1, (name, "duplicate Windows status query", calls)
         if name == "ready":
-            assert calls == labels, ("missing readiness check", calls)
+            assert sorted(calls) == sorted(labels), ("missing readiness check", calls)
+
+
+def run_primary_snapshot():
+    with tempfile.TemporaryDirectory() as directory:
+        d = Path(directory)
+        for label in labels:
+            status = copy.deepcopy(authorized)
+            if label in ("owner", "windows"):
+                status["peers"] = [direct("windows-key" if label == "owner" else "owner-key")]
+            (d / label).write_text(json.dumps(status))
+        script = r'''
+source "$1"
+cd "$2"
+LABELS=(owner windows macos ios android)
+owner_label=owner windows_label=windows DESKTOP_GUI_LINKING=1
+bool_true() { return 0; }
+host_value() { echo "$1-key"; }
+idrive_cmd() {
+    mkdir "started-$1" || return 1
+    for _ in {1..100}; do
+        if [[ -d started-owner && -d started-windows && -d started-macos && -d started-ios && -d started-android ]]; then
+            cat "$1"
+            return
+        fi
+        sleep 0.02
+    done
+    return 1
+}
+all_linking_complete
+'''
+        def sample():
+            for marker in d.glob("started-*"):
+                marker.rmdir()
+            return subprocess.run(["bash", "-c", script, "bash", device_link, directory],
+                                  capture_output=True, text=True, timeout=5).returncode
+
+        assert sample() == 0, "primary approval did not sample all peers once concurrently"
+        for label in ("owner", "windows"):
+            path = d / label
+            original = path.read_text()
+            status = json.loads(original)
+            status["peers"][0]["fips_direct_online"] = False
+            path.write_text(json.dumps(status))
+            assert sample() == 1, f"primary approval accepted missing {label} direct link"
+            path.write_text(original)
+        return "PRIMARY_APPROVAL_SINGLE_CONCURRENT_SAMPLE_OK"
 
 
 def run_lifecycle(case):
@@ -242,9 +288,11 @@ def run_lifecycle(case):
 
 
 with ThreadPoolExecutor(max_workers=8) as pool:
+    primary_sample = pool.submit(run_primary_snapshot)
     poll_futs = [pool.submit(run_poll, c) for c in poll_cases]
     status_futs = [pool.submit(run_status, c) for c in status_cases]
     life_futs = [pool.submit(run_lifecycle, c) for c in lifecycle_cases]
+    print(primary_sample.result())
     for fut in poll_futs:
         print(fut.result())
     for fut in status_futs:

@@ -178,31 +178,52 @@ run_timed_desktop_gui_primary_approval() {
   return "$status"
 }
 
-desktop_gui_pair_has_direct_fips() {
-  local left_status right_status left_npub right_npub
-  left_npub="$(host_value "$owner_label" app_key_npub)"
-  right_npub="$(host_value "$windows_label" app_key_npub)"
-  left_status="$(idrive_cmd "$owner_label" status 2>/dev/null || true)"
-  right_status="$(idrive_cmd "$windows_label" status 2>/dev/null || true)"
-  jq -e --arg peer "$right_npub" \
-    'any(.peers[]?; .app_key_npub == $peer and .fips_online == true and .fips_direct_online == true)' \
-    >/dev/null 2>&1 <<<"$left_status" || return 1
-  jq -e --arg peer "$left_npub" \
-    'any(.peers[]?; .app_key_npub == $peer and .fips_online == true and .fips_direct_online == true)' \
-    >/dev/null 2>&1 <<<"$right_status"
+linked_peer_status_ready() {
+  local label="$1" peer="$2" status
+  status="$(idrive_cmd "$label" status 2>/dev/null)" || return 1
+  [[ -n "$status" ]] || return 1
+  jq -e --arg peer "$peer" '
+    .profile.authorization_state == "authorized" and
+    .profile.pending_device_approval_receipt_count == 0 and
+    ($peer == "" or any(.peers[]?; .app_key_npub == $peer and .fips_online == true and .fips_direct_online == true))
+  ' >/dev/null 2>&1 <<<"$status"
+}
+
+linked_device_statuses_ready() {
+  local owner_peer="$1" windows_peer="$2" label peer pid status=0
+  local found_owner=0 found_windows=0
+  local -a pids=()
+  # Each host reports its approval, receipts and direct link in one snapshot.
+  # Observe all hosts together so SSH startup does not consume the link deadline.
+  for label in "${LABELS[@]}"; do
+    peer=""
+    if [[ "$label" == "${owner_label:-}" ]]; then
+      found_owner=1
+      peer="$owner_peer"
+    elif [[ "$label" == "${windows_label:-}" ]]; then
+      found_windows=1
+      peer="$windows_peer"
+    fi
+    linked_peer_status_ready "$label" "$peer" &
+    pids+=("$!")
+  done
+  for pid in "${pids[@]}"; do
+    wait "$pid" || status=1
+  done
+  [[ -z "$owner_peer" || "$found_owner" == 1 ]] || return 1
+  [[ -z "$windows_peer" || "$found_windows" == 1 ]] || return 1
+  return "$status"
 }
 
 all_linking_complete() {
-  local label status
-  for label in "${LABELS[@]}"; do
-    status="$(idrive_cmd "$label" status 2>/dev/null || true)"
-    jq -e '
-      .profile.authorization_state == "authorized" and
-      .profile.pending_device_approval_receipt_count == 0
-    ' >/dev/null 2>&1 <<<"$status" || return 1
-  done
   if bool_true "$DESKTOP_GUI_LINKING"; then
-    desktop_gui_pair_has_direct_fips
+    local owner_npub windows_npub
+    owner_npub="$(host_value "$owner_label" app_key_npub)"
+    windows_npub="$(host_value "$windows_label" app_key_npub)"
+    [[ -n "$owner_npub" && -n "$windows_npub" ]] || return 1
+    linked_device_statuses_ready "$windows_npub" "$owner_npub"
+  else
+    linked_device_statuses_ready "" ""
   fi
 }
 
@@ -279,7 +300,7 @@ fi
 }
 
 desktop_gui_reverse_link_complete() {
-  local label status windows_npub windows_status=""
+  local status windows_npub
   windows_npub="$(host_value "$windows_label" app_key_npub)"
   status="$(desktop_gui_aux_idrive status 2>/dev/null || true)"
   jq -e --arg peer "$windows_npub" '
@@ -289,20 +310,8 @@ desktop_gui_reverse_link_complete() {
     .network.fips.fresh == true and
     any(.peers[]?; .app_key_npub == $peer and .fips_online == true and .fips_direct_online == true)
   ' >/dev/null 2>&1 <<<"$status" || return 1
-  for label in "${LABELS[@]}"; do
-    status="$(idrive_cmd "$label" status 2>/dev/null)" || return 1
-    jq -e '
-      .profile.authorization_state == "authorized" and
-      .profile.pending_device_approval_receipt_count == 0
-    ' >/dev/null 2>&1 <<<"$status" || return 1
-    if [[ "$label" == "$windows_label" ]]; then
-      windows_status="$status"
-    fi
-  done
-  [[ -n "$windows_status" ]] || return 1
-  jq -e --arg peer "$DESKTOP_GUI_AUX_NPUB" \
-    'any(.peers[]?; .app_key_npub == $peer and .fips_online == true and .fips_direct_online == true)' \
-    >/dev/null 2>&1 <<<"$windows_status"
+  [[ -n "$DESKTOP_GUI_AUX_NPUB" ]] || return 1
+  linked_device_statuses_ready "" "$DESKTOP_GUI_AUX_NPUB"
 }
 
 desktop_gui_reverse_file_visible() {
