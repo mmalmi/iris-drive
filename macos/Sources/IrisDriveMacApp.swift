@@ -1562,6 +1562,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func openFileProviderURL(_ url: URL, selectingItem: Bool) {
         if selectingItem {
+            guard url.startAccessingSecurityScopedResource() else {
+                handleFileProviderOpenFailure(CocoaError(.fileReadNoPermission).localizedDescription)
+                return
+            }
+            defer { url.stopAccessingSecurityScopedResource() }
             IrisDriveStatus.shared.openingFinder = false
             NSWorkspace.shared.activateFileViewerSelecting([url])
             return
@@ -1570,7 +1575,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             handleFileProviderOpenFailure("Finder is unavailable")
             return
         }
+        guard url.startAccessingSecurityScopedResource() else {
+            handleFileProviderOpenFailure(CocoaError(.fileReadNoPermission).localizedDescription)
+            return
+        }
         NSWorkspace.shared.open([url], withApplicationAt: finder, configuration: NSWorkspace.OpenConfiguration()) { _, error in
+            url.stopAccessingSecurityScopedResource()
             DispatchQueue.main.async {
                 if let error { self.handleFileProviderOpenFailure(error.localizedDescription) }
                 else {
