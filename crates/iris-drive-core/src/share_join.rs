@@ -1,9 +1,8 @@
 //! Join links: the link-first way to share a folder.
 //!
-//! Access to a folder is granted to a person's device keys, so a link cannot
-//! carry access by itself. A join link carries a key of its own instead. The
-//! visitor signs a join request with it, which proves they hold the link, and
-//! an admin's Drive adds the visitor's devices when it sees the request.
+//! Current links grant their own role through the administrator's signed
+//! snapshot. Private writer heads sync edits while the owner is offline.
+//! Legacy v1 links still use their original request and approval flow.
 //!
 //! The wire format matches Iris Drive web (`src/drive/shareJoinLink.ts`), so a
 //! link made in either opens in the other.
@@ -29,10 +28,10 @@ pub mod guest;
 pub mod store;
 pub mod subscriptions;
 pub use apply::{
-    ShareJoinEventOutcome, ShareJoinSyncReport, apply_share_join_event, complete_share_join,
-    is_share_join_event, pending_share_join_requests, publish_approved_share,
-    publish_pending_share_join_requests, record_share_join, share_join_filters,
-    sync_share_joins_once,
+    ShareJoinEventOutcome, ShareJoinSyncReport, apply_online_share_join_event,
+    apply_share_join_event, complete_share_join, is_share_join_event, pending_share_join_requests,
+    publish_approved_share, publish_pending_share_join_requests, record_share_join,
+    share_join_filters, sync_share_joins_once,
 };
 pub use store::{PendingShareJoin, ShareJoinStore};
 pub use subscriptions::{
@@ -57,6 +56,8 @@ pub struct ShareJoinLink {
     /// The issuer withdraws guest access when this link is removed.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub guest: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub comment: bool,
     /// The link's own secret key, hex.
     pub key: String,
     /// A document to open inside the folder.
@@ -73,16 +74,18 @@ impl ShareJoinLink {
             ));
         }
         let source_name = folder.source_path.rsplit('/').next().unwrap_or("");
-        let doc = crate::link_shares::is_document_folder_name(source_name)
-            .then(|| source_name.to_owned());
+        let doc = folder.guest_room.item.clone().or_else(|| {
+            crate::link_shares::is_document_folder_name(source_name).then(|| source_name.to_owned())
+        });
         Ok(Self {
-            v: 1,
+            v: 2,
             share_id: folder.share_id,
             owner_profile_id: folder.owner_profile_id,
             admin: admin.to_ascii_lowercase(),
             name: folder.display_name.clone(),
             role,
             guest: true,
+            comment: false,
             key: Keys::generate().secret_key().to_secret_hex(),
             doc,
         })
@@ -127,11 +130,19 @@ impl ShareJoinLink {
         let invalid = || SharingError::Invite("This link is not valid".into());
         let bytes = URL_SAFE_NO_PAD.decode(payload).map_err(|_| invalid())?;
         let link: Self = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
-        if link.v != 1
+        if !matches!(link.v, 1 | 2)
+            || (link.v == 2 && !link.guest)
+            || link.share_id == link.owner_profile_id
+            || (link.comment && (link.v != 2 || link.role != ShareRole::Reader))
             || link.role == ShareRole::Admin
             || !is_hex32(&link.admin)
             || !is_hex32(&link.key)
-            || link.doc.as_deref().is_some_and(|doc| doc.contains('/'))
+            || link.doc.as_deref().is_some_and(|doc| {
+                doc.is_empty()
+                    || doc.len() > 255
+                    || matches!(doc, "." | "..")
+                    || doc.contains(['/', '\\', '\0'])
+            })
         {
             return Err(invalid());
         }
@@ -176,6 +187,11 @@ pub fn build_share_join_request(
     evidence: &ShareRecipientProfileEvidence,
     requested_at: i64,
 ) -> Result<Event, SharingError> {
+    if link.v != 1 {
+        return Err(SharingError::Invite(
+            "This link does not use public join requests".into(),
+        ));
+    }
     let requester = evidence
         .representative_pubkey
         .as_deref()
@@ -246,7 +262,8 @@ fn verified_join_request(
     event: &Event,
 ) -> Result<VerifiedJoinRequest, SharingError> {
     let not_from_link = || SharingError::Invite("Request was not made with this link".into());
-    if event.pubkey.to_hex() != link.pubkey()?
+    if link.v != 1
+        || event.pubkey.to_hex() != link.pubkey()?
         || !is_share_join_request_event(event)
         || event.content.len() > MAX_JOIN_REQUEST_BYTES
         || event.verify().is_err()
@@ -380,7 +397,25 @@ pub fn shared_folder_from_access_event_for_join(
     event: &Event,
     app_pubkey: &str,
 ) -> Option<SharedFolder> {
-    shared_folder_from_access_event(&link.anchor(), event, app_pubkey)
+    let mut folder = anchored_folder(&link.anchor(), event)?;
+    if link.v == 2 {
+        let pubkey = link.pubkey().ok()?;
+        if !crate::guest_room::matches_link(&folder.access, link)
+            || !folder
+                .access_projection()
+                .members
+                .get(&link.owner_profile_id.to_string())
+                .is_some_and(|m| m.role == ShareRole::Admin && m.is_active())
+        {
+            return None;
+        }
+        folder.guest_room.item.clone_from(&link.doc);
+        folder.local_role = link.role;
+        app_pubkey.clone_into(&mut folder.guest_room.device);
+        folder.guest_room.links.insert(pubkey);
+        return Some(folder);
+    }
+    authorize_direct(folder, app_pubkey)
 }
 
 /// The trusted admin's signed access list as a folder this device can open,
@@ -391,6 +426,10 @@ pub fn shared_folder_from_access_event(
     event: &Event,
     app_pubkey: &str,
 ) -> Option<SharedFolder> {
+    authorize_direct(anchored_folder(anchor, event)?, app_pubkey)
+}
+
+fn anchored_folder(anchor: &ShareAnchor, event: &Event) -> Option<SharedFolder> {
     if event.pubkey.to_hex() != anchor.admin {
         return None;
     }
@@ -398,7 +437,8 @@ pub fn shared_folder_from_access_event(
     if snapshot.content.resource_id != anchor.share_id {
         return None;
     }
-    let mut folder = SharedFolder {
+    let folder = SharedFolder {
+        guest_room: crate::guest_room::LocalRoom::default(),
         share_id: anchor.share_id,
         owner_profile_id: anchor.owner_profile_id,
         source_path: String::new(),
@@ -412,6 +452,10 @@ pub fn shared_folder_from_access_event(
     if !shared_folder_app_key_can_admin(&folder, &anchor.admin) {
         return None;
     }
+    Some(folder)
+}
+
+fn authorize_direct(mut folder: SharedFolder, app_pubkey: &str) -> Option<SharedFolder> {
     let member = folder.active_member_for_app_key(app_pubkey)?;
     if !folder.projection().active_facets.contains_key(app_pubkey) {
         return None;

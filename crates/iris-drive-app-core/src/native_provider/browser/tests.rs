@@ -150,33 +150,27 @@ fn browser_share_info_link_access_copy_link_and_remote_open_work_end_to_end() {
     );
     assert_eq!(publish_json(data, &profile, false)["pending"], true);
 
-    // Inspect initial share info on folder and single file
-    let folder_info = share_info_json(data, &profile, "Trip");
-    assert_eq!(folder_info["is_dir"], true, "{folder_info}");
-    assert_eq!(folder_info["can_share_people"], true);
-    assert_eq!(folder_info["can_set_link_access"], true);
-    assert_eq!(folder_info["link_access"], "off");
-    assert!(
-        folder_info["copy_link"]
-            .as_str()
-            .unwrap()
-            .contains("?name=Trip"),
-        "{folder_info}"
-    );
-
-    let file_info = share_info_json(data, &profile, "Trip/plan.txt");
-    assert_eq!(file_info["is_dir"], false, "{file_info}");
-    assert_eq!(file_info["can_share_people"], false);
-    assert_eq!(file_info["can_set_link_access"], true);
-    assert!(
-        file_info["copy_link"]
-            .as_str()
-            .unwrap()
-            .ends_with("/plan.txt"),
-        "{file_info}"
-    );
+    assert_initial_trip_share_info(data, &profile);
 
     // Enable People join link directly from folder
+    let unavailable = share_create_join_link_json(data, &profile, "Trip", "editor");
+    assert!(unavailable["url"].is_null() && unavailable["error"].is_string());
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
+    let relay = runtime.block_on(crate::ffi::tests::sharing_network::LocalNostrRelay::spawn());
+    let blossom = runtime.block_on(crate::ffi::tests::sharing_network::LocalBlossomServer::spawn());
+    let mut config = iris_drive_core::AppConfig::load_or_default(
+        iris_drive_core::paths::config_path_in(dir.path()),
+    )
+    .unwrap();
+    config.relays = vec![relay.url.clone()];
+    config.blossom_servers = vec![blossom.url.clone()];
+    config
+        .save(iris_drive_core::paths::config_path_in(dir.path()))
+        .unwrap();
     let joined = share_create_join_link_json(data, &profile, "Trip", "editor");
     assert!(
         joined["url"]
@@ -249,4 +243,33 @@ fn browser_share_info_link_access_copy_link_and_remote_open_work_end_to_end() {
     assert_eq!(saved["file_count"], 1);
     let saved_list = list_json(data, &profile, "Trip (2)");
     assert_eq!(saved_list["entries"][0]["display_name"], "plan.txt");
+}
+
+fn assert_initial_trip_share_info(data: &str, profile: &str) {
+    use crate::native_provider::browser_share::share_info_json;
+
+    let folder_info = share_info_json(data, profile, "Trip");
+    assert_eq!(folder_info["is_dir"], true, "{folder_info}");
+    assert_eq!(folder_info["can_share_people"], true);
+    assert_eq!(folder_info["can_set_link_access"], true);
+    assert_eq!(folder_info["link_access"], "off");
+    assert!(
+        folder_info["copy_link"]
+            .as_str()
+            .unwrap()
+            .contains("?name=Trip"),
+        "{folder_info}"
+    );
+
+    let file_info = share_info_json(data, profile, "Trip/plan.txt");
+    assert_eq!(file_info["is_dir"], false, "{file_info}");
+    assert_eq!(file_info["can_share_people"], true);
+    assert_eq!(file_info["can_set_link_access"], true);
+    assert!(
+        file_info["copy_link"]
+            .as_str()
+            .unwrap()
+            .ends_with("/plan.txt"),
+        "{file_info}"
+    );
 }

@@ -52,6 +52,7 @@ pub fn blossom_sync_client(
 pub mod conflict;
 pub mod daemon;
 pub mod gateway;
+pub mod guest_room;
 pub mod history;
 pub mod identity;
 pub mod indexer;

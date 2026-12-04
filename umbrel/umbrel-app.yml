@@ -5,7 +5,7 @@ storage:
 category: files
 name: Iris Drive
 icon: https://raw.githubusercontent.com/mmalmi/iris-drive/master/umbrel/icon.svg
-version: "v0.1.56"
+version: "v0.1.57"
 tagline: Encrypted peer-to-peer file sync on Nostr
 description: >-
   Iris Drive turns your Umbrel into an always-on encrypted node for your
@@ -21,8 +21,7 @@ description: >-
 
 
   Because your Umbrel stays online 24/7, it automatically serves blocks to your
-  other devices, admits share-link recipients when your laptop is asleep, and
-  can allocate spare disk space for encrypted Friend Backups.
+  other devices and can allocate spare disk space for encrypted Friend Backups.
 releaseNotes: ""
 developer: mmalmi and contributors
 website: https://drive.iris.to

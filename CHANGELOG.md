@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.57 - 2026-12-04
+
+- Create separate view and edit links for shared files and folders. Guests can
+  open either link while the owner is offline. Editors discover each other
+  through encrypted relay messages. Each link can be removed independently.
+- Share documents, spreadsheets and presentations with a comment link. Guests
+  can leave comments and replies in Drive Web while the document stays read-only.
+- Fixed opening an authorized File Provider folder in Finder. Updated the
+  Hashtree, Nostr identity, relay and FIPS libraries.
+
 ## 0.1.56 - 2026-12-03
 
 - Added web-compatible mobile sharing on iOS and Android for folders, document

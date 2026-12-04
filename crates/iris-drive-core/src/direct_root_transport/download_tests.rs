@@ -25,7 +25,7 @@ fn a_direct_root_is_recorded_once_its_blocks_are_here() {
             .build()
             .unwrap();
         runtime.block_on(async {
-            tokio::time::timeout(Duration::from_secs(60), Box::pin(record_after_download()))
+            tokio::time::timeout(Duration::from_mins(1), Box::pin(record_after_download()))
                 .await
                 .expect("direct-root download fixture did not finish");
         });

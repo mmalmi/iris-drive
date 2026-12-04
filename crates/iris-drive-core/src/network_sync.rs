@@ -271,10 +271,12 @@ async fn sync_once_inner(
     options: NetworkSyncOptions,
 ) -> Result<NetworkSyncReport> {
     let mut config = AppConfig::load_or_default(config_path_in(config_dir))?;
-    let initial_state = config
-        .profile
-        .clone()
-        .ok_or_else(|| anyhow::anyhow!("not initialized; create or link a profile first"))?;
+    let initial_state = Box::new(
+        config
+            .profile
+            .clone()
+            .context("not initialized; create or link a profile first")?,
+    );
     let relays = pick_relays(&config, relay_override);
     let client = Box::pin(relay_sync::connect(&relays))
         .await
@@ -614,8 +616,7 @@ pub fn apply_drive_root_events(
         ..DriveRootEventApplyReport::default()
     };
     for event in events {
-        let parsed =
-            crate::nostr_events::parse_drive_root_event_for_device(event, device.keys()).ok();
+        let parsed = crate::guest_room::open_drive_root(config, event, device.keys()).ok();
         let outcome = relay_sync::apply_remote_drive_root_event(config, event, Some(device.keys()))
             .context("applying drive-root event")?;
         if let Some((author, scope, drive_id, root_ref)) = parsed.as_ref()
@@ -904,7 +905,7 @@ fn fips_download_policy(config: &AppConfig) -> FipsDownloadPolicy {
     }
 }
 
-async fn download_roots_over_blossom(
+pub(crate) async fn download_roots_over_blossom(
     config_dir: &Path,
     config: &AppConfig,
     root_cid_strs: &[String],

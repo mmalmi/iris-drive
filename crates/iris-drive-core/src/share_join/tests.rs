@@ -7,14 +7,14 @@ use crate::{Profile, revoke_shared_folder_member};
 use nostr_sdk::JsonUtil;
 
 struct Party {
-    _dir: tempfile::TempDir,
+    dir: tempfile::TempDir,
     profile: Profile,
 }
 
 fn party(label: &str) -> Party {
     let dir = tempfile::tempdir().unwrap();
     let profile = Profile::create(dir.path(), Some(label.into())).unwrap();
-    Party { _dir: dir, profile }
+    Party { dir, profile }
 }
 
 fn owner_folder(owner: &Party) -> SharedFolder {
@@ -84,12 +84,22 @@ fn rejects_malformed_links() {
     assert!(ShareJoinLink::parse(&link.url()).is_err());
 }
 
+fn legacy_link(
+    folder: &SharedFolder,
+    admin: &str,
+    role: ShareRole,
+) -> Result<ShareJoinLink, SharingError> {
+    let mut link = ShareJoinLink::new(folder, admin, role)?;
+    link.v = 1;
+    Ok(link)
+}
+
 #[test]
 fn guest_request_is_approved_and_guest_opens_the_folder() {
     let owner = party("owner");
     let guest = party("guest");
     let mut folder = owner_folder(&owner);
-    let link = ShareJoinLink::new(&folder, &owner_pubkey(&owner), ShareRole::Reader).unwrap();
+    let link = legacy_link(&folder, &owner_pubkey(&owner), ShareRole::Reader).unwrap();
     let guest_pubkey = guest.profile.app_key.keys().public_key().to_hex();
 
     let request = build_share_join_request(&link, &evidence(&guest, 20), 20).unwrap();
@@ -144,8 +154,8 @@ fn requests_signed_without_the_link_or_for_another_folder_are_refused() {
     let owner = party("owner");
     let guest = party("guest");
     let folder = owner_folder(&owner);
-    let link = ShareJoinLink::new(&folder, &owner_pubkey(&owner), ShareRole::Editor).unwrap();
-    let other = ShareJoinLink::new(&folder, &owner_pubkey(&owner), ShareRole::Editor).unwrap();
+    let link = legacy_link(&folder, &owner_pubkey(&owner), ShareRole::Editor).unwrap();
+    let other = legacy_link(&folder, &owner_pubkey(&owner), ShareRole::Editor).unwrap();
 
     let forged = build_share_join_request(&other, &evidence(&guest, 20), 20).unwrap();
     assert!(share_recipient_from_join_request(&link, &forged).is_err());
@@ -161,7 +171,7 @@ fn a_removed_person_is_not_let_back_in_by_the_link() {
     let owner = party("owner");
     let guest = party("guest");
     let mut folder = owner_folder(&owner);
-    let link = ShareJoinLink::new(&folder, &owner_pubkey(&owner), ShareRole::Editor).unwrap();
+    let link = legacy_link(&folder, &owner_pubkey(&owner), ShareRole::Editor).unwrap();
     let request = build_share_join_request(&link, &evidence(&guest, 20), 20).unwrap();
     let (resolved, requester) = share_recipient_from_join_request(&link, &request).unwrap();
     invite_shared_folder_resolved_recipient(
@@ -194,7 +204,7 @@ fn access_lists_signed_by_anyone_but_the_links_admin_are_ignored() {
     let guest = party("guest");
     let stranger = party("stranger");
     let folder = owner_folder(&owner);
-    let link = ShareJoinLink::new(&folder, &owner_pubkey(&owner), ShareRole::Reader).unwrap();
+    let link = legacy_link(&folder, &owner_pubkey(&owner), ShareRole::Reader).unwrap();
     let mut forged = owner_folder(&stranger);
     forged.share_id = folder.share_id;
     forged.access.resource_id = folder.share_id;
@@ -214,7 +224,7 @@ fn guest_links_restore_named_access_and_drop_guest_only_access() {
     let reader = party("Direct reader");
     let guest = party("Visitor");
     let invited = party("Invited afterwards");
-    let dir = owner._dir.path();
+    let dir = owner.dir.path();
     let mut folder = owner_folder(&owner);
     let share_id = folder.share_id;
     let direct =
@@ -233,13 +243,23 @@ fn guest_links_restore_named_access_and_drop_guest_only_access() {
     cfg.upsert_shared_folder(folder);
     cfg.save(config_path_in(dir)).unwrap();
     let issue = |role| {
-        ShareJoinLink::parse(
-            &dispatch_share_action(dir, ShareAction::CreateShareJoinLink { share_id, role }, 17)
-                .unwrap()
-                .share_join_link
-                .unwrap(),
+        let mut cfg = AppConfig::load_or_default(config_path_in(dir)).unwrap();
+        let link = legacy_link(
+            cfg.shared_folder(share_id).unwrap(),
+            &owner_pubkey(&owner),
+            role,
         )
-        .unwrap()
+        .unwrap();
+        cfg.guest_access
+            .entry(share_id)
+            .or_default()
+            .active
+            .insert(link.pubkey().unwrap(), role);
+        cfg.save(config_path_in(dir)).unwrap();
+        let mut store = ShareJoinStore::load(dir).unwrap();
+        store.links.push(link.clone());
+        store.save(dir).unwrap();
+        link
     };
     let edit = issue(ShareRole::Editor);
     let view = issue(ShareRole::Reader);

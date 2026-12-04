@@ -28,7 +28,7 @@ public partial class MainWindow
             FontWeight = FontWeights.SemiBold,
             TextTrimming = TextTrimming.CharacterEllipsis,
         });
-        stack.Children.Add(ShareDetail("You get access when someone who manages it has Iris Drive open."));
+        stack.Children.Add(ShareDetail("Drive checks your access when it syncs."));
 
         var cancel = new WpfButton
         {

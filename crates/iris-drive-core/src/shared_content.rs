@@ -28,9 +28,11 @@ pub fn ensure_shared_path_writable(config: &AppConfig, path: &str) -> Result<()>
             .filter(|s| s.share_id == folder.share_id)
             .map(|s| s.path.as_str())
             .chain(owner.then_some(folder.source_path.as_str()))
-            .any(|mount| path.starts_with(&format!("{mount}/")));
-        if inside && !crate::shared_folder_app_key_can_write_roots(folder, &account.app_key_pubkey)
-        {
+            .any(|mount| {
+                path.starts_with(&format!("{mount}/"))
+                    || (path == mount && folder.guest_room.item.is_some())
+            });
+        if inside && !crate::guest_room::local_can_write(folder, &account.app_key_pubkey) {
             bail!("This shared folder is read-only");
         }
     }
@@ -42,6 +44,11 @@ pub fn ensure_shared_path_writable(config: &AppConfig, path: &str) -> Result<()>
 #[must_use]
 pub fn share_root_for_publish(folder: &SharedFolder, root: &AppKeyRootRef) -> AppKeyRootRef {
     let mut root = root.clone();
+    // A public member root cannot name authors who enrolled in the encrypted room.
+    let known = crate::shared_folder_authorized_writer_pubkeys(folder);
+    root.observed.retain(|key, _| known.contains(key));
+    root.parents
+        .retain(|parent| known.contains(&parent.app_key_pubkey));
     root.published_at = root.published_at.max(folder.access.updated_at);
     root.dck_generation = folder
         .access
@@ -80,7 +87,7 @@ pub(crate) async fn seed_shared_roots<S: Store>(
             folder.owner_profile_id == profile_id
                 && folder.app_key_roots.is_empty()
                 && crate::sharing::shared_folder_created_by(folder, &app_key)
-                && crate::shared_folder_app_key_can_write_roots(folder, &app_key)
+                && crate::guest_room::local_can_write(folder, &app_key)
         })
         .map(|(index, _)| index)
         .collect::<Vec<_>>();
@@ -97,15 +104,19 @@ pub(crate) async fn seed_shared_roots<S: Store>(
             .resolve(&visible.root_cid, &folder.source_path)
             .await?
             .with_context(|| format!("Shared folder does not exist: {}", folder.source_path))?;
-        if !tree.is_dir(&root).await? {
-            bail!("Only folders can be shared");
-        }
         let source_name = folder.source_path.rsplit('/').next().unwrap_or("");
-        let root = if crate::link_shares::is_document_folder_name(source_name) {
-            tree.put_directory(vec![
-                hashtree_core::DirEntry::from_cid(source_name, &root).with_link_type(LinkType::Dir),
-            ])
-            .await?
+        let is_dir = tree.is_dir(&root).await?;
+        let root = if !is_dir || crate::link_shares::is_document_folder_name(source_name) {
+            folder.guest_room.item = Some(source_name.to_owned());
+            let mut item = hashtree_core::DirEntry::from_cid(source_name, &root);
+            if is_dir {
+                item = item.with_link_type(LinkType::Dir);
+            } else {
+                item = item
+                    .with_size(tree.get_size_cid(&root).await?)
+                    .with_link_type(LinkType::Blob);
+            }
+            tree.put_directory(vec![item]).await?
         } else {
             root
         };
@@ -133,7 +144,7 @@ pub(crate) fn share_root_meta(folder: &SharedFolder, app_key: &str) -> DriveRoot
         .map_or(0, |duration| {
             i64::try_from(duration.as_secs()).unwrap_or(i64::MAX)
         });
-    let writers = crate::shared_folder_authorized_writer_pubkeys(folder);
+    let writers = crate::guest_room::projection_writers(folder);
     DriveRootMeta {
         schema: DriveRootMeta::SCHEMA,
         drive_id: PRIMARY_DRIVE_ID.into(),
@@ -183,7 +194,7 @@ pub async fn write_shared_folder<S: Store>(
     base: &Cid,
 ) -> Result<()> {
     let app_key = keys.public_key().to_hex();
-    if !crate::shared_folder_app_key_can_write_roots(folder, &app_key) {
+    if !crate::guest_room::local_can_write(folder, &app_key) {
         bail!("This shared folder is read-only");
     }
     let current = crate::projection::shared_folder_merged_root(tree, folder).await?;
@@ -255,7 +266,7 @@ pub(crate) async fn write_shared_folder_change<S: Store>(
         marker,
     } = change;
     ensure!(
-        crate::shared_folder_app_key_can_write_roots(folder, app_key),
+        crate::guest_room::local_can_write(folder, app_key),
         "This shared folder is read-only"
     );
     let previous = folder
@@ -423,7 +434,7 @@ pub(crate) async fn route_shared_edits<S: Store>(
                 moved.extend(to);
                 continue;
             };
-            if !tree.is_dir(&after).await? {
+            if tree.is_dir(&after).await? != mount.file_size.is_none() {
                 bail!("A shared folder must remain a folder");
             }
             let folder = config
@@ -437,8 +448,23 @@ pub(crate) async fn route_shared_edits<S: Store>(
             } else {
                 let parts: Vec<_> = mount.target_path.split('/').collect();
                 let (name, parent) = parts.split_last().context("Invalid shortcut target")?;
-                tree.set_entry(&full, parent, name, &after, 0, LinkType::Dir)
-                    .await?
+                tree.set_entry(
+                    &full,
+                    parent,
+                    name,
+                    &after,
+                    if mount.file_size.is_some() {
+                        tree.get_size_cid(&after).await?
+                    } else {
+                        0
+                    },
+                    if mount.file_size.is_some() {
+                        LinkType::Blob
+                    } else {
+                        LinkType::Dir
+                    },
+                )
+                .await?
             };
             if let Some((existing, _)) = changes.get(&mount.share_id)
                 && existing != &edited_root
@@ -455,7 +481,7 @@ pub(crate) async fn route_shared_edits<S: Store>(
     }
     // Validate every permission before committing any shared contribution.
     for id in changes.keys() {
-        if !crate::shared_folder_app_key_can_write_roots(
+        if !crate::guest_room::local_can_write(
             config.shared_folder(*id).context("Share missing")?,
             &app_key,
         ) {

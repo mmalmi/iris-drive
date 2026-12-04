@@ -888,6 +888,11 @@ pub async fn publish_share_access_snapshot(
         .send_event(&event)
         .await
         .map_err(|e| RelayError::Client(e.to_string()))?;
+    if output.success.is_empty() {
+        return Err(RelayError::Client(
+            "No relay accepted the sharing permissions".into(),
+        ));
+    }
     Ok(*output.id())
 }
 

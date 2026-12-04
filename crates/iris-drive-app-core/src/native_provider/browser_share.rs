@@ -56,6 +56,7 @@ struct ExactSharePeopleInfo {
     can_admin: bool,
     join_link_editor: Option<String>,
     join_link_reader: Option<String>,
+    join_link_commenter: Option<String>,
     members: Vec<Value>,
 }
 
@@ -69,6 +70,8 @@ fn exact_share_people_info(
     let can_admin = shared_folder_app_key_can_admin(folder, app_key);
     let join_link_editor = join_store.existing_url(config, folder, app_key, ShareRole::Editor);
     let join_link_reader = join_store.existing_url(config, folder, app_key, ShareRole::Reader);
+    let join_link_commenter =
+        join_store.existing_permission_url(config, folder, app_key, ShareRole::Reader, true);
     let view = shared_folder_view(folder, &config.share_shortcuts, app_key);
     let members = view
         .members
@@ -99,6 +102,7 @@ fn exact_share_people_info(
         can_admin,
         join_link_editor,
         join_link_reader,
+        join_link_commenter,
         members,
     }
 }
@@ -141,8 +145,8 @@ async fn build_share_info(dir: &str, profile: &str, path: &str) -> Result<Value>
     let inside_other_share =
         share_covering_provider_path(config, &path).filter(|(_, _, inner)| !inner.is_empty());
 
-    let can_start = is_dir && exact_share.is_none() && can_start_share(config, &path);
-    let can_share_people = is_dir && (exact_share.is_some() || can_start);
+    let can_start = exact_share.is_none() && can_start_share(config, &path);
+    let can_share_people = exact_share.is_some() || can_start;
 
     let people = exact_share.map_or(
         ExactSharePeopleInfo {
@@ -150,6 +154,7 @@ async fn build_share_info(dir: &str, profile: &str, path: &str) -> Result<Value>
             can_admin: can_start,
             join_link_editor: None,
             join_link_reader: None,
+            join_link_commenter: None,
             members: Vec::new(),
         },
         |(folder, _is_owner)| exact_share_people_info(folder, config, &join_store, profile_state),
@@ -159,6 +164,7 @@ async fn build_share_info(dir: &str, profile: &str, path: &str) -> Result<Value>
         can_admin,
         join_link_editor,
         join_link_reader,
+        join_link_commenter,
         members: members_json,
     } = people;
 
@@ -199,6 +205,7 @@ async fn build_share_info(dir: &str, profile: &str, path: &str) -> Result<Value>
         "can_admin": can_admin,
         "join_link_editor": join_link_editor,
         "join_link_reader": join_link_reader,
+        "join_link_commenter":join_link_commenter,
         "members": members_json,
         "can_set_link_access": can_set_link,
         "link_access": own_access.as_str(),
@@ -248,11 +255,10 @@ pub(crate) fn share_create_join_link_json(
 ) -> Value {
     let result = native_provider_runtime().and_then(|rt| {
         rt.block_on(async {
-            let role = parse_role(role)?;
             let share_id = ensure_share_at_path(dir, profile, path).await?;
             let action_res = dispatch_share_action_with_content(
                 Path::new(dir),
-                ShareAction::CreateShareJoinLink { share_id, role },
+                ShareAction::link_permission(share_id, role, false)?,
                 now_secs(),
             )
             .await?;
@@ -289,10 +295,7 @@ pub(crate) fn share_remove_link_json(
             dispatch_share_action_with_content(
                 dir_path,
                 match role {
-                    Some(role) => ShareAction::RemoveShareJoinLink {
-                        share_id,
-                        role: parse_role(role)?,
-                    },
+                    Some(role) => ShareAction::link_permission(share_id, role, true)?,
                     None => ShareAction::DisableShareJoinLinks { share_id },
                 },
                 now_secs(),

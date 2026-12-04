@@ -59,6 +59,12 @@ pub struct ShareIndexEntry {
     /// not let in yet can ask with it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link_version: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link_item: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub comment: bool,
     /// Where the owner keeps the folder. Empty for folders others own.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub source_path: String,
@@ -115,16 +121,17 @@ impl ShareIndexEntry {
     #[must_use]
     pub fn link(&self) -> Option<ShareJoinLink> {
         Some(ShareJoinLink {
-            v: 1,
+            v: self.link_version.unwrap_or(1),
             share_id: self.share_id,
             owner_profile_id: self.owner_profile_id,
             admin: self.admin.clone(),
             name: self.name.clone(),
             role: self.role,
             // Only the issuer decides whether an admission is link-dependent.
-            guest: false,
+            guest: self.link_version == Some(2),
+            comment: self.comment,
             key: self.link_key.clone()?,
-            doc: None,
+            doc: self.link_item.clone(),
         })
     }
 
@@ -139,6 +146,12 @@ impl ShareIndexEntry {
         hex32(&self.admin)
             && hex32(&self.updated_by)
             && self.link_key.as_deref().is_none_or(hex32)
+            && self.link_item.as_deref().is_none_or(|s| {
+                !s.is_empty()
+                    && s.len() <= 255
+                    && !s.contains(['/', '\\', '\0'])
+                    && !matches!(s, "." | "..")
+            })
             && self.name.chars().count() <= 200
             && self.shortcuts.len() <= 64
             && (self.source_path.is_empty()
@@ -267,7 +280,9 @@ impl ShareIndex {
         for folder in &config.shared_folders {
             // A folder that never listed this device is another profile's
             // leftover, not this profile's folder.
-            if folder.member_for_app_key(&state.app_key_pubkey).is_none() {
+            if folder.member_for_app_key(&state.app_key_pubkey).is_none()
+                && crate::guest_room::held_role(folder, &state.app_key_pubkey).is_none()
+            {
                 continue;
             }
             let key = folder.share_id.to_string();
@@ -351,6 +366,10 @@ impl ShareIndex {
                 return false;
             }
             entry.link_key = Some(link.key.clone());
+            entry.link_version = Some(link.v);
+            entry.comment = link.comment;
+            entry.role = link.role;
+            entry.link_item.clone_from(&link.doc);
             entry.admin.clone_from(&link.admin);
             entry.updated_at = stamp;
             device.clone_into(&mut entry.updated_by);
@@ -366,6 +385,9 @@ impl ShareIndex {
                 name: link.display_name(),
                 role: link.role,
                 link_key: Some(link.key.clone()),
+                link_version: Some(link.v),
+                link_item: link.doc.clone(),
+                comment: link.comment,
                 source_path: String::new(),
                 shortcuts: Vec::new(),
                 removed: false,
@@ -436,6 +458,9 @@ fn new_entry(
             .active_member_for_app_key(&state.app_key_pubkey)
             .map_or(folder.local_role, |member| member.role),
         link_key: None,
+        link_version: None,
+        link_item: None,
+        comment: false,
         source_path,
         shortcuts,
         removed: false,

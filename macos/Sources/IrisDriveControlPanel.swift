@@ -141,7 +141,7 @@ struct IrisDriveControlPanel: View {
             }
             Button("Cancel", role: .cancel) { status.pendingJoinLink = nil }
         } message: { _ in
-            Text("It's added to My Drive once someone who manages it lets you in.")
+            Text("Open this shared item in Drive or your browser.")
         }
         .onChange(of: status.pendingJoinLink?.id, initial: true) { _, id in
             if id != nil { selectedTab = .shares }

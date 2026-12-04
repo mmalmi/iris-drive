@@ -202,10 +202,7 @@ impl NativeAppRuntime {
                 }
             }
             NativeAppAction::CreateShareJoinLink { share_id, role } => {
-                iris_drive_core::ShareAction::CreateShareJoinLink {
-                    share_id: share_id.parse()?,
-                    role: parse_share_role(&role)?,
-                }
+                iris_drive_core::ShareAction::link_permission(share_id.parse()?, &role, false)?
             }
             NativeAppAction::CancelShareJoin { share_id } => {
                 iris_drive_core::ShareAction::CancelShareJoin {
@@ -221,19 +218,21 @@ impl NativeAppRuntime {
                 let profile = config.profile.as_ref().context("Profile required")?;
                 let store = iris_drive_core::share_join::ShareJoinStore::load(dir)?;
                 let mut result = iris_drive_core::share_actions::share_action_state(dir)?;
-                result.share_join_link = store.existing_url(
+                result.share_join_link = store.existing_permission_url(
                     &config,
                     folder,
                     &profile.app_key_pubkey,
-                    parse_share_role(&role)?,
+                    if role == "commenter" {
+                        iris_drive_core::ShareRole::Reader
+                    } else {
+                        parse_share_role(&role)?
+                    },
+                    role == "commenter",
                 );
                 return Ok(result);
             }
             NativeAppAction::RemoveShareJoinLink { share_id, role } => {
-                iris_drive_core::ShareAction::RemoveShareJoinLink {
-                    share_id: share_id.parse()?,
-                    role: parse_share_role(&role)?,
-                }
+                iris_drive_core::ShareAction::link_permission(share_id.parse()?, &role, true)?
             }
             NativeAppAction::DisableShareJoinLinks { share_id } => {
                 iris_drive_core::ShareAction::DisableShareJoinLinks {

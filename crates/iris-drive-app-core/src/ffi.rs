@@ -3735,7 +3735,7 @@ mod snapshot_link;
 #[cfg(test)]
 mod test_relay;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 #[cfg(test)]
 mod concurrency_tests;

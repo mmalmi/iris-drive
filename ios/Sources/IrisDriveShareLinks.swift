@@ -47,13 +47,12 @@ extension IrisDriveMobileModel {
         shareDialogRequestId &+= 1
         let name = linkInput.shareDisplayName.isEmpty ? "this shared folder" : "“\(linkInput.shareDisplayName)”"
         statusTitle = linkInput.isValid ? "Join \(name)?" : "This link is not valid"
-        statusDetail = linkInput.isValid ? "Tap Join to ask for access." : linkInput.error
+        statusDetail = linkInput.isValid ? "Open this link to access the shared item." : linkInput.error
         return true
     }
 }
 
-/// Share a folder by link. Anyone who opens it can ask to join; this phone
-/// lets them in when Iris Drive syncs. No app is needed to open the link.
+/// Manage the independent guest links for this shared item.
 struct ShareLinkSheet: View {
     @ObservedObject var model: IrisDriveMobileModel
     let share: IrisDriveShare
@@ -66,14 +65,32 @@ struct ShareLinkSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    Picker("People with the link can", selection: $role) {
-                        Text("View").tag("reader")
-                        Text("Edit").tag("editor")
+                    Group {
+                        if share.sourcePath.lowercased().hasSuffix(".irisform") {
+                            HStack {
+                                Button("Respond") { role = "reader" }
+                                Spacer()
+                                Menu("Form collaborators") {
+                                    Button("Edit form link") { role = "editor" }
+                                }
+                                .font(.footnote)
+                            }
+                            Text(role == "editor" ? "Edit form link" : "Response link").font(.caption)
+                        } else {
+                            Picker("People with the link can", selection: $role) {
+                                let item = share.sourcePath.lowercased()
+                                Text("View").tag("reader")
+                                if [".irisdoc", ".irissheet", ".irisslides"].contains(where: { item.hasSuffix($0) }) {
+                                    Text("Comment").tag("commenter")
+                                }
+                                Text("Edit").tag("editor")
+                            }
+                            .pickerStyle(.segmented)
+                        }
                     }
-                    .pickerStyle(.segmented)
                     .accessibilityIdentifier("shareLinkRole")
                 } footer: {
-                    Text("People can open this link in a browser or in Drive. Keep Drive syncing to let new people in.")
+                    Text("Each link works in a browser or Drive while your device is offline.")
                 }
                 Section {
                     if let url = URL(string: link), !link.isEmpty {
@@ -140,7 +157,7 @@ struct PendingShareJoinRows: View {
                 ProgressView()
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Waiting to join “\(join.displayName)”")
-                    Text("You get access when someone who manages it has Iris Drive open.")
+                    Text("Drive checks your access when it syncs.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

@@ -73,22 +73,22 @@ fn a_guest_joins_by_link_and_reads_the_shared_file() {
         iris_drive_core::ShareAction::AcceptShareInvite { invite: link },
     )
     .unwrap();
-    assert_eq!(asked.pending_joins.len(), 1);
-    assert_eq!(asked.pending_joins[0].display_name, "Alpha");
-    assert!(asked.shares.iter().all(|share| share.share_id != share_id));
-
-    // The owner's Drive sees the request and lets the guest in.
+    assert!(asked.pending_joins.is_empty());
+    assert_eq!(asked.shares[0].share_id, share_id);
     sync(owner_dir.path());
-    let owner_config = AppConfig::load_or_default(config_path_in(owner_dir.path())).unwrap();
-    let member = iris_drive_core::project_share_access(
-        &owner_config.shared_folder(share_id).unwrap().access,
-    )
-    .members
-    .remove(&guest.state.profile_id.to_string())
-    .unwrap();
-    assert_eq!(member.role, iris_drive_core::ShareRole::Reader);
-
-    // The guest's Drive sees it was let in and brings the folder down.
+    let owner = AppConfig::load_or_default(config_path_in(owner_dir.path())).unwrap();
+    let folder = owner.shared_folder(share_id).unwrap();
+    assert!(
+        folder
+            .active_member_for_app_key(&guest.state.app_key_pubkey)
+            .is_none()
+    );
+    assert!(
+        !folder
+            .access
+            .devices
+            .contains_key(&guest.state.app_key_pubkey)
+    );
     sync(guest_dir.path());
     let guest_config = AppConfig::load_or_default(config_path_in(guest_dir.path())).unwrap();
     let joined = guest_config.shared_folder(share_id).unwrap();
@@ -138,7 +138,7 @@ fn disabled_links_let_nobody_else_in() {
     let guest_dir = tempdir().unwrap();
     let guest = new_profile(guest_dir.path(), "Guest");
     services.prepare(guest_dir.path());
-    cmd_shares_accept(guest_dir.path(), &link).unwrap();
+    assert!(cmd_shares_accept(guest_dir.path(), &link).is_err());
     sync(owner_dir.path());
     // Nobody lets the guest in, so they stop waiting.
     let cancelled = dispatch_cli_share_action(

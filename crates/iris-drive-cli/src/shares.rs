@@ -352,14 +352,7 @@ fn cmd_shares_link(
     let action = if disable {
         iris_drive_core::ShareAction::DisableShareJoinLinks { share_id }
     } else {
-        let role = iris_drive_core::ShareRole::parse_user_input(role)
-            .filter(|role| *role != iris_drive_core::ShareRole::Admin)
-            .ok_or_else(|| anyhow::anyhow!("role must be reader or editor"))?;
-        if remove {
-            iris_drive_core::ShareAction::RemoveShareJoinLink { share_id, role }
-        } else {
-            iris_drive_core::ShareAction::CreateShareJoinLink { share_id, role }
-        }
+        iris_drive_core::ShareAction::link_permission(share_id, role, remove)?
     };
     let result = dispatch_cli_share_action(config_dir, action).context("sharing by link")?;
     println!(

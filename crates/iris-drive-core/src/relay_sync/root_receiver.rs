@@ -94,6 +94,22 @@ pub fn apply_remote_drive_root_event(
     if !authorization.is_authorized() {
         return Ok(DriveRootApply::UnauthorizedAppKey);
     }
+    if !shared_folder.guest_room.openers.is_empty()
+        && let Some(keys) = device_keys
+        && parse_drive_root_event_for_device(event, keys).is_err()
+    {
+        for secret in &shared_folder.guest_room.openers {
+            let opener = Keys::new(secret.clone());
+            if parse_drive_root_event_for_device(event, &opener).is_ok() {
+                return apply_root_to_app_key_roots(
+                    &mut shared_folder.app_key_roots,
+                    event,
+                    Some(&opener),
+                    &preview,
+                );
+            }
+        }
+    }
     apply_root_to_app_key_roots(
         &mut shared_folder.app_key_roots,
         event,
