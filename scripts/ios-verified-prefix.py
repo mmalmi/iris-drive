@@ -89,7 +89,7 @@ def attempt_evidence(jobs, artifacts, source):
 
 
 def resume_script(text):
-    first = f'run_ui_test "{FIRST_SUITE}"\n'
+    first = f'start_local_relay\nstart_ios_smoke_blossom\nrun_ui_test "{FIRST_SUITE}"'
     last = f'run_ui_test "{BOUNDARY}"\n'
     if text.count(first) != 1 or text.count(last) != 1:
         raise ValueError('Canonical scenario boundaries changed')
