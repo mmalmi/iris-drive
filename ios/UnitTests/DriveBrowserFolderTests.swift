@@ -87,8 +87,8 @@ final class DriveBrowserFolderTests: XCTestCase {
 
     func testFolderPublishesIndependentGuestLinksAndSavesSnapshot() throws {
         let environment = ProcessInfo.processInfo.environment
-        guard let relay = environment["IRIS_DRIVE_TEST_SHARE_RELAY"],
-              let blossom = environment["IRIS_DRIVE_TEST_SHARE_BLOSSOM"] else {
+        guard let relayPort = environment["IRIS_DRIVE_TEST_SHARE_RELAY_PORT"].flatMap(UInt16.init),
+              let blossomPort = environment["IRIS_DRIVE_TEST_SHARE_BLOSSOM_PORT"].flatMap(UInt16.init) else {
             throw XCTSkip("Run the iOS GUI smoke with its local relay and storage fixtures")
         }
         let (directory, profile, core) = try offlineProfile()
@@ -100,9 +100,13 @@ final class DriveBrowserFolderTests: XCTestCase {
         try Data("the original bytes".utf8).write(to: source)
         let added = try folder.add(name: source.lastPathComponent, source: source)
         let shareService = DriveShareService(directory: profileDir, profile: profile)
+        let relay = "ws://127.0.0.1:\(relayPort)"
+        let blossom = "http://127.0.0.1:\(blossomPort)"
         for (action, endpoint) in [("replace_relays", relay), ("replace_blossom_servers", blossom)] {
             let input = try JSONSerialization.data(withJSONObject: ["type": action, "urls": [endpoint]])
-            _ = core.dispatchJson(String(decoding: input, as: UTF8.self))
+            let output = core.dispatchJson(String(decoding: input, as: UTF8.self))
+            let state = try JSONDecoder().decode(NativeAppState.self, from: Data(output.utf8))
+            XCTAssertTrue(state.error.isEmpty, "\(action): \(state.error)")
         }
 
         let (viewURL, afterView) = try shareService.createJoinLink(path: folder.path, role: "reader")

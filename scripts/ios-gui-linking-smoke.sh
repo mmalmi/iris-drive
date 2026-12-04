@@ -620,8 +620,8 @@ xcrun simctl bootstatus "$DEVICE_UDID" -b >/dev/null
 start_local_relay
 start_ios_smoke_blossom
 run_ui_test "IrisDriveIOSShareExtensionTests" \
-  "IRIS_DRIVE_TEST_SHARE_RELAY=${LOCAL_RELAY_URL:?Missing local relay fixture}" \
-  "IRIS_DRIVE_TEST_SHARE_BLOSSOM=${IOS_SMOKE_BLOSSOM_URL:?Missing local storage fixture}"
+  "IRIS_DRIVE_TEST_SHARE_RELAY_PORT=${LOCAL_RELAY_URL##*:}" \
+  "IRIS_DRIVE_TEST_SHARE_BLOSSOM_PORT=${IOS_SMOKE_BLOSSOM_URL##*:}"
 if ! grep -q "DriveBrowserFolderTests testFolderPublishesIndependentGuestLinksAndSavesSnapshot].* passed (" "$BUILD_LOG"; then
   echo "FAIL: iOS did not complete the folder sharing and snapshot test" >&2
   exit 1
