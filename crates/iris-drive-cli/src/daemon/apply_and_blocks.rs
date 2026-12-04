@@ -112,9 +112,6 @@ pub(crate) async fn apply_one_event(
     daemon_tasks: &DaemonTaskSet,
 ) -> Result<EventApplyOutcome> {
     use iris_drive_core::relay_sync;
-    if iris_drive_core::device_storage::looks_like_device_storage_event(event) {
-        return Ok(apply_device_storage_relay_event(config_dir, event));
-    }
     if iris_drive_core::share_index::is_share_index_event(event) {
         return apply_share_index_relay_event(
             config_dir,
@@ -276,7 +273,7 @@ pub(crate) async fn apply_one_event(
         let device = iris_drive_core::identity::AppKey::load(key_path_in(config_dir))
             .context("loading app key")?;
         let parsed =
-            iris_drive_core::nostr_events::parse_drive_root_event_for_device(event, device.keys())
+            iris_drive_core::guest_room::open_drive_root(&config,event, device.keys())
                 .ok();
         let outcome =
             relay_sync::apply_remote_drive_root_event(&mut config, event, Some(device.keys()))?;

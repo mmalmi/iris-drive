@@ -72,9 +72,14 @@ fn publish(dir: &Path) {
         let client = iris_drive_core::relay_sync::connect(&config.relays)
             .await
             .unwrap();
-        Box::pin(publish_current_state(&client, dir, &config, &state, true))
+        let report = Box::pin(publish_current_state(&client, dir, &config, &state, true))
             .await
             .unwrap();
+        assert!(
+            report.drive_root_publish_error.is_none(),
+            "publication failed: {:?}",
+            report.drive_root_publish_error
+        );
         iris_drive_core::relay_sync::shutdown_client(&client).await;
     });
 }
@@ -145,6 +150,87 @@ pub(super) fn only_share_id(dir: &Path) -> iris_drive_core::NostrIdentityId {
     let shares = shares_of(dir);
     assert_eq!(shares.len(), 1);
     shares[0].share_id
+}
+
+#[test]
+fn offline_owner_view_and_edit_links_open_independently_and_exchange_files() {
+    let services = super::sharing_test_network::SharingTestServices::new();
+    let owner = tempdir().unwrap();
+    new_profile(owner.path(), "Owner");
+    services.prepare(owner.path());
+    cmd_shares_create(owner.path(), "Projects/Alpha", None).unwrap();
+    let id = only_share_id(owner.path());
+    let view = join_link(owner.path(), id, ShareRole::Reader);
+    let edit = join_link(owner.path(), id, ShareRole::Editor);
+    assert_ne!(view, edit);
+
+    // The owner performs no further network operations during either first open.
+    let open = |invite: String, name: &str| {
+        let dir = tempdir().unwrap();
+        new_profile(dir.path(), name);
+        services.prepare(dir.path());
+        act(dir.path(), ShareAction::AcceptShareInvite { invite });
+        sync(dir.path());
+        assert_eq!(
+            read_in_drive(dir.path(), "Alpha/Plan.txt").as_deref(),
+            Some("Shared plan")
+        );
+        dir
+    };
+    let reader = open(view, "Reader");
+    let first = open(edit.clone(), "First editor");
+    let second = open(edit, "Second editor");
+    assert!(!shares_of(reader.path())[0].can_write);
+    assert!(shares_of(first.path())[0].can_write);
+    write_in_drive(first.path(), "Alpha/Draft.txt", "From the first editor");
+    publish(first.path());
+    for visitor in [second.path(), reader.path()] {
+        sync(visitor);
+        assert_eq!(
+            read_in_drive(visitor, "Alpha/Draft.txt").as_deref(),
+            Some("From the first editor")
+        );
+    }
+}
+
+#[test]
+fn standalone_file_links_scope_reads_and_writes_to_one_item() {
+    let services = super::sharing_test_network::SharingTestServices::new();
+    let owner = tempdir().unwrap();
+    new_profile(owner.path(), "Owner");
+    services.prepare(owner.path());
+    cmd_shares_create(owner.path(), "Projects/Alpha/Plan.txt", None).unwrap();
+    let id = only_share_id(owner.path());
+    let reader = join_link(owner.path(), id, ShareRole::Reader);
+    let editor = join_link(owner.path(), id, ShareRole::Editor);
+    for (url, role) in [(reader, ShareRole::Reader), (editor, ShareRole::Editor)] {
+        let link = iris_drive_core::share_join::ShareJoinLink::parse(&url).unwrap();
+        assert_eq!(link.doc.as_deref(), Some("Plan.txt"));
+        let visitor = tempdir().unwrap();
+        new_profile(visitor.path(), "Visitor");
+        services.prepare(visitor.path());
+        act(
+            visitor.path(),
+            ShareAction::AcceptShareInvite { invite: url },
+        );
+        assert_eq!(
+            read_in_drive(visitor.path(), "Plan.txt").as_deref(),
+            Some("Shared plan")
+        );
+        let config = AppConfig::load_or_default(config_path_in(visitor.path())).unwrap();
+        let write =
+            iris_drive_core::shared_content::ensure_shared_path_writable(&config, "Plan.txt");
+        assert_eq!(write.is_ok(), role == ShareRole::Editor);
+        if role == ShareRole::Editor {
+            write_in_drive(visitor.path(), "Plan.txt", "Scoped edit");
+            publish(visitor.path());
+            sync(owner.path());
+            assert_eq!(
+                read_in_drive(owner.path(), "Projects/Alpha/Plan.txt").as_deref(),
+                Some("Scoped edit")
+            );
+        }
+    }
 }
 
 #[test]
@@ -235,18 +321,8 @@ fn a_folder_joined_on_one_device_appears_on_the_profiles_other_devices() {
     sync(owner.path());
     sync(laptop.path());
     assert_eq!(shares_of(laptop.path())[0].shortcut_paths, ["Alpha"]);
-    // The owner let in the device that asked. The phone learns of the folder
-    // from the laptop, asks with the same link, and is let in too.
+    // The second device opens the profile's link while the owner is offline.
     sync(phone.path());
-    assert_eq!(shares_of(phone.path()), Vec::new());
-    let waiting = iris_drive_core::share_action_state(phone.path())
-        .unwrap()
-        .pending_joins;
-    assert_eq!(waiting.len(), 1);
-    assert_eq!(waiting[0].share_id, share_id);
-    sync(owner.path());
-    sync(phone.path());
-
     let shares = shares_of(phone.path());
     assert_eq!(shares.len(), 1);
     assert_eq!(shares[0].share_id, share_id);
@@ -312,7 +388,7 @@ fn a_folder_joined_on_one_device_appears_on_the_profiles_other_devices() {
 }
 
 #[test]
-fn a_device_linked_later_asks_to_join_with_the_profiles_link() {
+fn a_device_linked_later_opens_the_profiles_link_without_approval() {
     let services = super::sharing_test_network::SharingTestServices::new();
     let owner = tempdir().unwrap();
     new_profile(owner.path(), "Owner");
@@ -337,11 +413,6 @@ fn a_device_linked_later_asks_to_join_with_the_profiles_link() {
     link_device(laptop.path(), phone.path(), "Phone");
     services.prepare(phone.path());
     sync(laptop.path());
-    sync(phone.path());
-    assert_eq!(shares_of(phone.path()), Vec::new());
-
-    // The phone asked with the profile's link; the owner's Drive lets it in.
-    sync(owner.path());
     sync(phone.path());
     let shares = shares_of(phone.path());
     assert_eq!(shares.len(), 1);
@@ -457,10 +528,11 @@ fn guest_editor_upload_survives_removing_the_edit_link() {
         Some("Kept across removal")
     );
     let cfg = AppConfig::load_or_default(config_path_in(guest.path())).unwrap();
-    let member = cfg
-        .shared_folder(share_id)
-        .unwrap()
-        .active_member_for_app_key(&cfg.profile.as_ref().unwrap().app_key_pubkey)
-        .unwrap();
-    assert_eq!(member.role, ShareRole::Reader);
+    let folder = cfg.shared_folder(share_id).unwrap();
+    let visitor = &cfg.profile.as_ref().unwrap().app_key_pubkey;
+    assert!(folder.active_member_for_app_key(visitor).is_none());
+    assert_eq!(
+        iris_drive_core::guest_room::held_role(folder, visitor),
+        Some(ShareRole::Reader)
+    );
 }

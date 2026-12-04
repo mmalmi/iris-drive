@@ -139,17 +139,19 @@ just run-cli backups add fs:/path/to/encrypted-backup --label "External disk"
 just run-cli backups sync
 ```
 
-Sharing is link-first. **Share** on a shared folder gives a
-`https://drive.iris.to/#/share-join/...` link for viewers or editors. Anyone
-who opens it can ask to join, in a browser with no install or from the app's
-**Join** field. The sharer's Drive lets them in when it sees the request: the
-desktop daemon at once, mobile apps on their next sync, the web app while it
-is open. As in Google Drive, a shared folder is on disk only where it sits in
-My Drive: the owner's own path, or the shortcut a member keeps (added when
-they join from the app). There is no "Shared with me" folder on disk; the
-Shares list is that view. **Remove from My Drive**, or deleting the shortcut
-folder on disk, keeps membership; **Add to My Drive** puts it back; moving the
-folder moves the shortcut.
+In **Share**, create a **View** or **Edit** link for a file or folder. Guests can
+open it in Drive Web or paste it into the native app’s **Join** field after the
+owner closes Drive. Edit links let contributors publish changes and discover
+one another through encrypted relay messages.
+
+For a document, spreadsheet or presentation, **Comment** creates a separate
+link for anchored comments and replies in Drive Web. Forms have a **Respond**
+link for private submissions and a separate **Edit** link for collaborators.
+
+A shared folder appears on disk at its location in My Drive or at the shortcut
+a member adds. The **Shares** list shows folders shared with the profile.
+**Remove from My Drive** removes the shortcut and keeps membership. **Add to
+My Drive** restores the shortcut, and moving the folder moves its shortcut.
 Shared folders belong to the profile, not to one device. Each device sends
 its list of them (what it shared or joined, where they sit in My Drive, what
 it left) to the profile's other devices, encrypted for them, and they follow
@@ -158,12 +160,11 @@ device that shared them. For a folder someone else owns it asks to join with
 the link the profile used, so that link has to be still on; a folder joined
 from a signed invite instead of a link has to be shared with the new device
 again.
-View and edit links work for both folders and documents. A visitor can join as
-a guest. In Shares, choose the role and **Remove link** to withdraw the access
-that link granted. People with separate access keep their assigned role.
-The CLI equivalent is `idrive shares link <share-id> --role editor --remove`.
-`--disable` removes both roles' links. Older links keep their original
-admission behavior. Iris Drive web uses the same link format.
+In **Shares**, choose a role and **Remove link** to withdraw its permission.
+People with separate access keep their assigned role. For example,
+`idrive shares link <share-id> --role editor --remove` removes the edit link.
+`--disable` removes every role’s link. Older links still use their original
+admission flow, which requires an admin device to process a join request.
 
 Native apps expose the same share operations from the **Shares** tab: create a
 shared folder, share it by link, join from a link, change member

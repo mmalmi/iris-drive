@@ -395,22 +395,22 @@ pub(crate) enum SharesCmd {
         #[arg(long)]
         label: Option<String>,
     },
-    /// Accept an invite, or ask to join with a share link.
+    /// Open a shared item or accept a member invitation.
     Accept {
         /// Invite or share link (drive.iris.to or iris-drive://).
         invite: String,
     },
-    /// Print the link anyone can open to ask to join; this device lets them in.
+    /// Create or copy a link that works while the owner is offline.
     Link {
         /// Share UUID.
         share_id: String,
-        /// Access for people who join with the link: reader or editor.
+        /// Choose reader, editor, or commenter for a document, sheet or slides.
         #[arg(long, default_value = "reader")]
         role: String,
-        /// Remove the selected reader or editor link.
+        /// Remove the selected link permission.
         #[arg(long, conflicts_with = "disable")]
         remove: bool,
-        /// Remove every link issued for this share on this device.
+        /// Remove all link permissions for this share.
         #[arg(long)]
         disable: bool,
     },

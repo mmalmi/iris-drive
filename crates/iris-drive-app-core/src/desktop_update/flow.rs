@@ -30,10 +30,10 @@ pub struct Timeouts {
 impl Default for Timeouts {
     fn default() -> Self {
         Self {
-            find: Duration::from_secs(60),
+            find: Duration::from_mins(1),
             stall: Duration::from_secs(45),
-            verify: Duration::from_secs(120),
-            install: Duration::from_secs(120),
+            verify: Duration::from_mins(2),
+            install: Duration::from_mins(2),
             close: Duration::from_secs(65),
         }
     }

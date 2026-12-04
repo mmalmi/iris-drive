@@ -895,7 +895,22 @@ pub fn active_join_link_share_ids(
     let Ok(store) = crate::share_join::ShareJoinStore::load(config_dir) else {
         return BTreeSet::new();
     };
-    store.links.iter().map(|link| link.share_id).collect()
+    let Ok(config) =
+        crate::AppConfig::load_or_default_cached_profile(crate::paths::config_path_in(config_dir))
+    else {
+        return BTreeSet::new();
+    };
+    store
+        .links
+        .iter()
+        .filter(|l| {
+            l.v == 1
+                || config
+                    .shared_folder(l.share_id)
+                    .is_some_and(|f| crate::guest_room::matches_link(&f.access, l))
+        })
+        .map(|l| l.share_id)
+        .collect()
 }
 
 /// Convenience helper for mapping `provider_path` -> `ItemAccess` across a whole directory listing.

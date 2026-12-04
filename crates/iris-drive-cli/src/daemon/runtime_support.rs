@@ -73,12 +73,16 @@ fn prepare_daemon_command(
         .iter()
         .map(|folder| folder.share_id)
         .collect::<Vec<_>>();
-    let filters = iris_drive_core::relay_sync::subscription_filters_for_shared_roots(
+    let mut filters = iris_drive_core::relay_sync::subscription_filters_for_shared_roots(
         &state.app_key_pubkey,
         &root_scope_id,
         iris_drive_core::PRIMARY_DRIVE_ID,
         &share_ids,
     );
+    if !share_ids.is_empty() {
+        let device=iris_drive_core::AppKey::load(iris_drive_core::paths::key_path_in(config_dir))?;
+        filters.extend(iris_drive_core::guest_room::sync::filters(&config, device.keys()));
+    }
     if filters.is_empty() {
         return Err(anyhow::anyhow!("no filters to subscribe to"));
     }

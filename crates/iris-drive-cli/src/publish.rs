@@ -75,7 +75,7 @@ pub(crate) struct PublishStateReport {
     published_share_roots: usize,
     share_access_snapshot_publish_error: Option<String>,
     published_drive_root: bool,
-    drive_root_publish_error: Option<String>,
+    pub(crate) drive_root_publish_error: Option<String>,
     published_files_root: bool,
     files_root_publish_error: Option<String>,
     calendar_replica_pending: bool,
@@ -543,6 +543,17 @@ pub(crate) async fn publish_current_state(
 
     let device = iris_drive_core::identity::AppKey::load(key_path_in(config_dir))?;
     for folder in &config.shared_folders {
+        if iris_drive_core::guest_room::held_role(folder, &state.app_key_pubkey)
+            == Some(iris_drive_core::ShareRole::Editor)
+        {
+            match iris_drive_core::guest_room::sync::publish(client, config_dir, folder.share_id)
+                .await
+            {
+                Err(err) => report.drive_root_publish_error = Some(err.to_string()),
+                Ok(true) => report.published_share_roots += 1,
+                Ok(false) => {}
+            }
+        }
         if !iris_drive_core::shared_folder_app_key_can_write_roots(folder, &state.app_key_pubkey) {
             continue;
         }

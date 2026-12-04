@@ -427,6 +427,8 @@ pub struct ShareAccessProjection {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SharedFolder {
+    #[serde(skip)]
+    pub guest_room: crate::guest_room::LocalRoom,
     pub share_id: NostrIdentityId,
     pub owner_profile_id: NostrIdentityId,
     pub source_path: String,
@@ -544,7 +546,9 @@ pub fn project_share_access_snapshot(
     let members = project_share_access(snapshot).members;
     let mut active_facets = BTreeMap::new();
     for (pubkey, device) in &snapshot.devices {
-        if snapshot.tombstones.contains_key(pubkey) {
+        if snapshot.tombstones.contains_key(pubkey)
+            || crate::guest_room::capability_pubkey(snapshot, pubkey)
+        {
             continue;
         }
         let role = effective_role_for_device(snapshot, &members, pubkey, device);
@@ -893,7 +897,20 @@ pub fn shared_folder_view(
     );
     let can_admin =
         shared_folder_app_key_can_admin_with_projection(folder, &projection, current_app_pubkey);
+    let via_link = crate::guest_room::held_role(folder, current_app_pubkey);
+    let write_authorization = if via_link == Some(ShareRole::Editor) {
+        ShareRootWriteAuthorization::Authorized
+    } else {
+        write_authorization
+    };
     let local_role = share_role_for_authorization(can_admin, write_authorization);
+    let key_status = if via_link.is_some() && !folder.guest_room.openers.is_empty() {
+        SharedFolderKeyStatus::Available
+    } else {
+        key_status
+    };
+    let has_current_key_wrap =
+        has_current_key_wrap || key_status == SharedFolderKeyStatus::Available;
     let mut shortcut_paths = share_shortcuts
         .iter()
         .filter(|shortcut| shortcut.share_id == folder.share_id)
@@ -1058,7 +1075,12 @@ pub fn shared_folder_app_key_can_admin(folder: &SharedFolder, app_pubkey: &str) 
 #[must_use]
 pub fn shared_folder_key_recipient_pubkeys(folder: &SharedFolder) -> Vec<String> {
     let projection = folder.projection();
-    active_share_key_recipients(folder, &projection)
+    let mut recipients = active_share_key_recipients(folder, &projection);
+    recipients
+        .extend(crate::guest_room::link_grants(&folder.access).map(|(key, _)| key.to_owned()));
+    recipients.sort();
+    recipients.dedup();
+    recipients
 }
 
 #[must_use]
@@ -1460,7 +1482,8 @@ fn active_direct_pubkey_grant<'a>(
     app_pubkey: &str,
 ) -> Option<&'a ShareAccessGrant> {
     snapshot.grants.iter().find(|grant| {
-        matches!(&grant.target, ShareAccessTarget::Pubkey { pubkey } if pubkey == app_pubkey)
+        !crate::guest_room::is_marker(grant)
+            && matches!(&grant.target, ShareAccessTarget::Pubkey { pubkey } if pubkey == app_pubkey)
             && grant.status == ShareMemberStatus::Active
     })
 }
@@ -1776,6 +1799,7 @@ pub fn create_shared_folder(
     upsert_share_key_epoch(&mut access, owner_keys, 1, created_at, wrapped_dck);
 
     Ok(SharedFolder {
+        guest_room: crate::guest_room::LocalRoom::default(),
         share_id,
         owner_profile_id,
         source_path,
@@ -2124,7 +2148,8 @@ fn invite_shared_folder_recipients(
     let share_key = generate_share_key();
     let wrapped_dck = wrap_share_key(
         signer_keys,
-        active_key_recipient_refs(&projection),
+        active_key_recipient_refs(&projection)
+            .chain(crate::guest_room::link_grants(&folder.access).map(|(key, _)| key)),
         &share_key,
     )?;
     upsert_share_key_epoch(
@@ -2438,7 +2463,8 @@ pub fn revoke_shared_folder_member(
     let share_key = generate_share_key();
     let wrapped_dck = wrap_share_key(
         signer_keys,
-        active_key_recipient_refs(&current_projection),
+        active_key_recipient_refs(&current_projection)
+            .chain(crate::guest_room::link_grants(&folder.access).map(|(key, _)| key)),
         &share_key,
     )?;
     upsert_share_key_epoch(
@@ -2477,6 +2503,14 @@ pub(crate) fn expire_guest_grants(
     folder.access.grants.retain(
         |grant| !matches!(grant.target, ShareAccessTarget::Id { id } if expired.contains(&id)),
     );
+    rotate_link_epoch(folder, signer, time)
+}
+
+pub(crate) fn rotate_link_epoch(
+    folder: &mut SharedFolder,
+    signer: &Keys,
+    time: i64,
+) -> Result<(), SharingError> {
     let projection = folder.projection();
     let next_epoch = folder
         .access
@@ -2488,7 +2522,8 @@ pub(crate) fn expire_guest_grants(
         .saturating_add(1);
     let wrapped = wrap_share_key(
         signer,
-        active_key_recipient_refs(&projection),
+        active_key_recipient_refs(&projection)
+            .chain(crate::guest_room::link_grants(&folder.access).map(|(key, _)| key)),
         &generate_share_key(),
     )?;
     upsert_share_key_epoch(&mut folder.access, signer, next_epoch, time, wrapped);
@@ -2499,7 +2534,11 @@ pub(crate) fn expire_guest_grants(
 fn generate_share_key() -> [u8; 32] {
     let keys = Keys::generate();
     let mut out = [0_u8; 32];
-    out.copy_from_slice(keys.secret_key().as_secret_bytes());
+    // Web and native unwrap the same 32 UTF-8 bytes under NIP-44.
+    let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    for (byte, random) in out.iter_mut().zip(keys.secret_key().as_secret_bytes()) {
+        *byte = alphabet[(random & 63) as usize];
+    }
     out
 }
 

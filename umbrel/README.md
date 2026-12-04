@@ -17,7 +17,7 @@ This directory contains the Umbrel app template for Iris Drive:
 Umbrel serves apps over plain HTTP (`http://umbrel.local:38190`), where browser
 `crypto.subtle` and Service Workers are unavailable. Running the Rust `idrive`
 daemon and `iris-drive-app-core` inside the container keeps keys, encryption,
-Nostr/FIPS sync, share-link auto-approval, and friend backups running 24/7 on
+Nostr/FIPS sync and friend backups running 24/7 on
 Umbrel while exposing a fast browser UI that works over plain HTTP on any LAN
 device.
 

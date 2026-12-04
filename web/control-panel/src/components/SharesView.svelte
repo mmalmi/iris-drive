@@ -48,12 +48,12 @@
     if (!joinLink.trim()) return;
     await onAction(
       { type: 'accept_share_invite', invite: joinLink.trim() },
-      'Share join request sent.',
+      'Opening shared item.',
     );
     joinLink = '';
   }
 
-  async function handleCreateLink(shareId: string, displayName: string, role: 'reader' | 'editor') {
+  async function handleCreateLink(shareId: string, displayName: string, role: 'reader' | 'editor' | 'commenter') {
     activeShareName = `${displayName} (${role})`;
     await onAction(
       { type: 'create_share_join_link', share_id: shareId, role },
@@ -117,7 +117,7 @@
       <button class="btn sm" onclick={() => (activeShareLink = '')}>Hide</button>
     </div>
     <p class="muted" style="margin-top: 0;">
-      Because this Umbrel stays online 24/7, people who open this link are admitted automatically.
+      People can open this link while your Drive is offline.
     </p>
     <div class="row" style="align-items: flex-start;">
       <QrCode value={activeShareLink} size={160} />
@@ -189,32 +189,18 @@
             </div>
             <div class="row">
               {#if share.can_admin}
-                <button
-                  class="btn sm primary"
-                  disabled={busy}
-                  onclick={() => handleCreateLink(share.share_id, share.display_name, 'reader')}
-                >
-                  Get view link
-                </button>
-                <button
-                  class="btn sm"
-                  disabled={busy}
-                  onclick={() => handleCreateLink(share.share_id, share.display_name, 'editor')}
-                >
-                  Get edit link
-                </button>
-                {#each ['reader', 'editor'] as role}
-                  <button
-                    class="btn sm"
-                    disabled={busy}
-                    onclick={() => onAction(
-                      { type: 'remove_share_join_link', share_id: share.share_id, role },
-                      'Link removed.',
-                    )}
-                  >
-                    Remove {role === 'reader' ? 'view' : 'edit'} link
-                  </button>
-                {/each}
+                {@const form = share.location.toLowerCase().endsWith('.irisform')}
+                {#snippet permission(role: 'reader' | 'commenter' | 'editor', label: string)}
+                  <button class="btn sm" disabled={busy} onclick={() => handleCreateLink(share.share_id, share.display_name, role)}>{label} link</button>
+                  <button class="btn sm" disabled={busy} onclick={() => onAction({type: 'remove_share_join_link', share_id:share.share_id, role}, 'Link removed.')}>Remove {label.toLowerCase()} link</button>
+                {/snippet}
+                {@render permission('reader', form ? 'Response' : 'View')}
+                {#if form}
+                  <details><summary>Form collaborators</summary>{@render permission('editor', 'Edit form')}</details>
+                {:else}
+                  {#if /\.(?:irisdoc|irissheet|irisslides)$/i.test(share.location)}{@render permission('commenter', 'Comment')}{/if}
+                  {@render permission('editor', 'Edit')}
+                {/if}
               {/if}
               {#if !share.owned}
                 {#if share.location}

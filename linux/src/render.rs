@@ -221,7 +221,7 @@ pub(crate) fn render_shares(model: &AppRef, state: &NativeAppState) {
     for join in &state.ui.pending_share_joins {
         let row = simple_row(
             &format!("Waiting to join “{}”", join.display_name),
-            "You get access when someone who manages it has Iris Drive open.",
+            "Drive checks your access when it syncs.",
         );
         if let Some(body) = row.child().and_downcast::<gtk::Box>() {
             let cancel = icon_button("window-close-symbolic", "Stop waiting");
@@ -324,8 +324,14 @@ fn share_row(model: &AppRef, share: &iris_drive_app_core::state::UiShare) -> gtk
         let model = Rc::clone(model);
         let share_id = share.share_id.clone();
         let display_name = share.display_name.clone();
+        let location = share.location.clone();
         invite.connect_clicked(move |_| {
-            show_invite_share_member_dialog(&model, share_id.clone(), display_name.clone());
+            show_invite_share_member_dialog(
+                &model,
+                share_id.clone(),
+                display_name.clone(),
+                location.clone(),
+            );
         });
         header.append(&invite);
     }

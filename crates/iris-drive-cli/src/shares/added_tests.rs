@@ -145,7 +145,7 @@ fn devices_a_profile_links_later_are_each_told_of_its_shared_folder() {
 }
 
 #[test]
-fn a_device_let_in_by_link_is_told_of_the_folder() {
+fn a_v2_guest_does_not_trigger_a_public_membership_notice() {
     let services = super::sharing_test_network::SharingTestServices::new();
     let owner = tempdir().unwrap();
     new_profile(owner.path(), "Owner");
@@ -164,26 +164,13 @@ fn a_device_let_in_by_link_is_told_of_the_folder() {
     );
     assert_eq!(told(owner.path(), &guest_keys), []);
 
-    // The owner's Drive sees the request, lets the guest in and says so.
     sync(owner.path());
-    let expected = [Told {
-        notice: ShareAddedNotice {
-            v: 1,
-            share_id,
-            owner_profile_id: profile_id(owner.path()),
-            name: "Alpha".into(),
-            role: ShareRole::Reader,
-        },
-        admin: device_keys(owner.path()).public_key().to_hex(),
-        role_in_access_list: Some(ShareRole::Reader),
-    }];
-    assert_eq!(told(owner.path(), &guest_keys), expected);
+    assert_eq!(told(owner.path(), &guest_keys), []);
     assert_eq!(
         ShareAddedOutbox::load(owner.path()).unwrap(),
         ShareAddedOutbox::default()
     );
 
-    // The request stays on the relay; seeing it again tells nobody again.
     sync(owner.path());
-    assert_eq!(told(owner.path(), &guest_keys), expected);
+    assert_eq!(told(owner.path(), &guest_keys), []);
 }

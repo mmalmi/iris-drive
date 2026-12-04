@@ -230,7 +230,8 @@ pub fn complete_share_join(
         else {
             return Ok(ShareJoinEventOutcome::Ignored);
         };
-        if link.guest
+        if link.v == 1
+            && link.guest
             && folder
                 .active_member_for_app_key(app_pubkey)
                 .is_none_or(|member| {
@@ -248,10 +249,22 @@ pub fn complete_share_join(
                 return Ok(ShareJoinEventOutcome::Ignored);
             }
             // Preserve local roots and shortcuts on an existing mount.
+            if link.v == 2 {
+                existing.guest_room.links.extend(folder.guest_room.links);
+                app_pubkey.clone_into(&mut existing.guest_room.device);
+            }
             existing.local_role = folder.local_role;
             existing.access = folder.access;
         } else {
             keep_joined_folder(config, index, folder, Some(&link), now)?;
+        }
+        if link.v == 2
+            && !store
+                .received
+                .iter()
+                .any(|old| old.share_id == share_id && old.key == link.key)
+        {
+            store.received.push(link);
         }
         store.finish_pending(share_id);
         return Ok(ShareJoinEventOutcome::Joined(share_id));
@@ -265,6 +278,22 @@ pub fn complete_share_join(
     };
     let share_id = entry.share_id;
     if config.shared_folder(share_id).is_some() {
+        return Ok(ShareJoinEventOutcome::Ignored);
+    }
+    if let Some(link) = entry.link()
+        && link.v == 2
+    {
+        if let Some(folder) = shared_folder_from_access_event_for_join(&link, event, app_pubkey) {
+            keep_joined_folder(config, index, folder, Some(&link), now)?;
+            if !store
+                .received
+                .iter()
+                .any(|l| l.key == link.key && l.share_id == share_id)
+            {
+                store.received.push(link);
+            }
+            return Ok(ShareJoinEventOutcome::Joined(share_id));
+        }
         return Ok(ShareJoinEventOutcome::Ignored);
     }
     let anchor = entry.anchor();
@@ -303,6 +332,51 @@ pub async fn apply_share_join_event(
     config_dir: &Path,
     event: &Event,
 ) -> Result<ShareJoinEventOutcome> {
+    apply_share_join_with_snapshots(config_dir, event, &[]).await
+}
+
+/// Validate a new mount against the latest ACLs available across its admins.
+pub async fn apply_online_share_join_event(
+    client: &Client,
+    dir: &Path,
+    event: &Event,
+    timeout: std::time::Duration,
+) -> Result<ShareJoinEventOutcome> {
+    let store = ShareJoinStore::load(dir)?;
+    let config = AppConfig::load_or_default_cached_profile(config_path_in(dir))?;
+    let index = ShareIndex::load_for(dir, &config)?;
+    let requested = store
+        .pending
+        .iter()
+        .map(|p| p.link.clone())
+        .chain(
+            index
+                .wanted()
+                .filter(|e| config.shared_folder(e.share_id).is_none())
+                .filter_map(crate::share_index::ShareIndexEntry::link),
+        )
+        .find(|l| l.v == 2 && access_event_is_for(event, &l.admin, l.share_id));
+    let Some(link) = requested else {
+        return apply_share_join_event(dir, event).await;
+    };
+    let mut snapshots =
+        crate::relay_sync::fetch_share_access_snapshots(client, link.share_id, timeout).await?;
+    snapshots.sort_by_key(|e| (e.created_at, e.id));
+    let Some(anchor) = snapshots
+        .iter()
+        .rev()
+        .find(|e| access_event_is_for(e, &link.admin, link.share_id))
+    else {
+        return Ok(ShareJoinEventOutcome::Ignored);
+    };
+    apply_share_join_with_snapshots(dir, anchor, &snapshots).await
+}
+
+async fn apply_share_join_with_snapshots(
+    config_dir: &Path,
+    event: &Event,
+    snapshots: &[Event],
+) -> Result<ShareJoinEventOutcome> {
     let lock = crate::config_lock::ConfigMutationLock::acquire(config_dir).await?;
     let mut store = ShareJoinStore::load(config_dir)?;
     let mut config = AppConfig::load_or_default(config_path_in(config_dir))?;
@@ -339,6 +413,31 @@ pub async fn apply_share_join_event(
             None => ShareJoinEventOutcome::Ignored,
         }
     };
+    if let ShareJoinEventOutcome::Joined(id) = outcome
+        && !snapshots.is_empty()
+    {
+        for snapshot in snapshots {
+            if snapshot.id != event.id {
+                let _ = crate::relay_sync::apply_remote_share_access_snapshot_event(
+                    &mut config,
+                    snapshot,
+                );
+            }
+        }
+        let folder = config.shared_folder(id).context("Share missing")?;
+        if super::super::guest_room::held_role(
+            folder,
+            &config
+                .profile
+                .as_ref()
+                .context("Profile required")?
+                .app_key_pubkey,
+        )
+        .is_none()
+        {
+            return Ok(ShareJoinEventOutcome::Ignored);
+        }
+    }
     // The folder first, then the list that says this device has it: a list
     // saved without the folder would read as the profile removing it.
     if matches!(
@@ -386,7 +485,7 @@ pub fn share_join_filters(
         let link_pubkeys = store
             .links
             .iter()
-            .filter(|link| link.admin == profile.app_key_pubkey)
+            .filter(|link| link.v == 1 && link.admin == profile.app_key_pubkey)
             .filter(|link| config.shared_folder(link.share_id).is_some())
             .filter_map(|link| link.pubkey().ok())
             .collect::<Vec<_>>();
@@ -452,6 +551,9 @@ pub fn pending_share_join_requests(config_dir: &Path) -> Result<Vec<Event>> {
     let profile = Profile::load(state, config_dir)?;
     let mut events = Vec::new();
     for pending in &store.pending {
+        if pending.link.v == 2 {
+            continue;
+        }
         if !pending.link.guest && config.shared_folder(pending.link.share_id).is_some() {
             continue;
         }
@@ -520,7 +622,7 @@ pub async fn sync_share_joins_once(
     let mut asked = false;
     for event in &events {
         // A request that does not check out is skipped, never fatal to sync.
-        match apply_share_join_event(config_dir, event).await {
+        match apply_online_share_join_event(client, config_dir, event, timeout).await {
             Ok(ShareJoinEventOutcome::Approved(share_id)) => report.approved.push(share_id),
             Ok(ShareJoinEventOutcome::Joined(share_id)) => report.joined.push(share_id),
             Ok(ShareJoinEventOutcome::Asked(_)) => asked = true,

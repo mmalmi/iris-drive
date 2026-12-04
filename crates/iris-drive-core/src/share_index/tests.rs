@@ -47,6 +47,9 @@ fn listed(device: &Keys, name: &str, updated_at: i64) -> ShareIndexEntry {
         name: name.to_owned(),
         role: ShareRole::Editor,
         link_key: Some(Keys::generate().secret_key().to_secret_hex()),
+        link_version: None,
+        link_item: None,
+        comment: false,
         source_path: String::new(),
         shortcuts: vec![ShareIndexPlace {
             path: name.to_owned(),

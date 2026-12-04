@@ -165,15 +165,10 @@ pub(crate) fn accept_share_invite(model: &AppRef) {
         return;
     }
 
-    let asks_to_join = invite.contains("/share-join/");
     match dispatch_desktop_action(NativeAppAction::AcceptShareInvite { invite }) {
         Ok(_) => {
             model.ui.share_invite_entry.set_text("");
-            model.ui.notice.set_text(if asks_to_join {
-                "Asked to join. It appears in Shares once you're let in."
-            } else {
-                "Joined"
-            });
+            model.ui.notice.set_text("Opening shared item");
             refresh(model);
         }
         Err(error) => model.ui.notice.set_text(&error),
@@ -206,12 +201,12 @@ pub(crate) fn copy_share_identity(model: &AppRef) {
     }
 }
 
-/// Share by link: anyone who opens it can ask to join, and this computer
-/// lets them in while Iris Drive runs. No app is needed to open the link.
+/// Issue or withdraw one permission without affecting the other links.
 pub(crate) fn show_invite_share_member_dialog(
     model: &AppRef,
     share_id: String,
     share_name: String,
+    location: String,
 ) {
     let dialog = dialog_window(&model.application, "Share", 420);
 
@@ -226,77 +221,74 @@ pub(crate) fn show_invite_share_member_dialog(
     title.set_xalign(0.0);
     body.append(&title);
 
-    let role_label = gtk::Label::new(Some("People with the link can"));
-    role_label.set_xalign(0.0);
-    let role = gtk::DropDown::from_strings(&["View", "Edit"]);
-    role.set_selected(0);
-    body.append(&role_label);
-    body.append(&role);
-
-    let hint = gtk::Label::new(Some(
-        "Anyone with this link can join. This computer lets them in while Iris Drive is running. They don't need the app — the link opens in a browser.",
-    ));
-    hint.set_wrap(true);
-    hint.set_xalign(0.0);
-    hint.add_css_class("iris-muted");
-    body.append(&hint);
-
-    let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    buttons.set_halign(gtk::Align::End);
-    let disable = pill_button("Remove link");
-    let done = pill_button("Done");
-    let copy = primary_button("Create or copy link");
-    buttons.append(&disable);
-    buttons.append(&done);
-    buttons.append(&copy);
-    body.append(&buttons);
-
-    {
-        let dialog = dialog.clone();
-        done.connect_clicked(move |_| dialog.close());
-    }
-    {
-        let model = Rc::clone(model);
-        let dialog = dialog.clone();
-        let share_id = share_id.clone();
-        let role = role.clone();
-        disable.connect_clicked(move |_| {
-            match dispatch_desktop_action(NativeAppAction::RemoveShareJoinLink {
-                role: if role.selected() == 1 {
-                    "editor"
+    let permission_row = |label: &str, role: &'static str| {
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let title = gtk::Label::new(Some(label));
+        title.set_xalign(0.0);
+        title.set_hexpand(true);
+        let copy = pill_button("Create or copy");
+        let remove = pill_button("Remove");
+        for (button, removing) in [(&copy, false), (&remove, true)] {
+            let model = Rc::clone(model);
+            let id = share_id.clone();
+            button.connect_clicked(move |button| {
+                button.set_sensitive(false);
+                let action = if removing {
+                    NativeAppAction::RemoveShareJoinLink {
+                        share_id: id.clone(),
+                        role: role.into(),
+                    }
                 } else {
-                    "reader"
-                }
-                .into(),
-                share_id: share_id.clone(),
-            }) {
-                Ok(_) => model.ui.notice.set_text("Link removed."),
-                Err(error) => model.ui.notice.set_text(&error),
-            }
-            dialog.close();
-        });
-    }
+                    NativeAppAction::CreateShareJoinLink {
+                        share_id: id.clone(),
+                        role: role.into(),
+                    }
+                };
+                let button = button.clone();
+                let model = Rc::clone(&model);
+                glib::spawn_future_local(async move {
+                    let result = gtk::gio::spawn_blocking(move || {
+                        dispatch_desktop_action(action).map(|state| state.ui.last_share_invite)
+                    })
+                    .await;
+                    match result {
+                        Ok(Ok(_)) if removing => model.ui.notice.set_text("Link removed"),
+                        Ok(Ok(url)) if !url.is_empty() => copy_text(&model, &url, "Link copied"),
+                        Ok(Err(error)) => model.ui.notice.set_text(&error),
+                        _ => model.ui.notice.set_text("Link unavailable"),
+                    }
+                    button.set_sensitive(true);
+                });
+            });
+        }
+        row.append(&title);
+        row.append(&copy);
+        row.append(&remove);
+        row
+    };
+    let path = location.to_lowercase();
+    let form = path.ends_with(".irisform");
+    body.append(&permission_row(
+        if form { "Respond" } else { "View" },
+        "reader",
+    ));
+    if [".irisdoc", ".irissheet", ".irisslides"]
+        .iter()
+        .any(|suffix| path.ends_with(suffix))
     {
-        let model = Rc::clone(model);
-        copy.connect_clicked(move |_| {
-            let role = if role.selected() == 1 {
-                "editor"
-            } else {
-                "reader"
-            };
-            match dispatch_desktop_action(NativeAppAction::CreateShareJoinLink {
-                share_id: share_id.clone(),
-                role: role.to_string(),
-            }) {
-                Ok(state) if !state.ui.last_share_invite.is_empty() => {
-                    copy_text(&model, &state.ui.last_share_invite, "Link copied");
-                }
-                Ok(_) => model.ui.notice.set_text("Link unavailable"),
-                Err(error) => model.ui.notice.set_text(&error),
-            }
-        });
+        body.append(&permission_row("Comment", "commenter"));
     }
-
+    if form {
+        let collaborators = gtk::Expander::new(Some("Form collaborators"));
+        collaborators.set_child(Some(&permission_row("Edit form", "editor")));
+        body.append(&collaborators);
+    } else {
+        body.append(&permission_row("Edit", "editor"));
+    }
+    let done = pill_button("Done");
+    let window = dialog.clone();
+    done.connect_clicked(move |_| window.close());
+    body.append(&done);
     dialog.set_child(Some(&body));
     dialog.present();
 }

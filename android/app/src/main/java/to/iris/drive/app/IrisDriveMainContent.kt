@@ -781,7 +781,7 @@ private fun SharesPanel(
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.weight(1f).testTag("pendingShareJoin")) {
                     Text("Waiting to join “${join.displayName}”", color = Ink)
-                    Text("You get access when someone who manages it has Iris Drive open.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    Text("Drive checks your access when it syncs.", color = Muted, style = MaterialTheme.typography.bodySmall)
                 }
                 TextButton(onClick = { onCancelShareJoin(join.shareId) }) { Text("Cancel") }
             }
@@ -844,7 +844,7 @@ private fun SharesPanel(
     }
 }
 
-/** Share by link: anyone who opens it can ask to join; no app needed to open it. */
+/** Manage the independent guest links for this shared item. */
 @Composable
 private fun InviteShareMemberDialog(
     share: ShareState,
@@ -868,8 +868,19 @@ private fun InviteShareMemberDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("People with the link can", color = Muted)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("reader" to "View", "editor" to "Edit").forEach { (value, label) ->
+                if (share.sourcePath.endsWith(".irisform", ignoreCase = true)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { role = "reader" }) { Text("Respond") }
+                        TextButton(onClick = { role = "editor" }) { Text("Form collaborators") }
+                    }
+                    Text(if (role == "editor") "Edit form link" else "Response link", style = MaterialTheme.typography.bodySmall)
+                } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    buildList {
+                        val item = share.sourcePath.lowercase()
+                        add("reader" to "View")
+                        if (listOf(".irisdoc", ".irissheet", ".irisslides").any { item.endsWith(it) }) add("commenter" to "Comment")
+                        add("editor" to "Edit")
+                    }.forEach { (value, label) ->
                         if (role == value) {
                             Button(onClick = {}, modifier = Modifier.testTag("shareLinkRole_$value")) { Text(label) }
                         } else {
@@ -878,7 +889,7 @@ private fun InviteShareMemberDialog(
                     }
                 }
                 Text(
-                    "People can open the link in a browser or in Drive. Keep Drive syncing to let new people in.",
+                    "Each link works in a browser or Drive while your device is offline.",
                     color = Muted,
                     style = MaterialTheme.typography.bodySmall,
                 )

@@ -16,6 +16,7 @@ use crate::sharing::{ShareShortcut, SharedFolder};
 
 mod backup_target;
 mod profile_roster_events;
+mod shared;
 
 pub use backup_target::{BackupTarget, BackupTargetCheck, BackupTargetKind, BackupTargetSync};
 #[cfg(test)]
@@ -65,6 +66,8 @@ pub struct AppConfig {
     pub drives: Vec<Drive>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub shared_folders: Vec<SharedFolder>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub guest_rooms: BTreeMap<NostrIdentityId, crate::guest_room::LocalRoom>,
     /// Issuer-local attribution for revocable guest access. Contains no link secrets.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub guest_access: BTreeMap<NostrIdentityId, crate::share_join::guest::GuestAccess>,
@@ -146,6 +149,7 @@ impl Default for AppConfig {
             user_profile: None,
             drives: Vec::new(),
             shared_folders: Vec::new(),
+            guest_rooms: BTreeMap::new(),
             guest_access: BTreeMap::new(),
             share_shortcuts: Vec::new(),
             relays: default_relays(),
@@ -183,35 +187,6 @@ impl AppConfig {
     pub fn remove_drive(&mut self, drive_id: &str) -> Option<Drive> {
         let pos = self.drives.iter().position(|d| d.drive_id == drive_id)?;
         Some(self.drives.remove(pos))
-    }
-
-    #[must_use]
-    pub fn shared_folder(&self, share_id: NostrIdentityId) -> Option<&SharedFolder> {
-        self.shared_folders
-            .iter()
-            .find(|share| share.share_id == share_id)
-    }
-
-    pub fn upsert_shared_folder(&mut self, shared_folder: SharedFolder) -> bool {
-        if let Some(existing) = self
-            .shared_folders
-            .iter_mut()
-            .find(|existing| existing.share_id == shared_folder.share_id)
-        {
-            *existing = shared_folder;
-            false
-        } else {
-            self.shared_folders.push(shared_folder);
-            true
-        }
-    }
-
-    pub fn remove_shared_folder(&mut self, share_id: NostrIdentityId) -> Option<SharedFolder> {
-        let pos = self
-            .shared_folders
-            .iter()
-            .position(|share| share.share_id == share_id)?;
-        Some(self.shared_folders.remove(pos))
     }
 
     pub fn upsert_share_shortcut(&mut self, shortcut: ShareShortcut) -> bool {
@@ -330,6 +305,7 @@ impl AppConfig {
         if let Some(root_scope_id) = adopted_root_scope_id {
             parsed.sync_primary_drive_scope(root_scope_id);
         }
+        parsed.load_guest_rooms(path);
         Ok(parsed)
     }
 
@@ -355,6 +331,7 @@ impl AppConfig {
         {
             save_profile_roster_events(path, profile.profile_id, &profile.profile_roster_ops)?;
         }
+        config.capture_guest_rooms();
         let raw =
             toml::to_string_pretty(&config).map_err(|e| ConfigError::Serialize(e.to_string()))?;
         crate::atomic_file::atomic_write(path, raw.as_bytes())?;

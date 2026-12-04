@@ -491,7 +491,18 @@ async fn drive_merged_root_from_view<S: Store>(
         root = ensure_visible_parent_dirs(tree, root, &mount.path).await?;
         let (parent, name) = split_visible_path(&mount.path)?;
         root = tree
-            .set_entry(&root, &parent, name, &mount.root_cid, 0, LinkType::Dir)
+            .set_entry(
+                &root,
+                &parent,
+                name,
+                &mount.root_cid,
+                mount.file_size.unwrap_or(0),
+                if mount.file_size.is_some() {
+                    LinkType::Blob
+                } else {
+                    LinkType::Dir
+                },
+            )
             .await?;
     }
     let mounted_files = merged.view.files.iter().filter(|entry| {

@@ -1,7 +1,7 @@
 use super::{
-    AppConfig, BTreeMap, Cid, Drive, HashTree, HashTreeError, MergedEntry, PRIMARY_DRIVE_ID,
-    PrimaryMergedRoot, PrimaryMergedView, ProjectionError, Store, drive_merged_root_from_view,
-    drive_merged_view, merge_app_key_pubkeys,
+    AppConfig, BTreeMap, Cid, Drive, HashTree, MergedEntry, PRIMARY_DRIVE_ID, PrimaryMergedRoot,
+    PrimaryMergedView, ProjectionError, Store, drive_merged_root_from_view, drive_merged_view,
+    merge_app_key_pubkeys,
 };
 use crate::merge::walk_app_key_tree;
 use crate::{NostrIdentityId, SharedFolder};
@@ -12,6 +12,7 @@ pub struct SharedMount {
     pub path: String,
     pub target_path: String,
     pub root_cid: Cid,
+    pub file_size: Option<u64>,
 }
 
 pub(super) fn under(path: &str, parent: &str) -> bool {
@@ -27,7 +28,7 @@ pub async fn shared_folder_merged_root<S: Store>(
 ) -> Result<PrimaryMergedRoot, ProjectionError> {
     let mut drive = Drive::primary(folder.share_id.to_string());
     drive.app_key_roots = folder.app_key_roots.clone();
-    let writers = crate::shared_folder_authorized_writer_pubkeys(folder);
+    let writers = crate::guest_room::projection_writers(folder);
     let merged = drive_merged_view(tree, &drive, &writers, Some(folder)).await?;
     drive_merged_root_from_view(tree, &drive, &writers, &merged).await
 }
@@ -45,6 +46,7 @@ pub(super) async fn add_shared_mounts<S: Store>(
         if folder
             .active_member_for_app_key(&account.app_key_pubkey)
             .is_none()
+            && crate::guest_room::held_role(folder, &account.app_key_pubkey).is_none()
         {
             continue;
         }
@@ -71,7 +73,8 @@ pub(super) async fn add_shared_mounts<S: Store>(
         if owner {
             let source_name = folder.source_path.rsplit('/').next().unwrap_or("");
             let target_path = if !folder.app_key_roots.is_empty()
-                && crate::link_shares::is_document_folder_name(source_name)
+                && (folder.guest_room.item.is_some()
+                    || crate::link_shares::is_document_folder_name(source_name))
             {
                 source_name.to_owned()
             } else {
@@ -95,15 +98,29 @@ pub(super) async fn add_shared_mounts<S: Store>(
                 };
                 subdir
             };
-            if !tree.is_dir(&mounted).await? {
-                return Err(HashTreeError::PathNotFound(path).into());
-            }
-            let (files, _) = walk_app_key_tree(tree, &mounted).await?;
+            let file_size = if tree.is_dir(&mounted).await? {
+                None
+            } else {
+                Some(tree.get_size_cid(&mounted).await?)
+            };
+            let from = if file_size.is_some() { &root } else { &mounted };
+            let (files, _) = walk_app_key_tree(tree, from).await?;
             merged.view.files.retain(|entry| !under(&entry.path, &path));
-            for file in files {
+            for file in files
+                .into_iter()
+                .filter(|file| file_size.is_none() || file.path == target_path)
+            {
                 merged.view.files.push(MergedEntry {
-                    path: format!("{path}/{}", file.path),
-                    source_path: Some(format!("{}/{}", folder.source_path, file.path)),
+                    path: if file_size.is_some() {
+                        path.clone()
+                    } else {
+                        format!("{path}/{}", file.path)
+                    },
+                    source_path: Some(if file_size.is_some() {
+                        folder.source_path.clone()
+                    } else {
+                        format!("{}/{}", folder.source_path, file.path)
+                    }),
                     hash: file.hash,
                     size: file.size,
                     whole_file_hash: file.whole_file_hash,
@@ -117,6 +134,7 @@ pub(super) async fn add_shared_mounts<S: Store>(
                 path,
                 target_path,
                 root_cid: mounted,
+                file_size,
             });
         }
     }

@@ -18,7 +18,11 @@ struct RouteState {
 }
 
 impl RouteState {
-    fn merged(&self, application: &[PeerIdentity], extra: Option<PeerIdentity>) -> Vec<PeerIdentity> {
+    fn merged(
+        &self,
+        application: &[PeerIdentity],
+        extra: Option<PeerIdentity>,
+    ) -> Vec<PeerIdentity> {
         application
             .iter()
             .copied()

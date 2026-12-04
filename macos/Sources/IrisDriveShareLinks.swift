@@ -138,17 +138,15 @@ extension AppDelegate {
             updateStatus("Paste a link to join")
             return
         }
-        let isJoinLink = IrisDriveDesktopCore.classifyLinkInput(link)["kind"] as? String == "share_join"
         dispatchNativeAction(
             ["type": "accept_share_invite", "invite": link],
-            progress: isJoinLink ? "Asking to join" : "Joining",
-            success: isJoinLink ? "Asked to join. It appears here once you're let in." : "Joined"
+            progress: "Opening share",
+            success: "Opening shared item"
         )
     }
 }
 
-/// Share a folder by link: anyone who opens it can ask to join, and this
-/// Mac lets them in. People without the app use it on drive.iris.to.
+/// Manage the independent guest links for this shared item.
 struct InviteShareMemberSheet: View {
     let controller: AppDelegate
     @ObservedObject var status: IrisDriveStatus
@@ -162,11 +160,29 @@ struct InviteShareMemberSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Share “\(shareSheetName)”")
                 .font(.title3.weight(.semibold))
-            Picker("People with the link can", selection: $role) {
-                Text("View").tag("reader")
-                Text("Edit").tag("editor")
+            Group {
+                if share.sourcePath.lowercased().hasSuffix(".irisform") {
+                    HStack {
+                        Button("Respond") { role = "reader" }
+                        Spacer()
+                        Menu("Form collaborators") {
+                            Button("Edit form link") { role = "editor" }
+                        }
+                        .font(.footnote)
+                    }
+                    Text(role == "editor" ? "Edit form link" : "Response link").font(.caption)
+                } else {
+                    Picker("People with the link can", selection: $role) {
+                        let item = share.sourcePath.lowercased()
+                        Text("View").tag("reader")
+                        if [".irisdoc", ".irissheet", ".irisslides"].contains(where: { item.hasSuffix($0) }) {
+                            Text("Comment").tag("commenter")
+                        }
+                        Text("Edit").tag("editor")
+                    }
+                    .pickerStyle(.segmented)
+                }
             }
-            .pickerStyle(.segmented)
             .disabled(loading)
             Group {
                 if loading {
@@ -179,7 +195,7 @@ struct InviteShareMemberSheet: View {
             }
             .frame(width: 180, height: 180)
             .frame(maxWidth: .infinity, alignment: .center)
-            Text("People can open this link in a browser or in Drive. Keep Drive running on this Mac to let new people in.")
+            Text("Each link works in a browser or Drive while your device is offline.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -249,7 +265,7 @@ struct PendingShareJoinRows: View {
                 ProgressView().controlSize(.small)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Waiting to join “\(join.displayName)”")
-                    Text("You get access when someone who manages it has Iris Drive open.")
+                    Text("Drive checks your access when it syncs.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

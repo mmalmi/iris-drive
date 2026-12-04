@@ -5,8 +5,8 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use fips_core::{FipsEndpoint, PeerIdentity};
 use fips_core::discovery::nostr::{ADVERT_IDENTIFIER, ADVERT_KIND};
+use fips_core::{FipsEndpoint, PeerIdentity};
 use nostr_pubsub::{
     EventBus, EventRetentionPolicy, EventSource, FileEventBus, Filter, VerifiedEvent,
 };
@@ -494,10 +494,7 @@ fn endpoint_error(error: impl Into<String>) -> FipsSyncError {
     FipsSyncError::Endpoint(error.into())
 }
 
-fn bounded_routed_peers(
-    peers: Vec<PeerIdentity>,
-    max_connected_peers: usize,
-) -> Vec<PeerIdentity> {
+fn bounded_routed_peers(peers: Vec<PeerIdentity>, max_connected_peers: usize) -> Vec<PeerIdentity> {
     peers
         .into_iter()
         .map(|peer| (peer.pubkey_bytes(), peer))

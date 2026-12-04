@@ -91,6 +91,7 @@ struct DriveItemShareInfo: Decodable, Equatable {
     let canAdmin: Bool
     let joinLinkEditor: String?
     let joinLinkReader: String?
+    let joinLinkCommenter: String?
     let members: [DriveShareMember]
     let canSetLinkAccess: Bool
     let linkAccess: String
@@ -113,6 +114,7 @@ struct DriveItemShareInfo: Decodable, Equatable {
         case canAdmin = "can_admin"
         case joinLinkEditor = "join_link_editor"
         case joinLinkReader = "join_link_reader"
+        case joinLinkCommenter = "join_link_commenter"
         case canSetLinkAccess = "can_set_link_access"
         case linkAccess = "link_access"
         case linkUrl = "link_url"
@@ -208,7 +210,7 @@ struct IrisDriveItemShareSheet: View {
     @State private var busyMessage: String?
     @State private var errorMessage: String?
     @State private var statusMessage: String?
-    @State private var joinRole = "editor"
+    @State private var joinRole = "reader"
     @State private var personKey = ""
     @State private var personRole = "editor"
     @State private var confirmingPublic = false
@@ -308,31 +310,49 @@ struct IrisDriveItemShareSheet: View {
     private func peopleSections(_ info: DriveItemShareInfo) -> some View {
         if info.canAdmin {
             Section {
-                Picker("Invite link access", selection: $joinRole) {
-                    Text("View").tag("reader")
-                    Text("Edit").tag("editor")
+                Group {
+                    if info.path.lowercased().hasSuffix(".irisform") {
+                        HStack {
+                            Button("Respond") { joinRole = "reader" }
+                            Spacer()
+                            Menu("Form collaborators") {
+                                Button("Edit form link") { joinRole = "editor" }
+                            }
+                            .font(.footnote)
+                        }
+                        Text(joinRole == "editor" ? "Edit form link" : "Response link").font(.caption)
+                    } else {
+                        Picker("Link permission", selection: $joinRole) {
+                            let item = info.path.lowercased()
+                            Text("View").tag("reader")
+                            if [".irisdoc", ".irissheet", ".irisslides"].contains(where: { item.hasSuffix($0) }) {
+                                Text("Comment").tag("commenter")
+                            }
+                            Text("Edit").tag("editor")
+                        }
+                        .pickerStyle(.segmented)
+                    }
                 }
-                .pickerStyle(.segmented)
                 .accessibilityIdentifier("itemShareJoinRole")
 
-                let activeLink = joinRole == "editor" ? info.joinLinkEditor : info.joinLinkReader
+                let activeLink = joinRole == "editor" ? info.joinLinkEditor : joinRole == "commenter" ? info.joinLinkCommenter : info.joinLinkReader
                 if let activeLink, let url = URL(string: activeLink) {
                     ShareLink(item: url) {
-                        Label("Send invite link", systemImage: "square.and.arrow.up.fill")
+                        Label("Send link", systemImage: "square.and.arrow.up.fill")
                     }
                     .accessibilityIdentifier("itemShareSendJoinLink")
                     Button {
-                        model.copyToClipboard(activeLink, feedback: "Invite link copied")
-                        statusMessage = "Invite link copied"
+                        model.copyToClipboard(activeLink, feedback: "Link copied")
+                        statusMessage = "Link copied"
                     } label: {
-                        Label("Copy invite link", systemImage: "link")
+                        Label("Copy link", systemImage: "link")
                     }
                     .accessibilityIdentifier("itemShareCopyJoinLink")
                 } else {
                     Button {
                         Task { await createJoinLink() }
                     } label: {
-                        Label("Create invite link", systemImage: "link.badge.plus")
+                        Label("Create link", systemImage: "link.badge.plus")
                     }
                     .accessibilityIdentifier("itemShareCreateJoinLink")
                 }
@@ -343,9 +363,9 @@ struct IrisDriveItemShareSheet: View {
                     }
                 }
             } header: {
-                Text("Invite link")
+                Text("Share by link")
             } footer: {
-                Text("People can open this link in a browser or in Drive. Keep Drive syncing to let new guests in.")
+                Text("Each link works in a browser or Drive while your device is offline.")
             }
 
             Section("Add person") {
@@ -545,7 +565,7 @@ struct IrisDriveItemShareSheet: View {
             }.value
             info = updated
             if !url.isEmpty {
-                model.copyToClipboard(url, feedback: "Invite link copied")
+                model.copyToClipboard(url, feedback: "Link copied")
                 statusMessage = "Invite link created and copied"
             }
             model.refresh()

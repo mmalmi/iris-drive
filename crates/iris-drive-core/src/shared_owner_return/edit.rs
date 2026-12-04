@@ -26,6 +26,10 @@ pub(crate) async fn prepare_edit<S: Store>(
     current: &Cid,
     queue_removals: bool,
 ) -> Result<PreparedEdit> {
+    let anonymous_editor = crate::guest_room::held_role(folder, &keys.public_key().to_hex())
+        == Some(crate::ShareRole::Editor)
+        && super::active_profile(folder, &keys.public_key().to_hex()).is_none();
+    let mut guest_removals = BTreeSet::new();
     let old = crate::indexer::required_visible_entries(tree, base).await?;
     let current_entries = if current == base {
         None
@@ -64,6 +68,14 @@ pub(crate) async fn prepare_edit<S: Store>(
             entry_cid(entry) == entry_cid(before) && owner_meta(entry) == owner_meta(before),
             "The shared file changed. Refresh the folder and retry"
         );
+        if anonymous_editor {
+            ensure!(
+                owner_meta(entry).is_none(),
+                "Only a named member can request the return of a personally owned file"
+            );
+            guest_removals.insert(path.to_owned());
+            continue;
+        }
         let parts: Vec<String> = path.split('/').map(str::to_owned).collect();
         let (entry, request) =
             super::mark_pending(tree, folder, current, entry.clone(), parts.clone(), keys).await?;
@@ -131,7 +143,7 @@ pub(crate) async fn prepare_edit<S: Store>(
                 super::unix_now()?,
             )?;
             put_signed_meta(&mut entry, OWNER_META, &claim);
-        } else {
+        } else if !anonymous_editor {
             anyhow::bail!(
                 "Link this writing device to a verified share member before creating a file"
             );
@@ -147,6 +159,7 @@ pub(crate) async fn prepare_edit<S: Store>(
         }
     }
     let mut allowed_removals: BTreeSet<_> = moves.into_keys().collect();
+    allowed_removals.extend(guest_removals);
     allowed_removals.extend(
         old.dirs
             .into_keys()

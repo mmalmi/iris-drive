@@ -80,5 +80,6 @@ pub(super) async fn sync_shared_folders(
         }
         drop(mutation);
     }
-    Ok(config)
+    crate::guest_room::sync::sync_once(client, config_dir, timeout).await?;
+    reload_sync_config(config_dir, initial_state)
 }

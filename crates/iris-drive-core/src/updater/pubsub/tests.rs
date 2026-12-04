@@ -165,9 +165,8 @@ async fn shared_updater_routes_to_release_author_through_transit() {
 #[tokio::test]
 async fn update_route_leases_preserve_peer_changes_and_release_capacity() {
     let endpoint = endpoint(Vec::new()).await;
-    let identity = || {
-        fips_core::PeerIdentity::from_bytes(&Keys::generate().public_key().to_bytes()).unwrap()
-    };
+    let identity =
+        || fips_core::PeerIdentity::from_bytes(&Keys::generate().public_key().to_bytes()).unwrap();
     let original = identity();
     let publisher = identity();
     let replacement = identity();

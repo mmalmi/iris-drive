@@ -454,15 +454,9 @@ public partial class MainWindow
 
         try
         {
-            var asksToJoin = string.Equals(
-                IrisDriveNativeCore.ClassifyLinkInput(link).Kind,
-                "share_join",
-                StringComparison.Ordinal);
             await service.AcceptShareInviteAsync(link);
             ShareInviteBox.Text = "";
-            ShowSharesNotice(asksToJoin
-                ? "Asked to join. It appears in Shares once you're let in."
-                : "Joined");
+            ShowSharesNotice("Opening shared item");
             await RefreshAsync();
         }
         catch (Exception error)
@@ -526,8 +520,7 @@ public partial class MainWindow
         }
     }
 
-    /// Share by link: anyone who opens it can ask to join, and this PC lets
-    /// them in while Iris Drive runs. No app is needed to open the link.
+    /// Manage the independent guest links for this shared item.
     private void ShowInviteShareMember_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not WpfButton { Tag: ShareRow share })
@@ -536,21 +529,29 @@ public partial class MainWindow
         }
 
         var shareName = ShareName(share);
+        var ext = System.IO.Path.GetExtension(share.Location).ToLowerInvariant();
         var view = new WpfRadioButton
         {
-            Content = "View",
+            Content = ext == ".irisform" ? "Respond" : "View",
             GroupName = "ShareLinkRole",
             IsChecked = true,
             Margin = new Thickness(0, 0, 18, 0),
         };
-        var edit = new WpfRadioButton { Content = "Edit", GroupName = "ShareLinkRole" };
+        var edit = new WpfRadioButton { Content = ext == ".irisform" ? "Edit form" : "Edit", GroupName = "ShareLinkRole" };
         var roles = new StackPanel
         {
             Orientation = WpfOrientation.Horizontal,
             Margin = new Thickness(0, 6, 0, 14),
         };
         roles.Children.Add(view);
-        roles.Children.Add(edit);
+        var comment = new WpfRadioButton { Content = "Comment", GroupName = "ShareLinkRole", Margin = new Thickness(0,0,18,0) };
+        if (ext is ".irisdoc" or ".irissheet" or ".irisslides") roles.Children.Add(comment);
+        if (ext == ".irisform") {
+            roles.Children.Add(new Expander { Header = "Form collaborators", Content = edit });
+        } else {
+            roles.Children.Add(edit);
+        }
+        string Permission() => edit.IsChecked == true ? "editor" : comment.IsChecked == true ? "commenter" : "reader";
 
         var notice = new TextBlock
         {
@@ -594,8 +595,7 @@ public partial class MainWindow
         body.Children.Add(roles);
         body.Children.Add(new TextBlock
         {
-            Text = "Anyone with this link can join. This PC lets them in while Iris Drive is running. "
-                + "They don't need the app \u2014 the link opens in a browser.",
+            Text = "Each link works in a browser or Drive while your device is offline.",
             Foreground = (WpfBrush)FindResource("IrisMutedBrush"),
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 0, 0, 14),
@@ -628,7 +628,7 @@ public partial class MainWindow
             {
                 var status = await service.CreateShareJoinLinkAsync(
                     share.ShareId,
-                    edit.IsChecked == true ? "editor" : "reader");
+                    Permission());
                 if (string.IsNullOrWhiteSpace(status.LastShareInviteUrl))
                 {
                     ShowDialogNotice("Link unavailable", failed: true);
@@ -654,7 +654,7 @@ public partial class MainWindow
             disable.IsEnabled = false;
             try
             {
-                await service.RemoveShareJoinLinkAsync(share.ShareId, edit.IsChecked == true ? "editor" : "reader");
+                await service.RemoveShareJoinLinkAsync(share.ShareId, Permission());
                 ShowSharesNotice("Link removed.");
                 dialog.Close();
             }

@@ -132,7 +132,7 @@ pub(crate) fn remove_links(
     config: &mut AppConfig,
     dir: &std::path::Path,
     id: NostrIdentityId,
-    role: Option<ShareRole>,
+    role: Option<(ShareRole, bool)>,
     now: i64,
 ) -> Result<()> {
     let key = crate::AppKey::load(crate::paths::key_path_in(dir))?;
@@ -145,16 +145,33 @@ pub(crate) fn remove_links(
         crate::shared_folder_app_key_can_admin(folder, &key.keys().public_key().to_hex()),
         "Only an administrator can remove links"
     );
-    if let Some(access) = config.guest_access.get_mut(&id) {
-        access.remove(folder, key.keys(), role, now)?;
-    }
-    // Save the disabled public keys and new access snapshot together, before
-    // discarding the secrets. A crash cannot reactivate a retired guest link.
-    config.save(crate::paths::config_path_in(dir))?;
     let mut store = super::ShareJoinStore::load(dir)?;
-    store
-        .links
-        .retain(|link| link.share_id != id || role.is_some_and(|role| role != link.role));
-    store.save(dir)?;
+    let removed: BTreeSet<_> = crate::guest_room::link_grants(&folder.access)
+        .filter_map(|(pk,granted)| {
+            let comment=folder.access.grants.iter().any(|g| g.display_name.as_deref()==Some(crate::guest_room::COMMENT_LABEL) && matches!(&g.target,crate::sharing::ShareAccessTarget::Pubkey{pubkey} if pubkey==pk));
+            role.is_none_or(|selected| selected==(granted,comment)).then(||pk.to_owned())
+        }).collect();
+    if !removed.is_empty() {
+        folder.access.grants.retain(|g| !matches!(&g.target,crate::sharing::ShareAccessTarget::Pubkey{pubkey} if removed.contains(pubkey)));
+        crate::sharing::rotate_link_epoch(
+            folder,
+            key.keys(),
+            now.max(folder.access.updated_at.saturating_add(1)),
+        )?;
+    }
+    let legacy_role = role.map(|(r, _)| r);
+    let removing_legacy =
+        role.is_none() || (removed.is_empty() && role.is_some_and(|(_, comment)| !comment));
+    if removing_legacy && let Some(access) = config.guest_access.get_mut(&id) {
+        access.remove(folder, key.keys(), legacy_role, now)?;
+    }
+    // Retired v2 credentials are inert under the new ACL. Keeping the old
+    // sidecar until commit lets a failed comment checkpoint leave access intact.
+    if removing_legacy {
+        store
+            .links
+            .retain(|l| l.share_id != id || l.v == 2 || legacy_role.is_some_and(|r| r != l.role));
+        store.save(dir)?;
+    }
     Ok(())
 }

@@ -2797,7 +2797,7 @@ dependencies = [
 
 [[package]]
 name = "hashtree-provider"
-version = "0.1.56"
+version = "0.1.57"
 dependencies = [
  "async-trait",
  "futures",
@@ -3174,7 +3174,7 @@ dependencies = [
 
 [[package]]
 name = "idrive"
-version = "0.1.56"
+version = "0.1.57"
 dependencies = [
  "anyhow",
  "assert_cmd",
@@ -3330,7 +3330,7 @@ checksum = "cf370abdafd54d13e54a620e8c3e1145f28e46cc9d704bc6d94414559df41763"
 
 [[package]]
 name = "iris-drive-app-core"
-version = "0.1.56"
+version = "0.1.57"
 dependencies = [
  "anyhow",
  "axum",
@@ -3357,7 +3357,7 @@ dependencies = [
 
 [[package]]
 name = "iris-drive-core"
-version = "0.1.56"
+version = "0.1.57"
 dependencies = [
  "aes-gcm 0.10.3",
  "anyhow",
@@ -3382,6 +3382,7 @@ dependencies = [
  "hashtree-resolver",
  "hashtree-updater",
  "hex",
+ "hkdf 0.13.0",
  "http",
  "libc",
  "mime_guess",
@@ -3412,7 +3413,7 @@ dependencies = [
 
 [[package]]
 name = "iris-drive-mac"
-version = "0.1.56"
+version = "0.1.57"
 dependencies = [
  "anyhow",
  "iris-drive-core",
@@ -3427,7 +3428,7 @@ dependencies = [
 
 [[package]]
 name = "iris-drive-macos-core"
-version = "0.1.56"
+version = "0.1.57"
 dependencies = [
  "idrive",
  "iris-drive-app-core",
@@ -3437,7 +3438,7 @@ dependencies = [
 
 [[package]]
 name = "iris-drive-web"
-version = "0.1.56"
+version = "0.1.57"
 dependencies = [
  "anyhow",
  "axum",

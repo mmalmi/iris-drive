@@ -28,6 +28,12 @@ pub struct ShareJoinStore {
     /// Folders this device asked to join and is waiting to be let into.
     #[serde(default)]
     pub pending: Vec<PendingShareJoin>,
+    #[serde(default)]
+    pub received: Vec<ShareJoinLink>,
+    #[serde(default)]
+    pub ready: std::collections::BTreeSet<String>,
+    #[serde(default)]
+    pub streams: std::collections::BTreeMap<String, crate::guest_room::sync::Stream>,
 }
 
 impl ShareJoinStore {
@@ -54,13 +60,19 @@ impl ShareJoinStore {
         folder: &SharedFolder,
         admin: &str,
         role: ShareRole,
+        comment: bool,
     ) -> Result<(ShareJoinLink, bool)> {
         if let Some(link) = self.links.iter().find(|link| {
-            link.share_id == folder.share_id && link.role == role && link.admin == admin
+            link.v == 2
+                && link.comment == comment
+                && link.share_id == folder.share_id
+                && link.role == role
+                && link.admin == admin
         }) {
             return Ok((link.clone(), false));
         }
-        let link = ShareJoinLink::new(folder, admin, role)?;
+        let mut link = ShareJoinLink::new(folder, admin, role)?;
+        link.comment = comment;
         self.links.push(link.clone());
         Ok((link, true))
     }
@@ -74,23 +86,30 @@ impl ShareJoinStore {
         admin: &str,
         role: ShareRole,
     ) -> Option<String> {
+        self.existing_permission_url(config, folder, admin, role, false)
+    }
+
+    pub fn existing_permission_url(
+        &self,
+        _config: &crate::AppConfig,
+        folder: &SharedFolder,
+        admin: &str,
+        role: ShareRole,
+        comment: bool,
+    ) -> Option<String> {
         if !crate::shared_folder_app_key_can_admin(folder, admin) {
             return None;
         }
         self.links
             .iter()
-            .find(|link| {
-                link.share_id == folder.share_id
-                    && link.admin == admin
-                    && link.role == role
-                    && (!link.guest
-                        || config
-                            .guest_access
-                            .get(&folder.share_id)
-                            .is_some_and(|access| {
-                                link.pubkey()
-                                    .is_ok_and(|key| access.active.contains_key(&key))
-                            }))
+            .find(|l| {
+                l.v == 2
+                    && l.admin == admin
+                    && l.share_id == folder.share_id
+                    && l.role == role
+                    && l.comment == comment
+                    && crate::guest_room::matches_link(&folder.access, l)
+                    && l.pubkey().is_ok_and(|pk| self.ready.contains(&pk))
             })
             .map(ShareJoinLink::url)
     }
@@ -114,7 +133,7 @@ impl ShareJoinStore {
     pub fn link_signed_by(&self, pubkey: &str) -> Option<&ShareJoinLink> {
         self.links
             .iter()
-            .find(|link| link.pubkey().is_ok_and(|key| key == pubkey))
+            .find(|link| link.v == 1 && link.pubkey().is_ok_and(|key| key == pubkey))
     }
 
     #[must_use]
@@ -122,7 +141,7 @@ impl ShareJoinStore {
         let mut keys = self
             .links
             .iter()
-            .filter(|link| link.admin == admin)
+            .filter(|link| link.v == 1 && link.admin == admin)
             .filter_map(|link| link.pubkey().ok())
             .collect::<Vec<_>>();
         keys.sort();

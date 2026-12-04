@@ -170,6 +170,7 @@ pub(crate) fn cmd_daemon(
             .await
             .context("connecting to relays")?;
         let relay_statuses = relay_status_payload(&client).await;
+        let mut notifications = client.notifications();
         let mut relay_notifications_open = !relay_statuses.is_empty();
         if relay_notifications_open {
             for filter in &filters {
@@ -182,7 +183,6 @@ pub(crate) fn cmd_daemon(
                 .await
                 .context("subscribing to device approval events")?;
         }
-        let mut notifications = client.notifications();
         let mut app_key_link_relay_subscriptions =
             relay_sync::AppKeyLinkRelaySubscriptionState::from_profile(&state)
                 .with_open_share_filters(&filters);

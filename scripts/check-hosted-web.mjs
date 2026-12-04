@@ -68,7 +68,7 @@ env = { ...env, CI: 'true', IRIS_DRIVE_BIN: cli, IRIS_DRIVE_BIN_SHA256: cliSha25
   HTREE_DATA_DIR: join(output, 'htree-data') }
 const log = openSync(join(output, 'journeys.log'), 'wx')
 const suites = ['shared-folder-journey.spec.ts', 'shared-folder-reconnect.spec.ts',
-  'web-native-device-link.spec.ts', 'drive-interop.spec.ts']
+  'web-native-device-link.spec.ts', 'drive-interop.spec.ts', 'native-share-link.spec.ts']
 try {
   run('pnpm', ['exec', 'playwright', 'test', ...suites.map(name => `e2e/${name}`),
     '--project=chromium', '--forbid-only', '--retries=0', '--reporter=line,json'],
@@ -76,7 +76,7 @@ try {
 } finally { closeSync(log) }
 const results = JSON.parse(readFileSync(env.PLAYWRIGHT_JSON_OUTPUT_FILE, 'utf8'))
 const { expected, skipped, flaky, unexpected } = results.stats
-if (expected < 7 || skipped !== 0 || flaky !== 0 || unexpected !== 0 || results.errors.length ||
+if (expected < 10 || skipped !== 0 || flaky !== 0 || unexpected !== 0 || results.errors.length ||
     !suites.every(name => results.suites.some(suite => suite.file.split('/').pop() === name))) {
   throw new Error('All shared-folder, device-link and Drive interop journeys must execute and pass')
 }

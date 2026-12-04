@@ -71,6 +71,7 @@ internal data class DriveItemShareInfo(
     val canAdmin: Boolean,
     val joinLinkEditor: String?,
     val joinLinkReader: String?,
+    val joinLinkCommenter: String?,
     val members: List<DriveShareMemberInfo>,
     val canSetLinkAccess: Boolean,
     val linkAccess: String,
@@ -165,6 +166,7 @@ internal class DriveShareClient(val directory: String, val profileId: String) {
             canAdmin = obj.optBoolean("can_admin"),
             joinLinkEditor = optNullable(obj, "join_link_editor"),
             joinLinkReader = optNullable(obj, "join_link_reader"),
+            joinLinkCommenter = optNullable(obj, "join_link_commenter"),
             members = members,
             canSetLinkAccess = obj.optBoolean("can_set_link_access"),
             linkAccess = obj.optString("link_access", "off"),
@@ -195,7 +197,7 @@ internal fun DriveItemShareDialog(
     var errorMessage by remember { mutableStateOf("") }
     var statusMessage by remember { mutableStateOf("") }
     var copyTab by remember(path) { mutableStateOf(false) }
-    var joinRole by remember(path) { mutableStateOf("editor") }
+    var joinRole by remember(path) { mutableStateOf("reader") }
     var personKey by remember(path) { mutableStateOf("") }
     var personRole by remember(path) { mutableStateOf("editor") }
     var confirmPublic by remember { mutableStateOf(false) }
@@ -302,9 +304,20 @@ internal fun DriveItemShareDialog(
 
                     if (!copyTab || !loaded.canSharePeople) {
                         if (loaded.canSharePeople && loaded.canAdmin) {
-                            Text("Invite link", fontWeight = FontWeight.SemiBold)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf("reader" to "View", "editor" to "Edit").forEach { (value, label) ->
+                            Text("Share by link", fontWeight = FontWeight.SemiBold)
+                            if (loaded.path.endsWith(".irisform", ignoreCase = true)) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(onClick = { joinRole = "reader" }) { Text("Respond") }
+                                    TextButton(onClick = { joinRole = "editor" }) { Text("Form collaborators") }
+                                }
+                                Text(if (joinRole == "editor") "Edit form link" else "Response link", style = MaterialTheme.typography.bodySmall)
+                            } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                buildList {
+                        val item = loaded.path.lowercase()
+                        add("reader" to "View")
+                        if (listOf(".irisdoc", ".irissheet", ".irisslides").any { item.endsWith(it) }) add("commenter" to "Comment")
+                        add("editor" to "Edit")
+                    }.forEach { (value, label) ->
                                     if (joinRole == value) {
                                         Button(onClick = {}, enabled = busyLabel == null) { Text(label) }
                                     } else {
@@ -312,7 +325,7 @@ internal fun DriveItemShareDialog(
                                     }
                                 }
                             }
-                            val activeJoin = if (joinRole == "editor") loaded.joinLinkEditor else loaded.joinLinkReader
+                            val activeJoin = when(joinRole) { "editor" -> loaded.joinLinkEditor; "commenter" -> loaded.joinLinkCommenter; else -> loaded.joinLinkReader }
                             if (activeJoin != null) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Button(onClick = { shareText(activeJoin) }, enabled = busyLabel == null) { Text("Send link") }
@@ -346,7 +359,7 @@ internal fun DriveItemShareDialog(
                                     },
                                     enabled = busyLabel == null,
                                     modifier = Modifier.testTag("itemShareCreateJoinLink"),
-                                ) { Text("Create invite link") }
+                                ) { Text("Create link") }
                             }
                             if (activeJoin != null) {
                                 TextButton(
