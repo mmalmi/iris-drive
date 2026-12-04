@@ -63,14 +63,14 @@ hex.workspace = true
 libc = "=0.2.186"
 # iOS forbids System V semaphores. Enable the supported LMDB backend for all
 # embedded consumers, including the CLI's exactly pinned hashtree-lmdb version.
-heed = { package = "hashtree-heed", version = "=0.20.5-hashtree.2", default-features = false, features = ["posix-sem"] }
+heed = { package = "hashtree-heed", version = "=0.20.5-hashtree.3", default-features = false, features = ["posix-sem"] }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["fs"] }
 
 [dev-dependencies]
 # Exercise signed backup retention and ordinary eviction on the shipping server.
-hashtree-cli = { version = "=0.4.11", default-features = false }
+hashtree-cli = { version = "=0.5.6", default-features = false }
 tokio = { workspace = true, features = ["full", "macros", "rt-multi-thread"] }
 
 [lints]

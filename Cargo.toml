@@ -49,24 +49,24 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uniffi = "0.29"
 uuid = { version = "1", features = ["v4", "serde"] }
 nostr-sdk = { version = "0.44", default-features = false, features = ["nip06", "nip44", "nip59"] }
-nostr-pubsub = { version = "=0.1.24", features = ["file-store"] }
+nostr-pubsub = { version = "=0.1.26", features = ["file-store"] }
 nostr-pubsub-fips = "=0.7.0"
-nostr-pubsub-relay = "=0.1.15"
-nostr-identity = "=0.3.1"
+nostr-pubsub-relay = "=0.1.17"
+nostr-identity = "=0.6.0"
 # Iris Drive's provider abstraction and FIPS adapter remain local workspace
 # crates; the shared Hashtree stack is consumed from its published release.
 hashtree-core = "=0.3.3"
-hashtree-blossom = { version = "=0.3.1", features = ["store"] }
-hashtree-config = "=0.2.84"
-hashtree-embedded = "=0.4.3"
-hashtree-fips-transport = { version = "=0.5.0", features = ["webrtc-endpoint"] }
-hashtree-fs = "=0.3.0"
-hashtree-fuse = { version = "=0.3.0", features = ["fuse"] }
-hashtree-lmdb = "=0.3.0"
-hashtree-nostr = "=0.4.0"
-hashtree-network = "=0.3.0"
+hashtree-blossom = { version = "=0.3.3", features = ["store"] }
+hashtree-config = "=0.2.86"
+hashtree-embedded = "=0.4.7"
+hashtree-fips-transport = { version = "=0.5.4", features = ["webrtc-endpoint"] }
+hashtree-fs = "=0.3.4"
+hashtree-fuse = { version = "=0.3.1", features = ["fuse"] }
+hashtree-lmdb = "=0.3.4"
+hashtree-nostr = "=0.4.4"
+hashtree-network = "=0.4.1"
 hashtree-resolver = { version = "=0.3.2", features = ["nostr"] }
-hashtree-updater = "=0.3.0"
+hashtree-updater = "=0.3.4"
 hashtree-provider = { path = "crates/hashtree-provider" }
 nostr = { version = "0.44", features = ["nip44"] }
 tempfile = "3"
@@ -99,8 +99,6 @@ unsafe_code = "forbid"
 [profile.dev.package.aes]
 opt-level = 3
 [profile.dev.package.aes-gcm]
-opt-level = 3
-[profile.dev.package.aws-lc-sys]
 opt-level = 3
 [profile.dev.package.chacha20]
 opt-level = 3
@@ -144,8 +142,6 @@ strip = "symbols"
 [profile.release.package.aes]
 opt-level = 3
 [profile.release.package.aes-gcm]
-opt-level = 3
-[profile.release.package.aws-lc-sys]
 opt-level = 3
 [profile.release.package.chacha20]
 opt-level = 3

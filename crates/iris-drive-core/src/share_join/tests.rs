@@ -7,14 +7,14 @@ use crate::{Profile, revoke_shared_folder_member};
 use nostr_sdk::JsonUtil;
 
 struct Party {
-    _dir: tempfile::TempDir,
+    dir: tempfile::TempDir,
     profile: Profile,
 }
 
 fn party(label: &str) -> Party {
     let dir = tempfile::tempdir().unwrap();
     let profile = Profile::create(dir.path(), Some(label.into())).unwrap();
-    Party { _dir: dir, profile }
+    Party { dir, profile }
 }
 
 fn owner_folder(owner: &Party) -> SharedFolder {
@@ -214,7 +214,7 @@ fn guest_links_restore_named_access_and_drop_guest_only_access() {
     let reader = party("Direct reader");
     let guest = party("Visitor");
     let invited = party("Invited afterwards");
-    let dir = owner._dir.path();
+    let dir = owner.dir.path();
     let mut folder = owner_folder(&owner);
     let share_id = folder.share_id;
     let direct =

@@ -57,8 +57,6 @@ strip = "symbols"
 opt-level = 3
 [profile.release.package.aes-gcm]
 opt-level = 3
-[profile.release.package.aws-lc-sys]
-opt-level = 3
 [profile.release.package.chacha20]
 opt-level = 3
 [profile.release.package.chacha20poly1305]
