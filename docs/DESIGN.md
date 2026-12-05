@@ -65,6 +65,35 @@ No separate daemon process, no IPC — `iris-drive-app-core` links
 └────────────────────────────────────────────────────────────┘
 ```
 
+## Backup storage and recovery
+
+**Blossom destinations.** Drive stores encrypted tree blocks on a configured
+Blossom server. An `htree` node is an ordinary Blossom destination. Drive
+submits each block with the upload identity, including blocks already present,
+so a server can retain one physical body for multiple uploaders. Drive keeps
+the root CID and the keys needed for recovery. The current backup check samples
+blob availability. An ownership check would additionally confirm that the
+destination lists a block for the upload identity.
+
+**Friend backups.** Drive currently keeps a block directory for each friend.
+The backup endpoint admits enabled friends and serves available ciphertext by
+known hash. Requests for the latest recovery head are scoped to the requesting
+friend. A retention claim records whose quota pays for a block. Read access is
+a separate endpoint policy.
+
+**Planned disk deduplication.** Keep one verified body per ciphertext hash at
+each destination and record each friend's claims separately. Charge a friend
+once for each distinct block they retain. Skip a transfer only when the sender
+could already read those verified bytes under the same policy. Reserve capacity
+before fetching, account for verified partial transfers, and publish the new
+recovery head after every block is durable. An interrupted or over-quota
+transfer leaves the previous head recoverable.
+
+During migration, retain and account for older blocks and partial transfers,
+including data outside the current manifests. Consolidate them in verified,
+resumable batches and prevent older writers from bypassing the combined quota.
+Drive owns recovery capsules, keys and snapshot selection throughout.
+
 ## External project relationships
 
 - **`~/src/hashtree`** — supplies the storage primitive and all OS-mount
