@@ -58,12 +58,12 @@ nostr-identity = "=0.6.0"
 hashtree-core = "=0.3.3"
 hashtree-blossom = { version = "=0.3.3", features = ["store"] }
 hashtree-config = "=0.2.86"
-hashtree-embedded = "=0.4.7"
+hashtree-embedded = "=0.4.8"
 hashtree-fips-transport = { version = "=0.5.4", features = ["webrtc-endpoint"] }
-hashtree-fs = "=0.3.4"
+hashtree-fs = "=0.3.5"
 hashtree-fuse = { version = "=0.3.1", features = ["fuse"] }
-hashtree-lmdb = "=0.3.4"
-hashtree-nostr = "=0.4.4"
+hashtree-lmdb = "=0.3.5"
+hashtree-nostr = "=0.4.5"
 hashtree-network = "=0.4.1"
 hashtree-resolver = { version = "=0.3.2", features = ["nostr"] }
 hashtree-updater = "=0.3.4"
