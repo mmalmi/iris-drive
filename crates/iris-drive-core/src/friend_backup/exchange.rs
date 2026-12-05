@@ -71,6 +71,9 @@ impl Exchange {
     ) -> Result<()> {
         self.status
             .retain(|npub, _| config.friends.iter().any(|peer| &peer.npub == npub));
+        if let Err(error) = self.store.migrate_legacy_batch(64) {
+            tracing::warn!("friend backup legacy migration batch failed: {error}");
+        }
         self.refresh_snapshot().await?;
         self.refresh_local_routes(config)?;
         if self

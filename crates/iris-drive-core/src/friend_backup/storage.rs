@@ -5,7 +5,6 @@
 //! deliberately retained; removing a contact is not permission to erase their backup.
 
 use std::collections::{BTreeMap, HashSet};
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -19,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tokio::sync::Mutex;
 
+use super::dedup_store::{self, MigrationBatchReport, StoreFileLock};
 pub use super::export::PreparedBackup;
 use super::export::prepare_export;
 use super::selection::collect_backup_hashes;
@@ -194,6 +194,7 @@ struct Reservation {
     required_bytes: u64,
     accounted_bytes: BTreeMap<String, u64>,
     write_manifest: bool,
+    enabled_peer_hexes: Option<HashSet<String>>,
 }
 
 impl FriendBackupStore {
@@ -205,41 +206,65 @@ impl FriendBackupStore {
     }
 
     pub fn usage_bytes(&self, npub: &str) -> Result<u64> {
-        directory_bytes(&self.peer_dir(npub)?)
+        let peer_hex = Self::peer_hex(npub)?;
+        let state = dedup_store::load_state(&self.base_dir)?;
+        dedup_store::peer_usage_bytes(&self.base_dir, &state, &peer_hex)
     }
 
     /// Includes all retained history, interrupted writes and uncommitted blobs.
     pub fn all_usage_bytes(&self) -> Result<BTreeMap<String, u64>> {
-        let mut usage = BTreeMap::new();
-        if !self.base_dir.exists() {
-            return Ok(usage);
-        }
-        for entry in std::fs::read_dir(&self.base_dir)? {
-            let entry = entry?;
-            if !entry.file_type()?.is_dir() {
-                return Err(invalid("unexpected entry in friend backup directory"));
+        dedup_store::all_usage_bytes(&self.base_dir)
+    }
+
+    /// Physical `(blob_count, total_bytes)` stored in the deduplicated shared CAS.
+    pub fn physical_blocks_stats(&self) -> Result<(usize, u64)> {
+        dedup_store::physical_store_stats(&self.base_dir)
+    }
+
+    /// True once the v2 format marker is present (protecting against older writers).
+    #[must_use]
+    pub fn is_v2_initialized(&self) -> bool {
+        self.base_dir.join(dedup_store::FORMAT_MARKER).is_file()
+    }
+
+    /// Consolidate up to `max_blocks` legacy per-friend blocks (including
+    /// historical/orphan blocks outside current manifests) into the shared
+    /// deduplicated store in a verified, resumable batch.
+    pub fn migrate_legacy_batch(&self, max_blocks: usize) -> Result<MigrationBatchReport> {
+        dedup_store::migrate_legacy_batch(&self.base_dir, max_blocks)
+    }
+
+    /// Consolidate all remaining legacy per-friend backups in verified batches.
+    pub fn migrate_all_legacy(&self) -> Result<MigrationBatchReport> {
+        let mut total = MigrationBatchReport::default();
+        loop {
+            let step = self.migrate_legacy_batch(256)?;
+            total.migrated_blocks += step.migrated_blocks;
+            total.deduplicated_blocks += step.deduplicated_blocks;
+            total.migrated_manifests += step.migrated_manifests;
+            total.remaining_legacy_blocks = step.remaining_legacy_blocks;
+            total.remaining_legacy_manifests = step.remaining_legacy_manifests;
+            total.completed = step.completed;
+            if step.completed
+                || (step.migrated_blocks == 0
+                    && step.deduplicated_blocks == 0
+                    && step.migrated_manifests == 0)
+            {
+                return Ok(total);
             }
-            let name = entry.file_name().to_string_lossy().to_string();
-            let key =
-                PublicKey::parse(&name).map_err(|_| invalid("invalid friend backup directory"))?;
-            if key.to_hex() != name {
-                return Err(invalid("invalid friend backup directory"));
-            }
-            let Ok(npub) = key.to_bech32();
-            usage.insert(npub, directory_bytes(&entry.path())?);
         }
-        Ok(usage)
     }
 
     pub fn current_manifest(&self, npub: &str) -> Result<Option<BackupManifest>> {
-        Self::manifest_bytes(&self.peer_dir(npub)?)?
+        let peer_hex = Self::peer_hex(npub)?;
+        dedup_store::read_manifest_bytes(&self.base_dir, &peer_hex)?
             .map(|bytes| BackupManifest::from_bytes(&bytes))
             .transpose()
     }
 
     /// The endpoint must authorize the requester before exposing its own route.
     pub fn route_for(&self, npub: &str) -> Result<Arc<dyn BlobRoute>> {
-        self.peer_dir(npub)?;
+        Self::peer_hex(npub)?;
         Ok(Arc::new(RetainedRoute {
             backups: self.clone(),
             npub: npub.to_string(),
@@ -279,18 +304,78 @@ impl FriendBackupStore {
     ) -> Result<RetainReport> {
         let _serial = self.mutation.lock().await;
         let bytes = manifest.to_bytes()?;
-        let peer_dir = self.peer_dir(npub)?;
+        let peer_hex = Self::peer_hex(npub)?;
         // Admission happens before any writes or network requests. Never keep the
         // configuration lock during retrieval: the owner can revoke access promptly.
-        let reservation = self.reserve(npub, manifest, &bytes, &policy).await?;
+        let reservation = self.reserve(npub, &peer_hex, manifest, &bytes, &policy).await?;
+        let mut state = dedup_store::load_state(&self.base_dir)?;
         let mut report = RetainReport::default();
+
         for entry in &manifest.entries {
             let hash = parse_hash(&entry.hash)?;
-            if let Some(data) = existing_blob(&peer_dir, &hash)? {
-                verify_blob(entry, &data)?;
-                report.already_present += 1;
-                continue;
+            match dedup_store::can_skip_transfer_for_policy(
+                &self.base_dir,
+                &state,
+                &peer_hex,
+                reservation.enabled_peer_hexes.as_ref(),
+                entry,
+                &hash,
+            )? {
+                Some(true) => {
+                    // Sender already retains verified bytes under their own quota.
+                    report.already_present += 1;
+                    continue;
+                }
+                Some(false) => {
+                    // Another enabled friend holds verified bytes under the active
+                    // enabled-friends-by-hash policy. Recheck fresh config under lock
+                    // so a concurrent disable/quota reduction is honored before skipping.
+                    let (_config_lock, fresh_enabled) =
+                        Self::recheck_reservation(npub, &reservation, &policy).await?;
+                    if let Ok(Some(false)) = dedup_store::can_skip_transfer_for_policy(
+                        &self.base_dir,
+                        &state,
+                        &peer_hex,
+                        fresh_enabled.as_ref(),
+                        entry,
+                        &hash,
+                    ) {
+                        let _store_lock = StoreFileLock::acquire(&self.base_dir)?;
+                        // Ensure the verified body lives in the shared v2 CAS (if the
+                        // peer we matched was still unmigrated in a legacy dir).
+                        if dedup_store::read_shared_blob(&self.base_dir, &hash)?.is_none()
+                            && let Some(enabled) = fresh_enabled.as_ref()
+                        {
+                            for other_hex in enabled {
+                                if let Some(data) = dedup_store::read_legacy_peer_blob(
+                                    &self.base_dir,
+                                    other_hex,
+                                    &hash,
+                                )? {
+                                    dedup_store::put_shared_verified_blob(
+                                        &self.base_dir,
+                                        entry,
+                                        hash,
+                                        &data,
+                                    )?;
+                                    break;
+                                }
+                            }
+                        }
+                        dedup_store::record_claim(
+                            &self.base_dir,
+                            &mut state,
+                            &peer_hex,
+                            &entry.hash,
+                            entry.size,
+                        )?;
+                        report.already_present += 1;
+                        continue;
+                    }
+                }
+                None => {}
             }
+
             let response = tokio::time::timeout(
                 BLOB_FETCH_TIMEOUT,
                 source.route(BlobRequest { hash, htl: 0 }),
@@ -301,66 +386,58 @@ impl FriendBackupStore {
                 return Err(FriendBackupError::Missing(entry.hash.clone()));
             };
             verify_blob(entry, &data)?;
-            let _config = Self::recheck_reservation(npub, &reservation, &policy).await?;
-            create_private_directory(&self.base_dir)?;
-            create_private_directory(&peer_dir)?;
-            let blocks = peer_dir.join("blocks");
-            let store = FsBlobStore::new(&blocks)?;
-            if store.put_sync(hash, &data)? {
-                sync_blob(&blocks, &entry.hash)?;
-                report.downloaded += 1;
-            } else {
-                let existing = store
-                    .get_sync(&hash)?
-                    .ok_or_else(|| FriendBackupError::Missing(entry.hash.clone()))?;
-                verify_blob(entry, &existing)?;
-                report.already_present += 1;
-            }
+            let _recheck = Self::recheck_reservation(npub, &reservation, &policy).await?;
+            let _store_lock = StoreFileLock::acquire(&self.base_dir)?;
+            let _inserted =
+                dedup_store::put_shared_verified_blob(&self.base_dir, entry, hash, &data)?;
+            dedup_store::record_claim(
+                &self.base_dir,
+                &mut state,
+                &peer_hex,
+                &entry.hash,
+                entry.size,
+            )?;
+            report.downloaded += 1;
         }
-        let _config = Self::recheck_reservation(npub, &reservation, &policy).await?;
+
+        let _recheck = Self::recheck_reservation(npub, &reservation, &policy).await?;
         if reservation.write_manifest {
-            create_private_directory(&self.base_dir)?;
-            create_private_directory(&peer_dir)?;
-            let mut temporary = tempfile::NamedTempFile::new_in(&peer_dir)?;
-            temporary.write_all(&bytes)?;
-            temporary.as_file().sync_all()?;
-            temporary
-                .persist(peer_dir.join("manifest.json"))
-                .map_err(|e| e.error)?;
-            sync_directory(&peer_dir)?;
-            sync_directory(&self.base_dir)?;
-            if let Some(parent) = self.base_dir.parent() {
-                sync_directory(parent)?;
-            }
+            let _store_lock = StoreFileLock::acquire(&self.base_dir)?;
+            dedup_store::commit_manifest_v2(&self.base_dir, &mut state, &peer_hex, &bytes)?;
         }
-        report.retained_bytes = directory_bytes(&peer_dir)?;
+        report.retained_bytes = dedup_store::peer_usage_bytes(&self.base_dir, &state, &peer_hex)?;
         Ok(report)
     }
 
     async fn reserve(
         &self,
         npub: &str,
+        peer_hex: &str,
         manifest: &BackupManifest,
         bytes: &[u8],
         policy: &Admission<'_>,
     ) -> Result<Reservation> {
         let (_lock, config, quota) = Self::policy_snapshot(npub, policy).await?;
-        let peer_dir = self.peer_dir(npub)?;
+        let state = dedup_store::load_state(&self.base_dir)?;
         let mut accounted_bytes = if config.is_some() {
             self.all_usage_bytes()?
         } else {
-            BTreeMap::from([(npub.to_string(), directory_bytes(&peer_dir)?)])
+            BTreeMap::from([(
+                npub.to_string(),
+                dedup_store::peer_usage_bytes(&self.base_dir, &state, peer_hex)?,
+            )])
         };
         let mut required = accounted_bytes.get(npub).copied().unwrap_or(0);
         for entry in &manifest.entries {
             let hash = parse_hash(&entry.hash)?;
-            if blob_size(&peer_dir, &hash)?.is_none() {
+            if dedup_store::peer_has_blob_size(&self.base_dir, &state, peer_hex, &hash)?.is_none() {
                 required = required
                     .checked_add(entry.size)
                     .ok_or_else(|| invalid("allocation overflow"))?;
             }
         }
-        let write_manifest = Self::manifest_bytes(&peer_dir)?.as_deref() != Some(bytes);
+        let write_manifest =
+            dedup_store::read_manifest_bytes(&self.base_dir, peer_hex)?.as_deref() != Some(bytes);
         if write_manifest {
             required = required
                 .checked_add(bytes.len() as u64)
@@ -370,20 +447,24 @@ impl FriendBackupStore {
             return Err(FriendBackupError::Quota { required, quota });
         }
         accounted_bytes.insert(npub.to_string(), required);
-        if let Some(config) = config {
+        let enabled_peer_hexes = if let Some(config) = config {
             config
                 .validate_retained(&accounted_bytes)
                 .map_err(|error| FriendBackupError::Policy(error.to_string()))?;
-        }
+            Some(enabled_hex_set(&config)?)
+        } else {
+            None
+        };
         Ok(Reservation {
             required_bytes: required,
             accounted_bytes,
             write_manifest,
+            enabled_peer_hexes,
         })
     }
 
     /// The service's OS lease and this store's mutation mutex serialize writers.
-    /// A single physical inventory reserves peak usage (old head, new head and
+    /// A single logical inventory reserves peak usage (old head, new head and
     /// all missing blocks). Rechecking at each write only reloads the small
     /// settings file, so a backup with N blocks does O(N) filesystem work.
     /// Settings mutations independently verify fresh on-disk usage under the
@@ -392,7 +473,7 @@ impl FriendBackupStore {
         npub: &str,
         reservation: &Reservation,
         policy: &Admission<'_>,
-    ) -> Result<Option<ConfigMutationLock>> {
+    ) -> Result<(Option<ConfigMutationLock>, Option<HashSet<String>>)> {
         let (lock, config, quota) = Self::policy_snapshot(npub, policy).await?;
         if reservation.required_bytes > quota {
             return Err(FriendBackupError::Quota {
@@ -400,12 +481,15 @@ impl FriendBackupStore {
                 quota,
             });
         }
-        if let Some(config) = config {
+        let enabled_hexes = if let Some(config) = config {
             config
                 .validate_retained(&reservation.accounted_bytes)
                 .map_err(|error| FriendBackupError::Policy(error.to_string()))?;
-        }
-        Ok(lock)
+            Some(enabled_hex_set(&config)?)
+        } else {
+            None
+        };
+        Ok((lock, enabled_hexes))
     }
 
     async fn policy_snapshot(
@@ -435,26 +519,30 @@ impl FriendBackupStore {
         }
     }
 
-    fn peer_dir(&self, npub: &str) -> Result<PathBuf> {
+    fn peer_hex(npub: &str) -> Result<String> {
         let public = PublicKey::parse(npub).map_err(|_| invalid("invalid friend npub"))?;
         let Ok(canonical) = public.to_bech32();
         if canonical != npub {
             return Err(invalid("friend must use its canonical npub"));
         }
-        Ok(self.base_dir.join(public.to_hex()))
+        Ok(public.to_hex())
     }
 
-    fn manifest_bytes(peer_dir: &Path) -> Result<Option<Vec<u8>>> {
-        let path = peer_dir.join("manifest.json");
-        match std::fs::metadata(&path) {
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(error.into()),
-            Ok(metadata) if metadata.len() > MAX_MANIFEST_BYTES as u64 => {
-                Err(invalid("stored manifest exceeds 8 MiB"))
-            }
-            Ok(_) => Ok(Some(std::fs::read(path)?)),
-        }
+    #[cfg(test)]
+    pub(crate) fn peer_dir(&self, npub: &str) -> Result<PathBuf> {
+        Ok(self.base_dir.join(Self::peer_hex(npub)?))
     }
+}
+
+fn enabled_hex_set(config: &super::FriendBackupConfig) -> Result<HashSet<String>> {
+    let mut set = HashSet::new();
+    for friend in config.friends.iter().filter(|f| f.enabled) {
+        let hex = friend
+            .pubkey_hex()
+            .map_err(|error| FriendBackupError::Policy(error.to_string()))?;
+        set.insert(hex);
+    }
+    Ok(set)
 }
 
 struct RetainedRoute {
@@ -469,13 +557,19 @@ impl BlobRoute for RetainedRoute {
         request: BlobRequest,
     ) -> std::result::Result<BlobReply, hashtree_core::StoreError> {
         let get = || -> Result<BlobReply> {
-            let peer_dir = self.backups.peer_dir(&self.npub)?;
-            if let Some(bytes) = FriendBackupStore::manifest_bytes(&peer_dir)?
+            let peer_hex = FriendBackupStore::peer_hex(&self.npub)?;
+            if let Some(bytes) = dedup_store::read_manifest_bytes(&self.backups.base_dir, &peer_hex)?
                 && sha256(&bytes) == request.hash
             {
                 return Ok(BlobReply::Data(bytes));
             }
-            match existing_blob(&peer_dir, &request.hash)? {
+            let state = dedup_store::load_state(&self.backups.base_dir)?;
+            match dedup_store::read_peer_retained_blob(
+                &self.backups.base_dir,
+                &state,
+                &peer_hex,
+                &request.hash,
+            )? {
                 Some(bytes) if sha256(&bytes) != request.hash => {
                     Err(FriendBackupError::InvalidBlob(hex::encode(request.hash)))
                 }
@@ -487,11 +581,11 @@ impl BlobRoute for RetainedRoute {
     }
 }
 
-fn invalid(message: impl Into<String>) -> FriendBackupError {
+pub(crate) fn invalid(message: impl Into<String>) -> FriendBackupError {
     FriendBackupError::Invalid(message.into())
 }
 
-fn parse_hash(value: &str) -> Result<Hash> {
+pub(crate) fn parse_hash(value: &str) -> Result<Hash> {
     if value.len() != 64
         || !value
             .bytes()
@@ -506,7 +600,7 @@ fn parse_hash(value: &str) -> Result<Hash> {
     Ok(hash)
 }
 
-fn verify_blob(entry: &BackupEntry, bytes: &[u8]) -> Result<()> {
+pub(crate) fn verify_blob(entry: &BackupEntry, bytes: &[u8]) -> Result<()> {
     if bytes.len() > MAX_BLOB_BYTES
         || bytes.len() as u64 != entry.size
         || sha256(bytes) != parse_hash(&entry.hash)?
@@ -516,30 +610,7 @@ fn verify_blob(entry: &BackupEntry, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-fn existing_blob(peer_dir: &Path, hash: &Hash) -> Result<Option<Vec<u8>>> {
-    let blocks = peer_dir.join("blocks");
-    if !blocks.exists() {
-        return Ok(None);
-    }
-    let store = FsBlobStore::new(blocks)?;
-    if store
-        .blob_size_sync(hash)?
-        .is_some_and(|size| size > MAX_BLOB_BYTES as u64)
-    {
-        return Err(FriendBackupError::InvalidBlob(hex::encode(hash)));
-    }
-    Ok(store.get_sync(hash)?)
-}
-
-fn blob_size(peer_dir: &Path, hash: &Hash) -> Result<Option<u64>> {
-    let blocks = peer_dir.join("blocks");
-    if !blocks.exists() {
-        return Ok(None);
-    }
-    Ok(FsBlobStore::new(blocks)?.blob_size_sync(hash)?)
-}
-
-fn create_private_directory(path: &Path) -> std::io::Result<()> {
+pub(crate) fn create_private_directory(path: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
@@ -554,34 +625,7 @@ fn create_private_directory(path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-fn directory_bytes(path: &Path) -> Result<u64> {
-    if !path.exists() {
-        return Ok(0);
-    }
-    let mut total = 0u64;
-    let mut directories = vec![path.to_path_buf()];
-    while let Some(directory) = directories.pop() {
-        for entry in std::fs::read_dir(directory)? {
-            let entry = entry?;
-            let kind = entry.file_type()?;
-            if kind.is_symlink() {
-                return Err(invalid("symlinks are not allowed in friend backup storage"));
-            }
-            if kind.is_dir() {
-                directories.push(entry.path());
-            } else if kind.is_file() {
-                total = total
-                    .checked_add(entry.metadata()?.len())
-                    .ok_or_else(|| invalid("storage accounting overflow"))?;
-            } else {
-                return Err(invalid("unexpected file in friend backup storage"));
-            }
-        }
-    }
-    Ok(total)
-}
-
-fn sync_blob(blocks: &Path, hash: &str) -> Result<()> {
+pub(crate) fn sync_blob(blocks: &Path, hash: &str) -> Result<()> {
     let directory = blocks.join(&hash[..2]).join(&hash[2..4]);
     std::fs::File::open(directory.join(&hash[4..]))?.sync_all()?;
     sync_directory(&directory)?;
@@ -591,7 +635,7 @@ fn sync_blob(blocks: &Path, hash: &str) -> Result<()> {
     sync_directory(blocks)
 }
 
-fn sync_directory(path: &Path) -> Result<()> {
+pub(crate) fn sync_directory(path: &Path) -> Result<()> {
     #[cfg(unix)]
     std::fs::File::open(path)?.sync_all()?;
     #[cfg(not(unix))]

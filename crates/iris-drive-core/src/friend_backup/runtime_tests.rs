@@ -195,12 +195,12 @@ async fn mutual_friends_store_audit_and_restore_over_authenticated_fips() {
             .await
             .unwrap();
 
-        // Bob stores enough ciphertext to restore Alice but has no reading key.
+        // Bob stores enough ciphertext to restore Alice in the shared v2 CAS but has no reading key.
         let host_blocks = Arc::new(
             FsBlobStore::new(
                 bob_dir
                     .join("friend-backups")
-                    .join(alice_keys.public_key().to_hex())
+                    .join("store-v2")
                     .join("blocks"),
             )
             .unwrap(),

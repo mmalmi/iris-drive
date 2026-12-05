@@ -295,10 +295,23 @@ async fn hosted_backup_directories_are_private() {
     )
     .await
     .unwrap();
-    for path in [&base, &base.join(owner.to_hex())] {
+    for path in [
+        &base,
+        &base.join("store-v2"),
+        &base.join("store-v2").join("manifests"),
+    ] {
         assert_eq!(
             std::fs::metadata(path).unwrap().permissions().mode() & 0o777,
             0o700
+        );
+    }
+    for path in [
+        &base.join(".format-v2"),
+        &base.join("store-v2").join("claims.wal"),
+    ] {
+        assert_eq!(
+            std::fs::metadata(path).unwrap().permissions().mode() & 0o777,
+            0o600
         );
     }
 }
