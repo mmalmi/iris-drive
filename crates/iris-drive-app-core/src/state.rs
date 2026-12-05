@@ -11,6 +11,8 @@ pub struct UiState {
     pub relay_statuses: Vec<UiRelayStatus>,
     pub backups: Vec<UiBackup>,
     pub friend_backups: UiFriendBackups,
+    #[serde(default)]
+    pub storage_leases: UiStorageLeases,
     pub paths: UiPaths,
     pub sync: UiSyncStatus,
     pub fips: UiFipsStatus,
@@ -262,6 +264,57 @@ pub struct UiBackupFriend {
     pub state: String,
     pub state_label: String,
     pub detail: String,
+}
+
+#[derive(uniffi::Record, Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct UiStorageLeases {
+    pub plans: Vec<UiStorageLeasePlan>,
+    pub grants: Vec<UiStorageGrant>,
+    pub purchases: Vec<UiStoragePurchase>,
+    pub last_restore_summary: String,
+    pub error: String,
+}
+
+#[derive(uniffi::Record, Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct UiStorageLeasePlan {
+    pub server_url: String,
+    pub provider_id: String,
+    pub plan_id: String,
+    pub label: String,
+    pub bucket: String,
+    pub quota_bytes: u64,
+    pub term_secs: u64,
+    pub grace_secs: u64,
+    pub price_sat: u64,
+    pub available_bytes: u64,
+    pub accepted_mints: Vec<String>,
+}
+
+#[derive(uniffi::Record, Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct UiStorageGrant {
+    pub server_url: String,
+    pub grant_id: String,
+    pub bucket: String,
+    pub state: String,
+    pub quota_bytes: u64,
+    pub used_bytes: u64,
+    pub expires_at: u64,
+    pub grace_until: u64,
+    pub grace_secs: u64,
+}
+
+#[derive(uniffi::Record, Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct UiStoragePurchase {
+    pub purchase_id: String,
+    pub server_url: String,
+    pub plan_id: String,
+    pub grant_id: String,
+    pub status: String,
+    pub price_sat: u64,
+    pub send_fee_sat: u64,
+    pub quota_bytes: u64,
+    pub expires_at: u64,
+    pub error: String,
 }
 
 #[derive(uniffi::Record, Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

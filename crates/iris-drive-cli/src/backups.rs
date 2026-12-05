@@ -40,6 +40,17 @@ pub(crate) fn cmd_backups(config_dir: &std::path::Path, sub: BackupsCmd) -> Resu
     if let BackupsCmd::Friends(command) = sub {
         return friend_backups::run(config_dir, command);
     }
+    if let BackupsCmd::Lease(command) = sub {
+        return cmd_backups_lease(config_dir, command);
+    }
+    if let BackupsCmd::Restore {
+        server,
+        root_cid,
+        dest,
+    } = sub
+    {
+        return cmd_backups_restore(config_dir, &server, &root_cid, &dest);
+    }
     if let BackupsCmd::Sync { target } = sub {
         return cmd_backups_sync(config_dir, target.as_deref());
     }
@@ -57,7 +68,9 @@ pub(crate) fn cmd_backups(config_dir: &std::path::Path, sub: BackupsCmd) -> Resu
         BackupsCmd::List
         | BackupsCmd::Sync { .. }
         | BackupsCmd::Check { .. }
-        | BackupsCmd::Friends(_) => {}
+        | BackupsCmd::Friends(_)
+        | BackupsCmd::Lease(_)
+        | BackupsCmd::Restore { .. } => {}
         BackupsCmd::Add { target, label } => {
             let target = parse_backup_target(&target, label).context("parsing backup target")?;
             if target.kind == BackupTargetKind::Blossom
@@ -460,10 +473,96 @@ pub(crate) fn check_report_json(
         "present": report.present,
         "missing": report.missing,
         "unknown": report.unknown,
+        "ownership_checked": report.ownership_checked,
+        "ownership_confirmed": report.ownership_confirmed,
+        "ownership_unconfirmed": report.ownership_unconfirmed,
         "latency_ms": report.latency_ms,
         "download_bytes": report.download_bytes,
         "download_ms": report.download_ms,
         "download_bytes_per_second": report.download_bytes_per_second,
         "error": report.error,
+    })
+}
+
+pub(crate) fn cmd_backups_lease(config_dir: &std::path::Path, cmd: BackupLeaseCmd) -> Result<()> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .context("building tokio runtime")?;
+    runtime.block_on(async {
+        match cmd {
+            BackupLeaseCmd::Terms { server } => {
+                let terms =
+                    iris_drive_core::storage_lease::fetch_and_cache_terms(config_dir, &server)
+                        .await?;
+                println!("{}", serde_json::to_string_pretty(&terms)?);
+            }
+            BackupLeaseCmd::Buy {
+                server,
+                plan,
+                mint,
+                max_fee_sat,
+                purchase_id,
+            } => {
+                let outcome = iris_drive_core::storage_lease::purchase_lease(
+                    config_dir,
+                    &server,
+                    &plan,
+                    mint.as_deref(),
+                    max_fee_sat,
+                    purchase_id,
+                )
+                .await?;
+                println!("{}", serde_json::to_string_pretty(&outcome)?);
+            }
+            BackupLeaseCmd::Renew {
+                server,
+                grant_id,
+                plan,
+                mint,
+                max_fee_sat,
+                purchase_id,
+            } => {
+                let outcome = iris_drive_core::storage_lease::renew_lease(
+                    config_dir,
+                    &server,
+                    &grant_id,
+                    &plan,
+                    mint.as_deref(),
+                    max_fee_sat,
+                    purchase_id,
+                )
+                .await?;
+                println!("{}", serde_json::to_string_pretty(&outcome)?);
+            }
+            BackupLeaseCmd::Status { server } => {
+                if let Some(srv) = server.as_deref() {
+                    let _ = iris_drive_core::storage_lease::refresh_grants(config_dir, srv).await?;
+                }
+                let overview = iris_drive_core::storage_lease::load_lease_overview(config_dir)?;
+                println!("{}", serde_json::to_string_pretty(&overview)?);
+            }
+        }
+        Ok(())
+    })
+}
+
+pub(crate) fn cmd_backups_restore(
+    config_dir: &std::path::Path,
+    server: &str,
+    root_cid: &str,
+    dest: &std::path::Path,
+) -> Result<()> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .context("building tokio runtime")?;
+    runtime.block_on(async {
+        let report = iris_drive_core::backup_ops::restore_from_blossom_target(
+            config_dir, server, root_cid, dest,
+        )
+        .await?;
+        println!("{}", serde_json::to_string_pretty(&report)?);
+        Ok(())
     })
 }

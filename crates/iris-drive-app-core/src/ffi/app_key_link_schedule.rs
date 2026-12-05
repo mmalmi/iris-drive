@@ -104,6 +104,11 @@ pub(super) fn native_action_uses_short_config_transaction(action: &NativeAppActi
             | NativeAppAction::SetLaunchOnStartup { .. }
             | NativeAppAction::SyncBackups { .. }
             | NativeAppAction::CheckBackups { .. }
+            | NativeAppAction::RefreshStorageLeaseTerms { .. }
+            | NativeAppAction::PurchaseStorageLease { .. }
+            | NativeAppAction::RenewStorageLease { .. }
+            | NativeAppAction::RefreshStorageLeases { .. }
+            | NativeAppAction::RestoreBackupTarget { .. }
             | NativeAppAction::StartSync
             | NativeAppAction::StopSync
             | NativeAppAction::SyncApprovalAcks

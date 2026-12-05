@@ -661,6 +661,20 @@ pub(crate) enum BackupsCmd {
     /// Privately share encrypted backup space with friends.
     #[command(subcommand)]
     Friends(BackupFriendsCmd),
+    /// Inspect, buy, renew, and audit fixed-term prepaid storage leases on htree/Blossom nodes.
+    #[command(subcommand)]
+    Lease(BackupLeaseCmd),
+    /// Independently cold-restore an encrypted tree from a Blossom server using a recovery root CID.
+    Restore {
+        /// Blossom server URL
+        server: String,
+        /// Consumer-owned encrypted root CID (with decryption key)
+        #[arg(long)]
+        root_cid: String,
+        /// Clean local destination directory for restored files
+        #[arg(long)]
+        dest: PathBuf,
+    },
     /// Print configured encrypted backup targets as JSON.
     List,
     /// Add or update a Blossom URL, FIPS npub, filesystem, or LMDB backup target.
@@ -685,6 +699,58 @@ pub(crate) enum BackupsCmd {
         /// Number of live blocks to sample per target.
         #[arg(long, default_value_t = 16)]
         sample_size: usize,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub(crate) enum BackupLeaseCmd {
+    /// Fetch advertised fixed-term storage plans and restore/grace terms from a node.
+    Terms {
+        /// Storage provider HTTP URL
+        server: String,
+    },
+    /// Purchase a new fixed-term storage lease via Cashu (`storage-lease` purpose).
+    Buy {
+        /// Storage provider HTTP URL
+        server: String,
+        /// Plan ID from `idrive backups lease terms`
+        #[arg(long)]
+        plan: String,
+        /// Optional Cashu mint URL
+        #[arg(long)]
+        mint: Option<String>,
+        /// Maximum Cashu send fee in sats (default: 1)
+        #[arg(long, default_value_t = 1)]
+        max_fee_sat: u64,
+        /// Optional stable purchase ID for idempotent retry
+        #[arg(long)]
+        purchase_id: Option<String>,
+    },
+    /// Renew an existing storage grant on a node.
+    Renew {
+        /// Storage provider HTTP URL
+        server: String,
+        /// Existing grant ID to renew
+        #[arg(long)]
+        grant_id: String,
+        /// Plan ID to renew under
+        #[arg(long)]
+        plan: String,
+        /// Optional Cashu mint URL
+        #[arg(long)]
+        mint: Option<String>,
+        /// Maximum Cashu send fee in sats (default: 1)
+        #[arg(long, default_value_t = 1)]
+        max_fee_sat: u64,
+        /// Optional stable purchase ID for idempotent retry
+        #[arg(long)]
+        purchase_id: Option<String>,
+    },
+    /// Show cached and live storage grants plus local lease purchase history.
+    Status {
+        /// Optional storage provider HTTP URL to refresh live grants from
+        #[arg(long)]
+        server: Option<String>,
     },
 }
 

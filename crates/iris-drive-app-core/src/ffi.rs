@@ -232,6 +232,7 @@ use snapshot_link::{drive_link_for_cid_value, update_snapshot_link};
 
 mod backup_actions;
 mod friend_backup_actions;
+mod storage_lease_actions;
 mod share_actions;
 
 #[cfg(any(test, all(not(test), any(target_os = "ios", target_os = "android"))))]
@@ -633,6 +634,36 @@ impl NativeAppRuntime {
             }
             NativeAppAction::CheckBackups { target } => {
                 self.check_backups(&target);
+            }
+            NativeAppAction::RefreshStorageLeaseTerms { server } => {
+                self.refresh_storage_lease_terms(&server);
+            }
+            NativeAppAction::PurchaseStorageLease {
+                server,
+                plan_id,
+                mint_url,
+                max_fee_sat,
+            } => {
+                self.purchase_storage_lease(&server, &plan_id, &mint_url, max_fee_sat);
+            }
+            NativeAppAction::RenewStorageLease {
+                server,
+                grant_id,
+                plan_id,
+                mint_url,
+                max_fee_sat,
+            } => {
+                self.renew_storage_lease(&server, &grant_id, &plan_id, &mint_url, max_fee_sat);
+            }
+            NativeAppAction::RefreshStorageLeases { server } => {
+                self.refresh_storage_leases(&server);
+            }
+            NativeAppAction::RestoreBackupTarget {
+                server,
+                root_cid,
+                destination_path,
+            } => {
+                self.restore_backup_target(&server, &root_cid, &destination_path);
             }
             NativeAppAction::StartSync | NativeAppAction::RestartSync => self.start_sync(),
             NativeAppAction::SyncApprovalAcks => self.sync_approval_acks(),
@@ -1454,6 +1485,9 @@ impl NativeAppRuntime {
         self.state.ui.backups = backup_ui_rows_for_config(&config);
         self.state.ui.friend_backups =
             friend_backup_actions::friend_backup_ui(Path::new(&self.data_dir));
+        let previous_restore = self.state.ui.storage_leases.last_restore_summary.clone();
+        self.state.ui.storage_leases =
+            storage_lease_actions::storage_leases_ui(Path::new(&self.data_dir), &previous_restore);
         self.state.ui.roots = if config.drives.is_empty() {
             previous_roots
         } else {

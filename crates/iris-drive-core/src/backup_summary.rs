@@ -93,6 +93,19 @@ fn backup_target_detail(target: &BackupTarget) -> String {
         if !check.state.trim().is_empty() {
             parts.push(format!("check {}", check.state));
         }
+        if check.ownership_checked > 0 {
+            if check.ownership_unconfirmed > 0 {
+                parts.push(format!(
+                    "ownership {}/{} confirmed ({} unconfirmed)",
+                    check.ownership_confirmed, check.ownership_checked, check.ownership_unconfirmed
+                ));
+            } else {
+                parts.push(format!(
+                    "ownership {}/{}",
+                    check.ownership_confirmed, check.ownership_checked
+                ));
+            }
+        }
         if let Some(latency_ms) = check.latency_ms {
             parts.push(format!("{latency_ms} ms"));
         }
@@ -201,6 +214,9 @@ mod tests {
                 present: 5,
                 missing: 0,
                 unknown: 0,
+                ownership_checked: 0,
+                ownership_confirmed: 0,
+                ownership_unconfirmed: 0,
                 latency_ms: Some(35),
                 download_bytes: Some(2048),
                 download_ms: Some(1000),

@@ -100,6 +100,30 @@ pub enum NativeAppAction {
     CheckBackups {
         target: String,
     },
+    RefreshStorageLeaseTerms {
+        server: String,
+    },
+    PurchaseStorageLease {
+        server: String,
+        plan_id: String,
+        mint_url: String,
+        max_fee_sat: u64,
+    },
+    RenewStorageLease {
+        server: String,
+        grant_id: String,
+        plan_id: String,
+        mint_url: String,
+        max_fee_sat: u64,
+    },
+    RefreshStorageLeases {
+        server: String,
+    },
+    RestoreBackupTarget {
+        server: String,
+        root_cid: String,
+        destination_path: String,
+    },
     StartSync,
     StopSync,
     SyncApprovalAcks,

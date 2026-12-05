@@ -48,6 +48,12 @@ pub struct BackupTargetCheck {
     pub present: usize,
     pub missing: usize,
     pub unknown: usize,
+    #[serde(default)]
+    pub ownership_checked: usize,
+    #[serde(default)]
+    pub ownership_confirmed: usize,
+    #[serde(default)]
+    pub ownership_unconfirmed: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub latency_ms: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

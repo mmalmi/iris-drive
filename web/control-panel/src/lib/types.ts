@@ -116,6 +116,53 @@ export interface UiFriendBackups {
   error: string;
 }
 
+export interface UiStorageLeasePlan {
+  server_url: string;
+  provider_id: string;
+  plan_id: string;
+  label: string;
+  bucket: string;
+  quota_bytes: number;
+  term_secs: number;
+  grace_secs: number;
+  price_sat: number;
+  available_bytes: number;
+  accepted_mints: string[];
+}
+
+export interface UiStorageGrant {
+  server_url: string;
+  grant_id: string;
+  bucket: string;
+  state: string;
+  quota_bytes: number;
+  used_bytes: number;
+  expires_at: number;
+  grace_until: number;
+  grace_secs: number;
+}
+
+export interface UiStoragePurchase {
+  purchase_id: string;
+  server_url: string;
+  plan_id: string;
+  grant_id: string;
+  status: string;
+  price_sat: number;
+  send_fee_sat: number;
+  quota_bytes: number;
+  expires_at: number;
+  error: string;
+}
+
+export interface UiStorageLeases {
+  plans: UiStorageLeasePlan[];
+  grants: UiStorageGrant[];
+  purchases: UiStoragePurchase[];
+  last_restore_summary: string;
+  error: string;
+}
+
 export interface UiRelayStatus {
   url: string;
   status: string;
@@ -178,6 +225,7 @@ export interface UiState {
   relay_statuses: UiRelayStatus[];
   backups: UiBackup[];
   friend_backups: UiFriendBackups;
+  storage_leases?: UiStorageLeases;
   paths: { data_dir: string; config_path: string; blocks_dir: string };
   sync: { running: boolean; status: string; status_label: string };
   fips: UiFipsStatus;

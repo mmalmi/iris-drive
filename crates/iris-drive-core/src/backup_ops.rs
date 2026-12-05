@@ -46,11 +46,27 @@ pub struct BackupCheckSummary {
     pub present: usize,
     pub missing: usize,
     pub unknown: usize,
+    #[serde(default)]
+    pub ownership_checked: usize,
+    #[serde(default)]
+    pub ownership_confirmed: usize,
+    #[serde(default)]
+    pub ownership_unconfirmed: usize,
     pub latency_ms: Option<u64>,
     pub download_bytes: Option<usize>,
     pub download_ms: Option<u64>,
     pub download_bytes_per_second: Option<u64>,
     pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ColdRestoreReport {
+    pub server_url: String,
+    pub root_cid: String,
+    pub destination_path: String,
+    pub blocks_fetched: usize,
+    pub files_restored: usize,
+    pub bytes_restored: u64,
 }
 
 pub fn add_blossom_server(config_dir: &Path, url: &str) -> Result<()> {
@@ -673,6 +689,9 @@ fn check_summary(report: &BackupCheckReport) -> BackupCheckSummary {
         present: report.present,
         missing: report.missing,
         unknown: report.unknown,
+        ownership_checked: report.ownership_checked,
+        ownership_confirmed: report.ownership_confirmed,
+        ownership_unconfirmed: report.ownership_unconfirmed,
         latency_ms: report.latency_ms,
         download_bytes: report.download_bytes,
         download_ms: report.download_ms,
@@ -698,6 +717,9 @@ pub fn backup_target_check_from_report(
         present: report.present,
         missing: report.missing,
         unknown: report.unknown,
+        ownership_checked: report.ownership_checked,
+        ownership_confirmed: report.ownership_confirmed,
+        ownership_unconfirmed: report.ownership_unconfirmed,
         latency_ms: report.latency_ms,
         download_bytes: report.download_bytes,
         download_ms: report.download_ms,
@@ -722,12 +744,93 @@ pub fn error_backup_target_check(
         present: 0,
         missing: 0,
         unknown: 0,
+        ownership_checked: 0,
+        ownership_confirmed: 0,
+        ownership_unconfirmed: 0,
         latency_ms: None,
         download_bytes: None,
         download_ms: None,
         download_bytes_per_second: None,
         error: Some(error),
     }
+}
+
+/// Independently cold-restore an encrypted Drive tree from a Blossom server
+/// into a fresh local directory using only the consumer-owned `root_cid` (with
+/// decryption key) and an empty temporary store.
+pub async fn restore_from_blossom_target(
+    config_dir: &Path,
+    server_url: &str,
+    root_cid_str: &str,
+    destination: &Path,
+) -> Result<ColdRestoreReport> {
+    let base = normalize_blossom_url(server_url)?;
+    let root_cid = Cid::parse(root_cid_str.trim()).context("parsing recovery root CID")?;
+    let keys = crate::AppKey::load(key_path_in(config_dir))
+        .map_or_else(|_| nostr_sdk::Keys::generate(), |app| app.keys().clone());
+    restore_tree_from_blossom_with_keys(&base, &root_cid, destination, keys).await
+}
+
+pub async fn restore_tree_from_blossom_with_keys(
+    server_url: &str,
+    root_cid: &Cid,
+    destination: &Path,
+    keys: nostr_sdk::Keys,
+) -> Result<ColdRestoreReport> {
+    let base = normalize_blossom_url(server_url)?;
+    let cold_store = std::sync::Arc::new(hashtree_core::MemoryStore::new());
+    let client = crate::blossom_sync_client(keys, std::slice::from_ref(&base));
+    let downloaded =
+        crate::blossom_sync::download_tree(cold_store.clone(), root_cid, client).await?;
+    let tree = HashTree::new(hashtree_core::HashTreeConfig::new(cold_store));
+
+    std::fs::create_dir_all(destination)
+        .with_context(|| format!("creating restore directory {}", destination.display()))?;
+    let mut files_restored = 0_usize;
+    let mut bytes_restored = 0_u64;
+    let mut stack = vec![(root_cid.clone(), destination.to_path_buf())];
+
+    while let Some((dir_cid, dir_path)) = stack.pop() {
+        let entries = tree
+            .list_directory(&dir_cid)
+            .await
+            .context("reading decrypted directory during cold restore")?;
+        for entry in entries {
+            if entry.name == ".hashtree" || entry.name.is_empty() {
+                continue;
+            }
+            if entry.name.contains('/') || entry.name.contains('\\') || entry.name == ".." {
+                anyhow::bail!("refusing unsafe path entry '{}' during restore", entry.name);
+            }
+            let entry_cid = Cid {
+                hash: entry.hash,
+                key: entry.key,
+            };
+            let target_path = dir_path.join(&entry.name);
+            if entry.link_type == hashtree_core::LinkType::Dir {
+                std::fs::create_dir_all(&target_path)?;
+                stack.push((entry_cid, target_path));
+            } else {
+                let bytes = tree
+                    .get(&entry_cid, None)
+                    .await
+                    .context("decrypting restored file")?
+                    .ok_or_else(|| anyhow::anyhow!("missing file bytes for '{}'", entry.name))?;
+                std::fs::write(&target_path, &bytes)?;
+                files_restored += 1;
+                bytes_restored = bytes_restored.saturating_add(bytes.len() as u64);
+            }
+        }
+    }
+
+    Ok(ColdRestoreReport {
+        server_url: base,
+        root_cid: root_cid.to_string(),
+        destination_path: destination.to_string_lossy().to_string(),
+        blocks_fetched: downloaded.fetched,
+        files_restored,
+        bytes_restored,
+    })
 }
 
 fn unix_now() -> i64 {

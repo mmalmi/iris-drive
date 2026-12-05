@@ -66,6 +66,9 @@ pub struct BackupCheckReport {
     pub present: usize,
     pub missing: usize,
     pub unknown: usize,
+    pub ownership_checked: usize,
+    pub ownership_confirmed: usize,
+    pub ownership_unconfirmed: usize,
     pub latency_ms: Option<u64>,
     pub download_bytes: Option<usize>,
     pub download_ms: Option<u64>,
@@ -78,6 +81,8 @@ impl BackupCheckReport {
     pub fn state(&self) -> &'static str {
         if self.missing > 0 {
             "missing"
+        } else if self.ownership_checked > 0 && self.ownership_unconfirmed > 0 {
+            "unconfirmed"
         } else if self.unknown > 0 || self.error.is_some() {
             "unknown"
         } else if self.sampled_hashes > 0 {
@@ -177,6 +182,7 @@ where
     let mut present_probe: Option<Hash> = None;
     let mut latency_total = Duration::ZERO;
     let mut latency_count = 0u64;
+    let sample_set: HashSet<Hash> = samples.iter().copied().collect();
     let checks = samples.into_iter().map(|hash| async move {
         let hex = to_hex(&hash);
         let started = Instant::now();
@@ -199,6 +205,14 @@ where
                 report.unknown += 1;
             }
         }
+    }
+
+    if !sample_set.is_empty()
+        && let Ok(unconfirmed) = client.unconfirmed_owners_on_server(server, &sample_set).await
+    {
+        report.ownership_checked = sample_set.len();
+        report.ownership_unconfirmed = unconfirmed.len();
+        report.ownership_confirmed = sample_set.len().saturating_sub(unconfirmed.len());
     }
 
     if latency_count > 0 {
