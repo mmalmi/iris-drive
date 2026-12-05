@@ -1,6 +1,7 @@
 <script lang="ts">
   import { formatBytes } from '../lib/format';
   import type { DaemonRuntimeStatus, UiState } from '../lib/types';
+  import StorageBucketsCard from './StorageBucketsCard.svelte';
 
   let {
     ui,
@@ -93,6 +94,8 @@
     </button>
   </div>
 </div>
+
+<StorageBucketsCard buckets={ui.storage_buckets} {busy} {onAction} />
 
 <div class="card">
   <div class="card-header">

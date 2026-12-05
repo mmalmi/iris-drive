@@ -205,9 +205,9 @@ mod tests {
             app_key_label: "Lease UI test".to_owned(),
         });
         assert!(created.error.is_empty(), "{}", created.error);
-        assert!(created.ui.storage_leases.plans.is_empty());
-        assert!(created.ui.storage_leases.grants.is_empty());
-        assert!(created.ui.storage_leases.purchases.is_empty());
+        assert_eq!(created.ui.storage_leases.plans.len(), 0);
+        assert_eq!(created.ui.storage_leases.grants.len(), 0);
+        assert_eq!(created.ui.storage_leases.purchases.len(), 0);
 
         let failed = app.dispatch(NativeAppAction::RefreshStorageLeaseTerms {
             server: "http://127.0.0.1:1".to_owned(),

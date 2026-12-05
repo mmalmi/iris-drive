@@ -26,6 +26,8 @@ pub struct FriendBackupStatus {
     pub invite: String,
     pub capacity_bytes: u64,
     pub used_bytes: u64,
+    #[serde(default)]
+    pub physical_bytes: u64,
     pub friends: Vec<FriendBackupPeerStatus>,
 }
 
@@ -44,7 +46,15 @@ pub struct FriendBackupPeerStatus {
 
 pub fn friend_backup_status(config_dir: &Path) -> Result<FriendBackupStatus> {
     let config = FriendBackupConfig::load(config_dir)?;
-    let usage = FriendBackupStore::open(config_dir.join("friend-backups"))?.all_usage_bytes()?;
+    let store = FriendBackupStore::open(config_dir.join("friend-backups"))?;
+    let usage = store.all_usage_bytes()?;
+    let used_bytes: u64 = usage.values().copied().sum();
+    let (_, physical_v2) = store.physical_blocks_stats()?;
+    let physical_bytes = if physical_v2 > 0 {
+        physical_v2
+    } else {
+        used_bytes
+    };
     let runtime = read_runtime_status(config_dir)?;
     let npub = if crate::paths::key_path_in(config_dir).exists() {
         backup_npub(config_dir)?
@@ -122,7 +132,8 @@ pub fn friend_backup_status(config_dir: &Path) -> Result<FriendBackupStatus> {
         backup_npub: npub,
         invite,
         capacity_bytes: config.capacity_bytes,
-        used_bytes: usage.values().copied().sum(),
+        used_bytes,
+        physical_bytes,
         friends,
     })
 }

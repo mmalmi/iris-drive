@@ -153,6 +153,11 @@
       <span class="pill">
         {formatBytes(ui.friend_backups.used_bytes)} / {formatBytes(ui.friend_backups.capacity_bytes)}
       </span>
+      {#if (ui.friend_backups.physical_bytes ?? 0) > 0 && ui.friend_backups.physical_bytes !== ui.friend_backups.used_bytes}
+        <span class="pill ok">
+          {formatBytes(ui.friend_backups.physical_bytes ?? 0)} on disk
+        </span>
+      {/if}
       {#if ui.friend_backups.invite}
         <button class="btn sm" onclick={() => (showFriendInvite = !showFriendInvite)}>
           {showFriendInvite ? 'Hide invite' : 'My backup invite'}
@@ -422,6 +427,7 @@
           <div>
             <strong class="mono">{grant.grant_id}</strong>
             <span class="pill" style="margin-left: 6px;">{grant.state}</span>
+            <span class="pill" style="margin-left: 4px;">{grant.bucket}</span>
             <div class="muted">
               {formatBytes(grant.used_bytes)} / {formatBytes(grant.quota_bytes)} · expires {formatExpiry(grant.expires_at)} · grace until {formatExpiry(grant.grace_until)}
             </div>

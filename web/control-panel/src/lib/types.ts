@@ -112,7 +112,31 @@ export interface UiFriendBackups {
   invite: string;
   capacity_bytes: number;
   used_bytes: number;
+  physical_bytes?: number;
   friends: UiBackupFriend[];
+  error: string;
+}
+
+export interface UiStorageBucket {
+  name: string;
+  label: string;
+  role: 'cache' | 'own' | 'hosted' | string;
+  read_scope: 'private' | 'allowed' | 'public' | string;
+  store_id: string;
+  max_bytes: number;
+  logical_bytes: number;
+  physical_bytes: number;
+  builtin: boolean;
+  editable: boolean;
+  detail: string;
+}
+
+export interface UiStorageBuckets {
+  cache_max_bytes: number;
+  total_logical_bytes: number;
+  total_physical_bytes: number;
+  dedup_saved_bytes: number;
+  buckets: UiStorageBucket[];
   error: string;
 }
 
@@ -226,6 +250,7 @@ export interface UiState {
   backups: UiBackup[];
   friend_backups: UiFriendBackups;
   storage_leases?: UiStorageLeases;
+  storage_buckets?: UiStorageBuckets;
   paths: { data_dir: string; config_path: string; blocks_dir: string };
   sync: { running: boolean; status: string; status_label: string };
   fips: UiFipsStatus;

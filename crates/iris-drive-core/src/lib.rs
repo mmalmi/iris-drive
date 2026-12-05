@@ -83,6 +83,7 @@ pub mod share_actions;
 pub mod share_added;
 pub mod share_folders;
 pub mod share_index;
+pub mod storage_buckets;
 pub mod storage_lease;
 pub mod share_join;
 pub mod share_links;

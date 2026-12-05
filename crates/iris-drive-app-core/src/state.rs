@@ -13,6 +13,8 @@ pub struct UiState {
     pub friend_backups: UiFriendBackups,
     #[serde(default)]
     pub storage_leases: UiStorageLeases,
+    #[serde(default)]
+    pub storage_buckets: UiStorageBuckets,
     pub paths: UiPaths,
     pub sync: UiSyncStatus,
     pub fips: UiFipsStatus,
@@ -251,6 +253,8 @@ pub struct UiFriendBackups {
     pub invite: String,
     pub capacity_bytes: u64,
     pub used_bytes: u64,
+    #[serde(default)]
+    pub physical_bytes: u64,
     pub friends: Vec<UiBackupFriend>,
     pub error: String,
 }
@@ -315,6 +319,31 @@ pub struct UiStoragePurchase {
     pub quota_bytes: u64,
     pub expires_at: u64,
     pub error: String,
+}
+
+#[derive(uniffi::Record, Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct UiStorageBuckets {
+    pub cache_max_bytes: u64,
+    pub total_logical_bytes: u64,
+    pub total_physical_bytes: u64,
+    pub dedup_saved_bytes: u64,
+    pub buckets: Vec<UiStorageBucket>,
+    pub error: String,
+}
+
+#[derive(uniffi::Record, Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct UiStorageBucket {
+    pub name: String,
+    pub label: String,
+    pub role: String,
+    pub read_scope: String,
+    pub store_id: String,
+    pub max_bytes: u64,
+    pub logical_bytes: u64,
+    pub physical_bytes: u64,
+    pub builtin: bool,
+    pub editable: bool,
+    pub detail: String,
 }
 
 #[derive(uniffi::Record, Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

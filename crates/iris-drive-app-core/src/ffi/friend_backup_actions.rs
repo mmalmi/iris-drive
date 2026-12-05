@@ -46,6 +46,7 @@ pub(super) fn friend_backup_ui(config_dir: &Path) -> UiFriendBackups {
             invite: status.invite,
             capacity_bytes: status.capacity_bytes,
             used_bytes: status.used_bytes,
+            physical_bytes: status.physical_bytes,
             friends: status
                 .friends
                 .into_iter()

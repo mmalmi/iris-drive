@@ -124,6 +124,19 @@ pub enum NativeAppAction {
         root_cid: String,
         destination_path: String,
     },
+    SetCacheBucketSize {
+        max_bytes: u64,
+    },
+    UpsertStorageBucket {
+        name: String,
+        role: String,
+        max_bytes: u64,
+        read_scope: String,
+        store_id: String,
+    },
+    RemoveStorageBucket {
+        name: String,
+    },
     StartSync,
     StopSync,
     SyncApprovalAcks,

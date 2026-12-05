@@ -18,7 +18,7 @@ impl EmbeddedHashtreeHost {
         let embedded_config_dir = state_root.join("config");
         std::fs::create_dir_all(&embedded_config_dir)
             .with_context(|| format!("creating {}", embedded_config_dir.display()))?;
-        let settings = embedded_browser_settings(config);
+        let settings = embedded_browser_settings_in(config_dir, config);
         let settings_path = embedded_config_dir.join("browser_settings.json");
         std::fs::write(&settings_path, serde_json::to_vec_pretty(&settings)?)
             .with_context(|| format!("writing {}", settings_path.display()))?;
@@ -63,9 +63,26 @@ impl Drop for EmbeddedHashtreeHost {
     }
 }
 
+pub(crate) fn embedded_browser_settings_in(
+    config_dir: &Path,
+    config: &AppConfig,
+) -> serde_json::Value {
+    let storage_max_size_gb = crate::storage_buckets::StorageBucketsConfig::load(config_dir)
+        .map_or(1, |buckets| buckets.embedded_storage_max_size_gb());
+    embedded_browser_settings_with_storage(config, storage_max_size_gb)
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn embedded_browser_settings(config: &AppConfig) -> serde_json::Value {
+    embedded_browser_settings_with_storage(config, 1)
+}
+
+fn embedded_browser_settings_with_storage(
+    config: &AppConfig,
+    storage_max_size_gb: u64,
+) -> serde_json::Value {
     json!({
-        "storageMaxSizeGb": 1,
+        "storageMaxSizeGb": storage_max_size_gb.max(1),
         "socialGraphDbMaxSizeGb": 1,
         "spamboxDbMaxSizeGb": 0,
         "nostrRelays": embedded_browser_nostr_relays(config),

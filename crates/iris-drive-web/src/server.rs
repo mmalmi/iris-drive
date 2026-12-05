@@ -241,6 +241,9 @@ fn action_requires_daemon_restart(action: &NativeAppAction) -> bool {
             | NativeAppAction::SetFriendBackupCapacity { .. }
             | NativeAppAction::AddBackupFriend { .. }
             | NativeAppAction::RemoveBackupFriend { .. }
+            | NativeAppAction::SetCacheBucketSize { .. }
+            | NativeAppAction::UpsertStorageBucket { .. }
+            | NativeAppAction::RemoveStorageBucket { .. }
     )
 }
 
