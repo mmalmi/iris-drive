@@ -235,6 +235,7 @@ fn action_requires_daemon_restart(action: &NativeAppAction) -> bool {
             | NativeAppAction::ReplaceRelays { .. }
             | NativeAppAction::ResetRelays
             | NativeAppAction::AddBlossomServer { .. }
+            | NativeAppAction::PurchaseStorageLease { .. }
             | NativeAppAction::RemoveBlossomServer { .. }
             | NativeAppAction::ReplaceBlossomServers { .. }
             | NativeAppAction::SetFriendBackupCapacity { .. }
