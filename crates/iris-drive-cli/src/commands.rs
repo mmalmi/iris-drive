@@ -151,6 +151,9 @@ pub(crate) enum Command {
     /// Manage linked devices and device-link requests.
     #[command(name = "app-keys", alias = "apps", alias = "installs", subcommand)]
     AppKeys(AppKeysCmd),
+    /// Link, unlink, list, or revoke zero-authority Nostr social_profile identities.
+    #[command(subcommand)]
+    Social(SocialCmd),
     /// View or toggle the local `nhash.iris.localhost` resolver service.
     NhashResolver {
         #[command(subcommand)]
@@ -275,6 +278,33 @@ pub(crate) enum Command {
         /// Mountpoint for --mount. Defaults to the configured/default drive path.
         #[arg(long)]
         mountpoint: Option<PathBuf>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub(crate) enum SocialCmd {
+    /// List linked zero-authority Nostr social_profile keys.
+    List,
+    /// Link an existing Nostr key as a zero-authority social_profile (secret is never saved).
+    Link {
+        /// Nostr secret key (nsec1..., 64-char hex, or 12-word phrase), used transiently to sign the acceptance.
+        secret: String,
+        /// Optional label to record alongside the social_profile facet.
+        #[arg(long)]
+        label: Option<String>,
+    },
+    /// Unlink a social_profile key from this Drive profile's roster.
+    Unlink {
+        /// Nostr public key (npub1..., nprofile1..., or 64-char hex).
+        pubkey: String,
+    },
+    /// Sign and publish kind 7368 revocation fact event(s) from the Nostr key itself.
+    Revoke {
+        /// Nostr secret key (nsec1..., 64-char hex, or 12-word phrase), used transiently.
+        secret: String,
+        /// Specific Drive profile UUID to revoke (omit to revoke all active links on relays).
+        #[arg(long)]
+        profile: Option<String>,
     },
 }
 

@@ -21,6 +21,17 @@ pub enum NativeAppAction {
     AddRecoveryDevice {
         recovery_pubkey: String,
     },
+    LinkSocialProfile {
+        signer: String,
+        label: String,
+    },
+    UnlinkSocialProfile {
+        pubkey: String,
+    },
+    RevokeSocialProfileLink {
+        signer: String,
+        profile_id: String,
+    },
     LinkDevice {
         link_target: String,
         app_key_label: String,
@@ -167,6 +178,12 @@ pub enum NativeAppAction {
     InviteShareMemberFromEvidence {
         share_id: String,
         evidence_json: String,
+        role: String,
+        display_name: String,
+    },
+    AddSharePerson {
+        share_id: String,
+        pubkey: String,
         role: String,
         display_name: String,
     },

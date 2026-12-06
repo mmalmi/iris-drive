@@ -37,6 +37,7 @@ final class IrisDriveStatus: ObservableObject {
     @Published var driveName = "Iris Drive"
     @Published var currentAppKeyNpub: String?
     @Published var deviceNpub: String?
+    @Published var linkedSocialNpubs: [String] = []
     @Published var profileId: String?
     @Published var appKeyLinkRequestURL: String?
     @Published var appKeyLinkInviteURL: String?

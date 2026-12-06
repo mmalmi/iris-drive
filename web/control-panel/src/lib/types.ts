@@ -17,6 +17,8 @@ export interface UiProfile {
   active_app_key_count: number;
   profile_roster_op_count: number;
   current_key_epoch: number | null;
+  social_profile_facet_count?: number;
+  linked_social_npubs?: string[];
   can_export_recovery_phrase: boolean;
   app_key_link_request: string;
   app_key_link_invite: string;

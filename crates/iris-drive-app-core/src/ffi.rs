@@ -233,6 +233,7 @@ use snapshot_link::{drive_link_for_cid_value, update_snapshot_link};
 mod backup_actions;
 mod friend_backup_actions;
 mod share_actions;
+pub(crate) mod social_profile;
 mod storage_bucket_actions;
 mod storage_lease_actions;
 
@@ -560,6 +561,11 @@ impl NativeAppRuntime {
             NativeAppAction::AddRecoveryDevice { recovery_pubkey } => {
                 self.add_recovery_device(&recovery_pubkey);
             }
+            NativeAppAction::LinkSocialProfile { .. }
+            | NativeAppAction::RevokeSocialProfileLink { .. } => {}
+            NativeAppAction::UnlinkSocialProfile { pubkey } => {
+                self.unlink_social_profile(&pubkey);
+            }
             NativeAppAction::LinkDevice {
                 link_target,
                 app_key_label,
@@ -655,6 +661,7 @@ impl NativeAppRuntime {
             | NativeAppAction::DeleteShare { .. }
             | NativeAppAction::InviteShareMember { .. }
             | NativeAppAction::InviteShareMemberFromEvidence { .. }
+            | NativeAppAction::AddSharePerson { .. }
             | NativeAppAction::RecordPendingShareInvite { .. }
             | NativeAppAction::AcceptShareInvite { .. }
             | NativeAppAction::RevokeShareMember { .. }
@@ -1537,6 +1544,7 @@ impl NativeAppRuntime {
             recovery_phrase_facet_count: profile.recovery_phrase_facet_count as u64,
             nip46_facet_count: profile.nip46_facet_count as u64,
             social_profile_facet_count: profile.social_profile_facet_count as u64,
+            linked_social_npubs: profile.linked_social_npubs,
             missing_key_wraps: profile.missing_key_wrap_npubs,
             can_export_recovery_phrase: recovery_phrase_path_in(Path::new(&self.data_dir)).exists(),
             app_key_link_request: app_key_link_request_url(&account, Path::new(&self.data_dir)),
@@ -3755,6 +3763,8 @@ mod recovery_acceptance;
 mod relay_tests;
 mod remote_recovery;
 mod snapshot_link;
+#[cfg(test)]
+mod social_profile_tests;
 #[cfg(test)]
 mod test_relay;
 #[cfg(test)]

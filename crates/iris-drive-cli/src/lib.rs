@@ -46,6 +46,7 @@ mod provider_staging;
 mod publish;
 mod service;
 mod shares;
+mod social;
 mod stats;
 mod status;
 mod sync;
@@ -69,6 +70,8 @@ use publish::*;
 use service::*;
 #[allow(clippy::wildcard_imports)]
 use shares::*;
+#[allow(clippy::wildcard_imports)]
+use social::*;
 #[allow(clippy::wildcard_imports)]
 use stats::*;
 #[allow(clippy::wildcard_imports)]
@@ -231,6 +234,7 @@ where
         Command::Shares { command } => cmd_shares(&config_dir, command),
         Command::LinkInput { command } => cmd_link_input(command),
         Command::AppKeys(command) => cmd_app_keys(&config_dir, command),
+        Command::Social(command) => cmd_social(&config_dir, command),
         Command::NhashResolver { command } => cmd_nhash_resolver(&config_dir, command),
         Command::Conflicts(command) => cmd_conflicts(&config_dir, command),
         Command::Drives => cmd_drives(&config_dir),

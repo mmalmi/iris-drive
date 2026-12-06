@@ -26,7 +26,12 @@ use crate::share_index::ShareIndex;
 use crate::share_join::{ShareAnchor, shared_folder_from_access_event};
 use crate::sharing::{
     ResolvedShareRecipient, ShareRole, invite_shared_folder_resolved_recipient,
-    resolve_share_recipient_from_profile_evidence, shared_folder_app_key_can_admin,
+    resolve_share_recipient_from_profile_evidence_with_revocations,
+    shared_folder_app_key_can_admin,
+};
+use crate::social_profile::{
+    SignedNostrIdentityKeyRevocation, is_acceptance_revoked_for_purpose,
+    parse_nostr_identity_key_revocation_event,
 };
 
 pub const SHARE_ACCEPTANCE_FILE: &str = "share-acceptance.json";
@@ -118,12 +123,220 @@ pub async fn publish_own_share_acceptance_once(
     Ok(true)
 }
 
-fn event_profile_id(event: &Event) -> Option<NostrIdentityId> {
-    if let Ok(op) = parse_nostr_identity_roster_op_event(event) {
-        return Some(op.content.profile_id);
+/// Rank candidate `profile_id`s from events signed by `pubkey_hex`, ordered by
+/// newest non-revoked acceptance (or roster op) descending so linking a newer
+/// Drive profile supersedes an older one automatically.
+#[must_use]
+pub fn ranked_candidate_profile_ids_for_pubkey(
+    pubkey_hex: &str,
+    own_events: &[Event],
+) -> Vec<NostrIdentityId> {
+    let mut revocations: Vec<SignedNostrIdentityKeyRevocation> = Vec::new();
+    for event in own_events {
+        if let Ok(rev) = parse_nostr_identity_key_revocation_event(event)
+            && rev.signer_pubkey == pubkey_hex
+        {
+            revocations.push(rev);
+        }
     }
-    if let Ok(acc) = parse_nostr_identity_facet_acceptance_event(event) {
-        return Some(acc.content.profile_id);
+
+    let mut latest_by_profile: BTreeMap<NostrIdentityId, (i64, String)> = BTreeMap::new();
+    let mut record = |profile_id: NostrIdentityId, ts: i64, id: String| {
+        let replace = latest_by_profile
+            .get(&profile_id)
+            .is_none_or(|(prev_ts, prev_id)| (ts, id.as_str()) > (*prev_ts, prev_id.as_str()));
+        if replace {
+            latest_by_profile.insert(profile_id, (ts, id));
+        }
+    };
+
+    for event in own_events {
+        if let Ok(acc) = parse_nostr_identity_facet_acceptance_event(event)
+            && acc.signer_pubkey == pubkey_hex
+        {
+            let active_purpose = [
+                NostrIdentityKeyPurpose::SocialProfile,
+                NostrIdentityKeyPurpose::AppKey,
+            ]
+            .into_iter()
+            .any(|purpose| {
+                acc.content.purposes.contains(&purpose)
+                    && !is_acceptance_revoked_for_purpose(&acc, purpose, &revocations)
+            });
+            if active_purpose {
+                record(
+                    acc.content.profile_id,
+                    acc.content.accepted_at,
+                    acc.acceptance_id,
+                );
+            }
+            continue;
+        }
+        if let Ok(op) = parse_nostr_identity_roster_op_event(event)
+            && op.signer_pubkey == pubkey_hex
+        {
+            record(op.content.profile_id, op.content.created_at, op.op_id);
+        }
+    }
+
+    let mut ranked: Vec<(NostrIdentityId, i64, String)> = latest_by_profile
+        .into_iter()
+        .map(|(profile_id, (ts, id))| (profile_id, ts, id))
+        .collect();
+    ranked.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| b.2.cmp(&a.2)));
+    ranked
+        .into_iter()
+        .map(|(profile_id, _, _)| profile_id)
+        .collect()
+}
+
+/// Active `social_profile` acceptances signed by `pubkey_hex`, grouped by
+/// `profile_id` and ordered newest-first. Used when revoking old links from an
+/// identity key.
+#[must_use]
+pub fn active_social_profile_acceptances_from_events(
+    pubkey_hex: &str,
+    own_events: &[Event],
+) -> Vec<(NostrIdentityId, Vec<String>)> {
+    let mut revocations: Vec<SignedNostrIdentityKeyRevocation> = Vec::new();
+    for event in own_events {
+        if let Ok(rev) = parse_nostr_identity_key_revocation_event(event)
+            && rev.signer_pubkey == pubkey_hex
+        {
+            revocations.push(rev);
+        }
+    }
+    let mut grouped: BTreeMap<NostrIdentityId, (i64, Vec<String>)> = BTreeMap::new();
+    for event in own_events {
+        let Ok(acc) = parse_nostr_identity_facet_acceptance_event(event) else {
+            continue;
+        };
+        if acc.signer_pubkey != pubkey_hex
+            || !acc
+                .content
+                .purposes
+                .contains(&NostrIdentityKeyPurpose::SocialProfile)
+            || is_acceptance_revoked_for_purpose(
+                &acc,
+                NostrIdentityKeyPurpose::SocialProfile,
+                &revocations,
+            )
+        {
+            continue;
+        }
+        let entry = grouped
+            .entry(acc.content.profile_id)
+            .or_insert_with(|| (acc.content.accepted_at, Vec::new()));
+        if acc.content.accepted_at > entry.0 {
+            entry.0 = acc.content.accepted_at;
+        }
+        if !entry.1.contains(&acc.acceptance_id) {
+            entry.1.push(acc.acceptance_id);
+        }
+    }
+    let mut out: Vec<(NostrIdentityId, i64, Vec<String>)> = grouped
+        .into_iter()
+        .map(|(id, (ts, ids))| (id, ts, ids))
+        .collect();
+    out.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    out.into_iter().map(|(id, _, ids)| (id, ids)).collect()
+}
+
+/// Pure resolution of a share recipient for `pubkey_hex` given all fetched kind
+/// `7368` events (roster ops, facet acceptances, and revocations).
+///
+/// Selects the newest non-revoked profile linked to `pubkey_hex`, resolves its
+/// roster component transitively, and returns all active self-accepted `AppKey`s.
+#[must_use]
+pub fn resolve_share_recipient_from_events(
+    pubkey_hex: &str,
+    own_events: &[Event],
+    profile_events: &[Event],
+) -> Option<ResolvedShareRecipient> {
+    let candidates = ranked_candidate_profile_ids_for_pubkey(pubkey_hex, own_events);
+    for profile_id in candidates {
+        if let Some(resolved) = resolve_profile_candidate_from_events(
+            profile_id,
+            pubkey_hex,
+            own_events,
+            profile_events,
+        ) {
+            return Some(resolved);
+        }
+    }
+    None
+}
+
+fn resolve_profile_candidate_from_events(
+    profile_id: NostrIdentityId,
+    pubkey_hex: &str,
+    own_events: &[Event],
+    profile_events: &[Event],
+) -> Option<ResolvedShareRecipient> {
+    let mut ops_by_id: BTreeMap<String, SignedNostrIdentityRosterOp> = BTreeMap::new();
+    let mut acc_by_id: BTreeMap<String, SignedNostrIdentityFacetAcceptance> = BTreeMap::new();
+    let mut rev_by_id: BTreeMap<String, SignedNostrIdentityKeyRevocation> = BTreeMap::new();
+    for event in own_events.iter().chain(profile_events.iter()) {
+        if let Ok(op) = parse_nostr_identity_roster_op_event(event)
+            && op.content.profile_id == profile_id
+        {
+            ops_by_id.insert(op.op_id.clone(), op);
+        } else if let Ok(acc) = parse_nostr_identity_facet_acceptance_event(event)
+            && acc.content.profile_id == profile_id
+        {
+            acc_by_id.insert(event.id.to_hex(), acc);
+        } else if let Ok(rev) = parse_nostr_identity_key_revocation_event(event)
+            && rev.content.profile_id == profile_id
+        {
+            rev_by_id.insert(event.id.to_hex(), rev);
+        }
+    }
+    let all_ops: Vec<SignedNostrIdentityRosterOp> = ops_by_id.into_values().collect();
+    let all_acceptances: Vec<SignedNostrIdentityFacetAcceptance> =
+        acc_by_id.into_values().collect();
+    let all_revocations: Vec<SignedNostrIdentityKeyRevocation> = rev_by_id.into_values().collect();
+    let mut own_anchors = BTreeSet::new();
+    for event in own_events {
+        if let Ok(op) = parse_nostr_identity_roster_op_event(event)
+            && op.content.profile_id == profile_id
+        {
+            own_anchors.insert(op.op_id);
+        } else if let Ok(acc) = parse_nostr_identity_facet_acceptance_event(event)
+            && acc.content.profile_id == profile_id
+            && let Some(op_id) = acc.content.roster_op_id.as_ref()
+        {
+            let revoked = [
+                NostrIdentityKeyPurpose::SocialProfile,
+                NostrIdentityKeyPurpose::AppKey,
+            ]
+            .into_iter()
+            .filter(|purpose| acc.content.purposes.contains(purpose))
+            .all(|purpose| is_acceptance_revoked_for_purpose(&acc, purpose, &all_revocations));
+            if !revoked {
+                own_anchors.insert(op_id.clone());
+            }
+        }
+    }
+    let components = partition_roster_ops_by_bootstrap(&all_ops);
+    let ordered: Vec<_> = if own_anchors.is_empty() {
+        components
+    } else {
+        components
+            .into_iter()
+            .filter(|comp| comp.iter().any(|op| own_anchors.contains(&op.op_id)))
+            .collect()
+    };
+    for component in ordered {
+        if let Ok(resolved) = resolve_share_recipient_from_profile_evidence_with_revocations(
+            profile_id,
+            pubkey_hex,
+            &component,
+            &all_acceptances,
+            &all_revocations,
+            None,
+        ) {
+            return Some(resolved);
+        }
     }
     None
 }
@@ -185,12 +398,7 @@ pub async fn find_share_recipient(
         .await
         .map(|events| events.into_iter().filter(|e| e.verify().is_ok()).collect())
         .unwrap_or_default();
-    let mut profile_ids = BTreeSet::new();
-    for event in &own {
-        if let Some(id) = event_profile_id(event) {
-            profile_ids.insert(id);
-        }
-    }
+    let profile_ids = ranked_candidate_profile_ids_for_pubkey(&pubkey_hex, &own);
     for profile_id in profile_ids {
         let profile_filter = Filter::new()
             .kinds(kinds.clone())
@@ -204,57 +412,38 @@ pub async fn find_share_recipient(
             .await
             .map(|events| events.into_iter().filter(|e| e.verify().is_ok()).collect())
             .unwrap_or_default();
-        let mut ops_by_id: BTreeMap<String, SignedNostrIdentityRosterOp> = BTreeMap::new();
-        let mut acc_by_id: BTreeMap<String, SignedNostrIdentityFacetAcceptance> = BTreeMap::new();
-        for event in own.iter().chain(events.iter()) {
-            if let Ok(op) = parse_nostr_identity_roster_op_event(event)
-                && op.content.profile_id == profile_id
-            {
-                ops_by_id.insert(op.op_id.clone(), op);
-            } else if let Ok(acc) = parse_nostr_identity_facet_acceptance_event(event)
-                && acc.content.profile_id == profile_id
-            {
-                acc_by_id.insert(event.id.to_hex(), acc);
-            }
-        }
-        let all_ops: Vec<SignedNostrIdentityRosterOp> = ops_by_id.into_values().collect();
-        let all_acceptances: Vec<SignedNostrIdentityFacetAcceptance> =
-            acc_by_id.into_values().collect();
-        let mut own_anchors = BTreeSet::new();
-        for event in &own {
-            if let Ok(op) = parse_nostr_identity_roster_op_event(event)
-                && op.content.profile_id == profile_id
-            {
-                own_anchors.insert(op.op_id);
-            } else if let Ok(acc) = parse_nostr_identity_facet_acceptance_event(event)
-                && acc.content.profile_id == profile_id
-                && let Some(op_id) = acc.content.roster_op_id
-            {
-                own_anchors.insert(op_id);
-            }
-        }
-        let components = partition_roster_ops_by_bootstrap(&all_ops);
-        let ordered: Vec<_> = if own_anchors.is_empty() {
-            components
-        } else {
-            components
-                .into_iter()
-                .filter(|comp| comp.iter().any(|op| own_anchors.contains(&op.op_id)))
-                .collect()
-        };
-        for component in ordered {
-            if let Ok(resolved) = resolve_share_recipient_from_profile_evidence(
-                profile_id,
-                &pubkey_hex,
-                &component,
-                &all_acceptances,
-                None,
-            ) {
-                return Ok(Some(resolved));
-            }
+        if let Some(resolved) =
+            resolve_profile_candidate_from_events(profile_id, &pubkey_hex, &own, &events)
+        {
+            return Ok(Some(resolved));
         }
     }
     Ok(None)
+}
+
+/// Fetch active (non-revoked) `social_profile` links authored by `pubkey_or_npub`
+/// from relays, ordered newest-first.
+pub async fn find_active_social_profile_links(
+    client: &Client,
+    pubkey_or_npub: &str,
+    timeout: Duration,
+) -> Result<Vec<(NostrIdentityId, Vec<String>)>> {
+    let pubkey_hex = normalize_app_key_pubkey(pubkey_or_npub)?;
+    let pubkey = PublicKey::from_hex(&pubkey_hex)?;
+    let own_filter = Filter::new()
+        .kind(Kind::from(KIND_NOSTR_IDENTITY_FACET_ACCEPTANCE))
+        .author(pubkey)
+        .pubkey(pubkey)
+        .limit(200);
+    let own: Vec<Event> = client
+        .fetch_events(own_filter, timeout)
+        .await
+        .map(|events| events.into_iter().filter(|e| e.verify().is_ok()).collect())
+        .unwrap_or_default();
+    Ok(active_social_profile_acceptances_from_events(
+        &pubkey_hex,
+        &own,
+    ))
 }
 
 /// Add a person directly to a shared folder by npub/pubkey: resolves their
