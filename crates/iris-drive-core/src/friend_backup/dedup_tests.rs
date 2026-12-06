@@ -39,7 +39,11 @@ fn capsule(keys: &Keys, root: &Cid) -> String {
     .unwrap()
 }
 
-async fn make_encrypted_tree(path: &Path, filename: &str, payload: &[u8]) -> (HashTree<FsBlobStore>, Cid) {
+async fn make_encrypted_tree(
+    path: &Path,
+    filename: &str,
+    payload: &[u8],
+) -> (HashTree<FsBlobStore>, Cid) {
     let store = Arc::new(FsBlobStore::new(path).unwrap());
     let tree = HashTree::new(HashTreeConfig::new(store));
     let (file, _) = tree.put(payload).await.unwrap();
@@ -130,10 +134,22 @@ async fn shared_ciphertext_deduplicates_on_disk_and_skips_only_under_active_audi
     assert!(block_count >= 2);
 
     crate::friend_backup::set_capacity(&config_dir, 10_000_000).unwrap();
-    crate::friend_backup::upsert_friend(&config_dir, &alice_npub, Some("Alice".into()), 2_000_000, true)
-        .unwrap();
-    crate::friend_backup::upsert_friend(&config_dir, &bob_npub, Some("Bob".into()), 2_000_000, true)
-        .unwrap();
+    crate::friend_backup::upsert_friend(
+        &config_dir,
+        &alice_npub,
+        Some("Alice".into()),
+        2_000_000,
+        true,
+    )
+    .unwrap();
+    crate::friend_backup::upsert_friend(
+        &config_dir,
+        &bob_npub,
+        Some("Bob".into()),
+        2_000_000,
+        true,
+    )
+    .unwrap();
 
     let base_dir = config_dir.join("friend-backups");
     let host = FriendBackupStore::open(&base_dir).unwrap();
@@ -173,7 +189,10 @@ async fn shared_ciphertext_deduplicates_on_disk_and_skips_only_under_active_audi
     assert_eq!(bob_calls.load(Ordering::SeqCst), 0);
 
     let (phys_count, _phys_bytes) = host.physical_blocks_stats().unwrap();
-    assert_eq!(phys_count, block_count, "shared ciphertext must be stored once physically");
+    assert_eq!(
+        phys_count, block_count,
+        "shared ciphertext must be stored once physically"
+    );
     let usage = host.all_usage_bytes().unwrap();
     assert!(usage[&alice_npub] > 0);
     assert!(usage[&bob_npub] > 0);
@@ -187,7 +206,12 @@ async fn shared_ciphertext_deduplicates_on_disk_and_skips_only_under_active_audi
         calls: charlie_calls.clone(),
     };
     let charlie_report = host
-        .retain(&charlie_npub, 2_000_000, &charlie_prep.manifest, &charlie_route)
+        .retain(
+            &charlie_npub,
+            2_000_000,
+            &charlie_prep.manifest,
+            &charlie_route,
+        )
         .await
         .unwrap();
     assert_eq!(charlie_report.downloaded, block_count);
@@ -200,7 +224,8 @@ async fn shared_ciphertext_deduplicates_on_disk_and_skips_only_under_active_audi
     let restored_store = Arc::new(MemoryStore::new());
     for entry in &bob_prep.manifest.entries {
         let hash = parse_hash(&entry.hash).unwrap();
-        let BlobReply::Data(bytes) = route.route(BlobRequest { hash, htl: 0 }).await.unwrap() else {
+        let BlobReply::Data(bytes) = route.route(BlobRequest { hash, htl: 0 }).await.unwrap()
+        else {
             panic!("missing block for bob");
         };
         assert_eq!(sha256(&bytes), hash);
@@ -233,7 +258,10 @@ async fn shared_ciphertext_deduplicates_on_disk_and_skips_only_under_active_audi
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(recovered_bytes, b"identical encrypted backup across friends");
+    assert_eq!(
+        recovered_bytes,
+        b"identical encrypted backup across friends"
+    );
 }
 
 #[tokio::test]
@@ -287,7 +315,9 @@ async fn resumable_verified_batch_migration_preserves_history_partials_dedup_and
     // Historical block outside Alice's current manifest (must be migrated & accounted!).
     let historical_blob = b"historical encrypted block from an earlier snapshot";
     let historical_hash = sha256(historical_blob);
-    alice_blocks.put_sync(historical_hash, historical_blob).unwrap();
+    alice_blocks
+        .put_sync(historical_hash, historical_blob)
+        .unwrap();
     // Stray partial file in Alice's legacy directory (must remain accounted!).
     std::fs::write(alice_legacy.join("crashed-upload.tmp"), vec![0u8; 512]).unwrap();
 
@@ -383,10 +413,7 @@ async fn resumable_verified_batch_migration_preserves_history_partials_dedup_and
     let restored_store = Arc::new(MemoryStore::new());
     for entry in &bob_prep.manifest.entries {
         let hash = parse_hash(&entry.hash).unwrap();
-        let BlobReply::Data(bytes) = bob_route
-            .route(BlobRequest { hash, htl: 0 })
-            .await
-            .unwrap()
+        let BlobReply::Data(bytes) = bob_route.route(BlobRequest { hash, htl: 0 }).await.unwrap()
         else {
             panic!("missing post-migration block for bob");
         };

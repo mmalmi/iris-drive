@@ -77,7 +77,9 @@ impl StorageReadScope {
             "allowed" => Ok(Self::Allowed),
             "public" => Ok(Self::Public),
             other => {
-                bail!("unsupported bucket read scope `{other}` (expected private, allowed, or public)")
+                bail!(
+                    "unsupported bucket read scope `{other}` (expected private, allowed, or public)"
+                )
             }
         }
     }
@@ -130,7 +132,9 @@ impl StorageBucketsConfig {
         let path = config_dir.join(BUCKETS_FILE);
         let file = match std::fs::File::open(&path) {
             Ok(file) => file,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Self::default()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(Self::default());
+            }
             Err(error) => return Err(error).with_context(|| format!("opening {}", path.display())),
         };
         let mut contents = String::new();
@@ -140,7 +144,8 @@ impl StorageBucketsConfig {
             contents.len() as u64 <= MAX_BUCKETS_CONFIG_BYTES,
             "bucket settings file is too large"
         );
-        let mut config: Self = toml::from_str(&contents).context("reading storage bucket config")?;
+        let mut config: Self =
+            toml::from_str(&contents).context("reading storage bucket config")?;
         config.normalize()?;
         config.validate()?;
         Ok(config)
@@ -161,7 +166,8 @@ impl StorageBucketsConfig {
                 normalize_identifier(&bucket.store_id, "store id")?
             };
         }
-        self.buckets.sort_by(|left, right| left.name.cmp(&right.name));
+        self.buckets
+            .sort_by(|left, right| left.name.cmp(&right.name));
         Ok(())
     }
 

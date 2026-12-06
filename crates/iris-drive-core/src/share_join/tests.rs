@@ -195,8 +195,8 @@ fn contributor_identity_is_admin_only_and_attached_only_on_edit() {
     let link = ShareJoinLink::new(&folder, &owner_pubkey(&owner), ShareRole::Editor).unwrap();
     crate::guest_room::enable(&mut folder, owner.profile.app_key.keys(), &link, 20).unwrap();
 
-    let epoch_secret = crate::current_shared_folder_key(&folder, owner.profile.app_key.keys())
-        .unwrap();
+    let epoch_secret =
+        crate::current_shared_folder_key(&folder, owner.profile.app_key.keys()).unwrap();
     let epoch = wire::Epoch::from_secret(&epoch_secret);
     let link_keys = Keys::new(SecretKey::from_hex(&link.key).unwrap());
     let stream = Keys::generate();
@@ -237,10 +237,11 @@ fn contributor_identity_is_admin_only_and_attached_only_on_edit() {
     .unwrap();
 
     // Admin decrypts and verifies Alice's identity.
-    let admin_head =
-        wire::open(&folder, &epoch, &edit_head, owner.profile.app_key.keys()).unwrap();
+    let admin_head = wire::open(&folder, &epoch, &edit_head, owner.profile.app_key.keys()).unwrap();
     assert!(admin_head.root.is_some());
-    let contributor = admin_head.contributor.expect("admin should see contributor");
+    let contributor = admin_head
+        .contributor
+        .expect("admin should see contributor");
     assert_eq!(contributor.profile_id, alice.profile.state.profile_id);
     assert_eq!(contributor.display_name.as_deref(), Some("Alice"));
     assert_eq!(
@@ -251,8 +252,7 @@ fn contributor_identity_is_admin_only_and_attached_only_on_edit() {
     // Another link visitor (Bob) can open the edit root, but CANNOT decrypt Alice's identity.
     let mut bob_folder = folder.clone();
     bob_folder.guest_room.openers = vec![SecretKey::from_hex(&link.key).unwrap()];
-    let bob_head =
-        wire::open(&bob_folder, &epoch, &edit_head, bob.profile.app_key.keys()).unwrap();
+    let bob_head = wire::open(&bob_folder, &epoch, &edit_head, bob.profile.app_key.keys()).unwrap();
     assert!(bob_head.root.is_some());
     assert!(bob_head.contributor.is_none());
 

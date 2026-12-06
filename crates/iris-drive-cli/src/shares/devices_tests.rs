@@ -570,10 +570,7 @@ fn guest_editor_promoted_to_permanent_editor_when_removing_edit_link() {
             invite: edit.clone(),
         },
     );
-    act(
-        bob.path(),
-        ShareAction::AcceptShareInvite { invite: edit },
-    );
+    act(bob.path(), ShareAction::AcceptShareInvite { invite: edit });
     sync(owner.path());
     // Neither has published an edit yet -> zero link contributors exposed to owner.
     let before_edit = iris_drive_core::share_action_state(owner.path()).unwrap();
@@ -641,12 +638,14 @@ fn guest_editor_promoted_to_permanent_editor_when_removing_edit_link() {
             .map(|m| m.role),
         Some(ShareRole::Editor)
     );
-    assert!(iris_drive_core::guest_room::held_role(
-        alice_folder,
-        &alice_state.app_key_pubkey
-    )
-    .is_none());
-    write_in_drive(alice.path(), "Alpha/AfterRemoval.txt", "Direct editor write");
+    assert!(
+        iris_drive_core::guest_room::held_role(alice_folder, &alice_state.app_key_pubkey).is_none()
+    );
+    write_in_drive(
+        alice.path(),
+        "Alpha/AfterRemoval.txt",
+        "Direct editor write",
+    );
     publish(alice.path());
     sync(owner.path());
     assert_eq!(
@@ -663,7 +662,6 @@ fn guest_editor_promoted_to_permanent_editor_when_removing_edit_link() {
             .is_none()
     );
     assert!(
-        iris_drive_core::guest_room::held_role(bob_folder, &bob_state.app_key_pubkey)
-            .is_none()
+        iris_drive_core::guest_room::held_role(bob_folder, &bob_state.app_key_pubkey).is_none()
     );
 }

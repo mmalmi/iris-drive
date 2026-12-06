@@ -208,7 +208,9 @@ where
     }
 
     if !sample_set.is_empty()
-        && let Ok(unconfirmed) = client.unconfirmed_owners_on_server(server, &sample_set).await
+        && let Ok(unconfirmed) = client
+            .unconfirmed_owners_on_server(server, &sample_set)
+            .await
     {
         report.ownership_checked = sample_set.len();
         report.ownership_unconfirmed = unconfirmed.len();

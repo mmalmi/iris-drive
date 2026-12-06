@@ -1,8 +1,18 @@
 # Changelog
 
-## Unreleased
+## 0.1.58 - 2026-12-07
 
-- Updated the Hashtree, Nostr identity, relay and FIPS libraries.
+- Converged shared folder links on offline-capable v2 links and removed legacy
+  v1 join links.
+- Share admins can now inspect verified edit-link contributors (encrypted so
+  only admins can identify them) and promote selected contributors to permanent
+  editors individually or when removing an edit link across CLI, web, and all
+  native apps.
+- Added configurable local storage buckets, Blossom ownership auditing, paid
+  storage leases with cold restore, and deduplicated friend backup v2 storage
+  with resumable migration.
+- Updated FIPS (`0.4.134` / TCP endpoint `0.2.68`), `nostr-pubsub-fips`
+  (`0.7.5`), and Hashtree (`0.5.20` cohort) libraries.
 
 ## 0.1.57 - 2026-12-04
 

@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use axum::{
     Json, Router,
@@ -68,7 +68,11 @@ async fn handle_quote(
     Json(body): Json<Value>,
 ) -> impl IntoResponse {
     if verify_nostr_pubkey(&headers).is_none() {
-        return (StatusCode::UNAUTHORIZED, Json(json!({"error":"unauthorized"}))).into_response();
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({"error":"unauthorized"})),
+        )
+            .into_response();
     }
     let mut guard = state.lock().unwrap();
     guard.next_id += 1;
@@ -102,7 +106,11 @@ async fn handle_purchase(
     Json(body): Json<Value>,
 ) -> impl IntoResponse {
     if verify_nostr_pubkey(&headers).is_none() {
-        return (StatusCode::UNAUTHORIZED, Json(json!({"error":"unauthorized"}))).into_response();
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({"error":"unauthorized"})),
+        )
+            .into_response();
     }
     let mut guard = state.lock().unwrap();
     if guard.fail_next_purchase_503 {
@@ -120,7 +128,11 @@ async fn handle_purchase(
     }
     let quote_id = body["quote_id"].as_str().unwrap_or("").to_string();
     let Some(quote) = guard.quotes.get(&quote_id).cloned() else {
-        return (StatusCode::BAD_REQUEST, Json(json!({"error":"unknown quote"}))).into_response();
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error":"unknown quote"})),
+        )
+            .into_response();
     };
     let grant = if let Some(ref renew_id) = quote.renew_grant_id {
         let g = guard.grants.get_mut(renew_id).unwrap();
@@ -172,7 +184,11 @@ async fn handle_grants(
     headers: HeaderMap,
 ) -> impl IntoResponse {
     if verify_nostr_pubkey(&headers).is_none() {
-        return (StatusCode::UNAUTHORIZED, Json(json!({"error":"unauthorized"}))).into_response();
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({"error":"unauthorized"})),
+        )
+            .into_response();
     }
     let guard = state.lock().unwrap();
     let grants: Vec<_> = guard.grants.values().cloned().collect();
@@ -185,13 +201,21 @@ async fn handle_upload(
     body: Bytes,
 ) -> impl IntoResponse {
     let Some(pubkey) = verify_nostr_pubkey(&headers) else {
-        return (StatusCode::UNAUTHORIZED, Json(json!({"error":"unauthorized"}))).into_response();
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({"error":"unauthorized"})),
+        )
+            .into_response();
     };
     let hash_hex = hex::encode(sha256(&body));
     let len = body.len() as u64;
     let mut guard = state.lock().unwrap();
     guard.blobs.insert(hash_hex.clone(), body.to_vec());
-    let newly_owned = guard.owners.entry(pubkey).or_default().insert(hash_hex.clone());
+    let newly_owned = guard
+        .owners
+        .entry(pubkey)
+        .or_default()
+        .insert(hash_hex.clone());
     if newly_owned {
         for grant in guard.grants.values_mut() {
             grant.used_bytes = grant.used_bytes.saturating_add(len);
@@ -217,7 +241,11 @@ async fn handle_head_blob(
     let hash = hash.split('.').next().unwrap_or("").to_ascii_lowercase();
     let guard = state.lock().unwrap();
     if let Some(bytes) = guard.blobs.get(&hash) {
-        (StatusCode::OK, [("content-length", bytes.len().to_string())]).into_response()
+        (
+            StatusCode::OK,
+            [("content-length", bytes.len().to_string())],
+        )
+            .into_response()
     } else {
         StatusCode::NOT_FOUND.into_response()
     }
@@ -243,10 +271,18 @@ async fn handle_check_owned(
     Json(body): Json<Value>,
 ) -> impl IntoResponse {
     let Some(caller) = verify_nostr_pubkey(&headers) else {
-        return (StatusCode::UNAUTHORIZED, Json(json!({"error":"unauthorized"}))).into_response();
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({"error":"unauthorized"})),
+        )
+            .into_response();
     };
     if !caller.eq_ignore_ascii_case(&pubkey) {
-        return (StatusCode::FORBIDDEN, Json(json!({"error":"pubkey mismatch"}))).into_response();
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({"error":"pubkey mismatch"})),
+        )
+            .into_response();
     }
     let hashes = body["hashes"].as_array().cloned().unwrap_or_default();
     let guard = state.lock().unwrap();
@@ -340,7 +376,9 @@ async fn drive_lease_purchase_retry_renewal_ownership_audit_and_cold_restore() {
     let server_url = format!("http://{addr}");
 
     // 1. Fetch & cache terms.
-    let terms = fetch_and_cache_terms(&config_dir, &server_url).await.unwrap();
+    let terms = fetch_and_cache_terms(&config_dir, &server_url)
+        .await
+        .unwrap();
     assert_eq!(terms.provider_id, "test-htree-node");
     assert_eq!(terms.plans.len(), 1);
 
@@ -365,7 +403,11 @@ async fn drive_lease_purchase_retry_renewal_ownership_audit_and_cold_restore() {
     let settled = retry_purchase_with_wallet(&config_dir, "drive-buy-1", 1, &wallet)
         .await
         .unwrap();
-    assert_eq!(wallet.sends.load(Ordering::SeqCst), 1, "retry must not debit wallet twice");
+    assert_eq!(
+        wallet.sends.load(Ordering::SeqCst),
+        1,
+        "retry must not debit wallet twice"
+    );
     assert_eq!(settled.paid_sat, 25);
     let grant_id = settled.grant.grant_id.clone();
 
@@ -402,7 +444,8 @@ async fn drive_lease_purchase_retry_renewal_ownership_audit_and_cold_restore() {
         .await
         .unwrap();
     let device = crate::AppKey::load(key_path_in(&config_dir)).unwrap();
-    let blossom = crate::blossom_sync_client(device.keys().clone(), std::slice::from_ref(&server_url));
+    let blossom =
+        crate::blossom_sync_client(device.keys().clone(), std::slice::from_ref(&server_url));
     let upload = crate::blossom_sync::upload_tree(&tree, &root_cid, &blossom)
         .await
         .unwrap();
@@ -416,9 +459,10 @@ async fn drive_lease_purchase_retry_renewal_ownership_audit_and_cold_restore() {
     );
 
     // Audit confirms BOTH presence AND ownership for this identity!
-    let check_ok = crate::blossom_sync::check_tree_on_server(&tree, &root_cid, &blossom, &server_url, 8)
-        .await
-        .unwrap();
+    let check_ok =
+        crate::blossom_sync::check_tree_on_server(&tree, &root_cid, &blossom, &server_url, 8)
+            .await
+            .unwrap();
     assert_eq!(check_ok.state(), "verified");
     assert_eq!(check_ok.ownership_checked, check_ok.sampled_hashes);
     assert_eq!(check_ok.ownership_confirmed, check_ok.sampled_hashes);
@@ -431,7 +475,10 @@ async fn drive_lease_purchase_retry_renewal_ownership_audit_and_cold_restore() {
             .await
             .unwrap();
     assert_eq!(check_unowned.state(), "unconfirmed");
-    assert_eq!(check_unowned.ownership_unconfirmed, check_unowned.sampled_hashes);
+    assert_eq!(
+        check_unowned.ownership_unconfirmed,
+        check_unowned.sampled_hashes
+    );
 
     // 4. Renew the grant -> expires_at extends by term_secs, 1 additional debit (total 2).
     let renewed = purchase_or_renew_with_wallet(

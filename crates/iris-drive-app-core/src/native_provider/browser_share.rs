@@ -341,7 +341,9 @@ fn share_remove_link_with_keep_json(
             dispatch_share_action_with_content(
                 dir_path,
                 match role {
-                    Some(role) => ShareAction::link_permission_with_keep(share_id, role, true, keep)?,
+                    Some(role) => {
+                        ShareAction::link_permission_with_keep(share_id, role, true, keep)?
+                    }
                     None => ShareAction::DisableShareJoinLinks {
                         share_id,
                         keep_contributors: keep,

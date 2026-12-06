@@ -145,7 +145,8 @@ pub(super) fn open(
     let key_bytes = nip44::decrypt_to_bytes(device.secret_key(), &writer_pk, wrap).ok()?;
     let key: [u8; 32] = key_bytes.try_into().ok()?;
     let conv = nip44::v2::ConversationKey::new(key);
-    let plain = nip44::v2::decrypt_to_bytes(&conv, &STANDARD.decode(&sealed.ciphertext).ok()?).ok()?;
+    let plain =
+        nip44::v2::decrypt_to_bytes(&conv, &STANDARD.decode(&sealed.ciphertext).ok()?).ok()?;
     if plain.len() > MAX_CONTRIBUTOR_PLAINTEXT {
         return None;
     }
@@ -280,7 +281,10 @@ fn contributor_allowed(
 }
 
 pub fn record(folder: &mut SharedFolder, incoming: LinkContributor) -> bool {
-    if !folder.guest_room.contributors.contains_key(&incoming.profile_id)
+    if !folder
+        .guest_room
+        .contributors
+        .contains_key(&incoming.profile_id)
         && folder.guest_room.contributors.len() >= MAX_CONTRIBUTORS
     {
         return false;
@@ -390,14 +394,23 @@ pub(crate) fn stage_promotions(
         }) {
             continue;
         }
-        crate::sharing::stage_resolved_recipient(folder, signer, &resolved, ShareRole::Editor, time)
-            .context("promoting link contributor")?;
+        crate::sharing::stage_resolved_recipient(
+            folder,
+            signer,
+            &resolved,
+            ShareRole::Editor,
+            time,
+        )
+        .context("promoting link contributor")?;
         for pk in &resolved.app_pubkeys {
             if !already_in.contains_key(pk) {
                 let_in.insert(pk.clone());
             }
         }
-        folder.guest_room.contributors.remove(&contributor.profile_id);
+        folder
+            .guest_room
+            .contributors
+            .remove(&contributor.profile_id);
         time = time.saturating_add(1);
     }
     Ok(let_in.into_iter().collect())
@@ -429,7 +442,10 @@ pub(crate) fn promote_one(
     Ok(let_in)
 }
 
-pub(crate) fn prune_for_removed_grants(folder: &mut SharedFolder, removed_grants: &BTreeSet<String>) {
+pub(crate) fn prune_for_removed_grants(
+    folder: &mut SharedFolder,
+    removed_grants: &BTreeSet<String>,
+) {
     folder
         .guest_room
         .contributors

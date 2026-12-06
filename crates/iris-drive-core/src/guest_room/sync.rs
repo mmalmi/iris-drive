@@ -261,9 +261,7 @@ pub async fn publish(client: &Client, dir: &Path, id: NostrIdentityId) -> Result
         "No relay accepted the private edit"
     );
     let mut store = ShareJoinStore::load(dir)?;
-    if let Some(s) = store
-        .streams
-        .get_mut(&format!("{id}/{device_pk}"))
+    if let Some(s) = store.streams.get_mut(&format!("{id}/{device_pk}"))
         && s.at == at
     {
         s.confirmed = marker;

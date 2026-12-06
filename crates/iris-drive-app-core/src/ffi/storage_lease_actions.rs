@@ -84,9 +84,11 @@ impl NativeAppRuntime {
     pub(super) fn refresh_storage_leases(&mut self, server: &str) {
         let data_dir = self.data_dir.clone();
         let server = server.to_owned();
-        if let Err(error) = block_on_backup_operation(async move {
-            refresh_grants(Path::new(&data_dir), &server).await
-        }) {
+        if let Err(error) =
+            block_on_backup_operation(
+                async move { refresh_grants(Path::new(&data_dir), &server).await },
+            )
+        {
             self.state.error = format!("refreshing storage grants: {error:#}");
         }
     }
@@ -118,7 +120,10 @@ impl NativeAppRuntime {
     }
 }
 
-pub(super) fn storage_leases_ui(config_dir: &Path, previous_restore_summary: &str) -> UiStorageLeases {
+pub(super) fn storage_leases_ui(
+    config_dir: &Path,
+    previous_restore_summary: &str,
+) -> UiStorageLeases {
     match load_lease_overview(config_dir) {
         Ok(overview) => {
             let mut plans = Vec::new();

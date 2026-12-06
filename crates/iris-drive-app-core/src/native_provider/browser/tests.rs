@@ -356,13 +356,8 @@ fn browser_share_exposes_and_promotes_link_contributors() {
 
     // Remove edit link while keeping Alice as permanent editor.
     let keep_json = json!([alice_id.to_string()]).to_string();
-    let removed = share_remove_link_keeping_json(
-        data,
-        &profile,
-        "Docs",
-        Some("editor"),
-        &keep_json,
-    );
+    let removed =
+        share_remove_link_keeping_json(data, &profile, "Docs", Some("editor"), &keep_json);
     assert!(removed.get("error").is_none(), "{removed}");
     assert!(removed["share_info"]["join_link_editor"].is_null());
     assert_eq!(

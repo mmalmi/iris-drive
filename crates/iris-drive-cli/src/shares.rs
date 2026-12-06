@@ -374,7 +374,8 @@ fn cmd_shares_link(
         })
         .collect::<Result<Vec<_>>>()?;
     if keep_editors && (remove || disable) {
-        let state = iris_drive_core::share_action_state(config_dir).context("reading share state")?;
+        let state =
+            iris_drive_core::share_action_state(config_dir).context("reading share state")?;
         if let Some(view) = state.shares.iter().find(|view| view.share_id == share_id) {
             for contributor in &view.link_contributors {
                 if !keep_contributors.contains(&contributor.profile_id) {

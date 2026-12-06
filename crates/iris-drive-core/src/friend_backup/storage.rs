@@ -307,7 +307,9 @@ impl FriendBackupStore {
         let peer_hex = Self::peer_hex(npub)?;
         // Admission happens before any writes or network requests. Never keep the
         // configuration lock during retrieval: the owner can revoke access promptly.
-        let reservation = self.reserve(npub, &peer_hex, manifest, &bytes, &policy).await?;
+        let reservation = self
+            .reserve(npub, &peer_hex, manifest, &bytes, &policy)
+            .await?;
         let mut state = dedup_store::load_state(&self.base_dir)?;
         let mut report = RetainReport::default();
 
@@ -558,7 +560,8 @@ impl BlobRoute for RetainedRoute {
     ) -> std::result::Result<BlobReply, hashtree_core::StoreError> {
         let get = || -> Result<BlobReply> {
             let peer_hex = FriendBackupStore::peer_hex(&self.npub)?;
-            if let Some(bytes) = dedup_store::read_manifest_bytes(&self.backups.base_dir, &peer_hex)?
+            if let Some(bytes) =
+                dedup_store::read_manifest_bytes(&self.backups.base_dir, &peer_hex)?
                 && sha256(&bytes) == request.hash
             {
                 return Ok(BlobReply::Data(bytes));

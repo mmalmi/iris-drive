@@ -408,10 +408,7 @@ pub async fn fetch_and_cache_terms(
     Ok(terms)
 }
 
-pub async fn refresh_grants(
-    config_dir: &Path,
-    server_url: &str,
-) -> Result<Vec<RemoteGrantStatus>> {
+pub async fn refresh_grants(config_dir: &Path, server_url: &str) -> Result<Vec<RemoteGrantStatus>> {
     #[derive(Deserialize)]
     struct GrantsEnvelope {
         grants: Vec<RemoteGrantStatus>,
@@ -557,7 +554,12 @@ async fn resume_existing_purchase<W: LeaseWalletAdapter>(
             Some(recovered) => recovered,
             None => {
                 wallet
-                    .send_request(&wallet_req_id, &record.mint_url, record.price_sat, max_fee_sat)
+                    .send_request(
+                        &wallet_req_id,
+                        &record.mint_url,
+                        record.price_sat,
+                        max_fee_sat,
+                    )
                     .await?
             }
         };
