@@ -207,6 +207,7 @@ pub(crate) fn show_invite_share_member_dialog(
     share_id: String,
     share_name: String,
     location: String,
+    contributors: Vec<iris_drive_app_core::state::UiLinkContributor>,
 ) {
     let dialog = dialog_window(&model.application, "Share", 420);
 
@@ -237,6 +238,7 @@ pub(crate) fn show_invite_share_member_dialog(
                     NativeAppAction::RemoveShareJoinLink {
                         share_id: id.clone(),
                         role: role.into(),
+                        keep_contributors: Vec::new(),
                     }
                 } else {
                     NativeAppAction::CreateShareJoinLink {
@@ -284,6 +286,84 @@ pub(crate) fn show_invite_share_member_dialog(
         body.append(&collaborators);
     } else {
         body.append(&permission_row("Edit", "editor"));
+    }
+    if !contributors.is_empty() {
+        let heading = gtk::Label::new(Some("Edited via link"));
+        heading.add_css_class("dim-label");
+        heading.set_xalign(0.0);
+        body.append(&heading);
+        for contributor in &contributors {
+            let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+            let label = gtk::Label::new(Some(&contributor.name));
+            label.set_xalign(0.0);
+            label.set_hexpand(true);
+            let promote = pill_button("Make editor");
+            let model = Rc::clone(model);
+            let id = share_id.clone();
+            let profile_id = contributor.profile_id.clone();
+            let contributor_name = contributor.name.clone();
+            promote.connect_clicked(move |button| {
+                button.set_sensitive(false);
+                let action = NativeAppAction::PromoteLinkContributor {
+                    share_id: id.clone(),
+                    profile_id: profile_id.clone(),
+                };
+                let button = button.clone();
+                let model = Rc::clone(&model);
+                let contributor_name = contributor_name.clone();
+                glib::spawn_future_local(async move {
+                    let result = gtk::gio::spawn_blocking(move || dispatch_desktop_action(action))
+                        .await;
+                    match result {
+                        Ok(Ok(_)) => {
+                            model
+                                .ui
+                                .notice
+                                .set_text(&format!("{contributor_name} is now an editor"));
+                            button.set_label("Editor");
+                        }
+                        Ok(Err(error)) => {
+                            model.ui.notice.set_text(&error);
+                            button.set_sensitive(true);
+                        }
+                        Err(_) => button.set_sensitive(true),
+                    }
+                });
+            });
+            row.append(&label);
+            row.append(&promote);
+            body.append(&row);
+        }
+        let keep_remove = pill_button("Remove edit link & keep as editors");
+        let model = Rc::clone(model);
+        let id = share_id.clone();
+        let keep_ids: Vec<String> = contributors.iter().map(|c| c.profile_id.clone()).collect();
+        keep_remove.connect_clicked(move |button| {
+            button.set_sensitive(false);
+            let action = NativeAppAction::RemoveShareJoinLink {
+                share_id: id.clone(),
+                role: "editor".into(),
+                keep_contributors: keep_ids.clone(),
+            };
+            let button = button.clone();
+            let model = Rc::clone(&model);
+            glib::spawn_future_local(async move {
+                let result =
+                    gtk::gio::spawn_blocking(move || dispatch_desktop_action(action)).await;
+                match result {
+                    Ok(Ok(_)) => model
+                        .ui
+                        .notice
+                        .set_text("Edit link removed; contributors kept as editors"),
+                    Ok(Err(error)) => {
+                        model.ui.notice.set_text(&error);
+                        button.set_sensitive(true);
+                    }
+                    Err(_) => button.set_sensitive(true),
+                }
+            });
+        });
+        body.append(&keep_remove);
     }
     let done = pill_button("Done");
     let window = dialog.clone();

@@ -329,9 +329,6 @@ pub async fn add_person_to_share_with_client(
             role,
             now_secs(),
         )?;
-        if let Some(access) = config.guest_access.get_mut(&share_id) {
-            access.set_direct(resolved.profile_id, Some(role), false);
-        }
         config.save(config_path_in(config_dir))?;
         resolved
             .app_pubkeys

@@ -324,7 +324,8 @@ public sealed class IrisDriveStatusData
                 Int(share, "participant_count"),
                 Int(share, "app_key_count"),
                 NativeShareMemberRows(share),
-                NativePendingShareInviteRows(share)));
+                NativePendingShareInviteRows(share),
+                NativeLinkContributorRows(share)));
         }
 
         return rows;
@@ -374,6 +375,26 @@ public sealed class IrisDriveStatusData
                 Int(member, "app_key_count"),
                 Bool(member, "can_revoke"),
                 Bool(member, "can_change_role")));
+        }
+
+        return rows;
+    }
+
+    private static IReadOnlyList<LinkContributorRow> NativeLinkContributorRows(JsonElement share)
+    {
+        if (!share.TryGetProperty("link_contributors", out var list) ||
+            list.ValueKind != JsonValueKind.Array)
+        {
+            return Array.Empty<LinkContributorRow>();
+        }
+
+        var rows = new List<LinkContributorRow>();
+        foreach (var item in list.EnumerateArray())
+        {
+            rows.Add(new LinkContributorRow(
+                String(item, "profile_id") ?? "",
+                String(item, "name") ?? String(item, "display_name") ?? "Someone",
+                String(item, "representative_npub") ?? ""));
         }
 
         return rows;
@@ -555,7 +576,10 @@ public sealed record ShareRow(
     int ParticipantCount,
     int AppKeyCount,
     IReadOnlyList<ShareMemberRow> Members,
-    IReadOnlyList<PendingShareInviteRow> PendingInvites);
+    IReadOnlyList<PendingShareInviteRow> PendingInvites,
+    IReadOnlyList<LinkContributorRow> LinkContributors);
+
+public sealed record LinkContributorRow(string ProfileId, string Name, string RepresentativeNpub);
 
 /// A folder this PC asked to join from a link, still waiting to be let in.
 public sealed record PendingShareJoinRow(string ShareId, string DisplayName, string RoleLabel);

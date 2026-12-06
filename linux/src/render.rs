@@ -325,12 +325,14 @@ fn share_row(model: &AppRef, share: &iris_drive_app_core::state::UiShare) -> gtk
         let share_id = share.share_id.clone();
         let display_name = share.display_name.clone();
         let location = share.location.clone();
+        let contributors = share.link_contributors.clone();
         invite.connect_clicked(move |_| {
             show_invite_share_member_dialog(
                 &model,
                 share_id.clone(),
                 display_name.clone(),
                 location.clone(),
+                contributors.clone(),
             );
         });
         header.append(&invite);

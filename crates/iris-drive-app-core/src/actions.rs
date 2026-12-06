@@ -217,9 +217,17 @@ pub enum NativeAppAction {
     RemoveShareJoinLink {
         share_id: String,
         role: String,
+        #[serde(default)]
+        keep_contributors: Vec<String>,
     },
     DisableShareJoinLinks {
         share_id: String,
+        #[serde(default)]
+        keep_contributors: Vec<String>,
+    },
+    PromoteLinkContributor {
+        share_id: String,
+        profile_id: String,
     },
     /// Stop waiting to be let into a folder this device asked to join.
     CancelShareJoin {

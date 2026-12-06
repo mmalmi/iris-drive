@@ -66,6 +66,7 @@ impl AppConfig {
                 f.guest_room.item.is_some()
                     || !f.guest_room.links.is_empty()
                     || !f.guest_room.writers.is_empty()
+                    || !f.guest_room.contributors.is_empty()
             })
             .map(|f| (f.share_id, f.guest_room.clone()))
             .collect();

@@ -1,4 +1,5 @@
 mod content;
+mod links;
 pub(crate) use content::publish_share_content_to;
 pub use content::{
     dispatch_share_action_with_content, dispatch_share_action_with_content_blocking,
@@ -97,10 +98,13 @@ pub enum ShareAction {
         share_id: NostrIdentityId,
         role: ShareRole,
     },
-    /// Stop the folder's links from letting anyone else in.
+    /// Stop the folder's link for `role` from granting access, optionally promoting
+    /// verified edit-link contributors into permanent direct editors first.
     RemoveShareJoinLink {
         share_id: NostrIdentityId,
         role: ShareRole,
+        #[serde(default)]
+        keep_contributors: Vec<NostrIdentityId>,
     },
     CreateCommentLink {
         share_id: NostrIdentityId,
@@ -110,6 +114,13 @@ pub enum ShareAction {
     },
     DisableShareJoinLinks {
         share_id: NostrIdentityId,
+        #[serde(default)]
+        keep_contributors: Vec<NostrIdentityId>,
+    },
+    /// Promote a verified edit-link contributor into a permanent direct editor.
+    PromoteLinkContributor {
+        share_id: NostrIdentityId,
+        profile_id: NostrIdentityId,
     },
     /// Ask to join a folder from its link.
     JoinShareLink {
@@ -198,6 +209,15 @@ struct ShareActionMetadata {
 
 impl ShareAction {
     pub fn link_permission(share_id: NostrIdentityId, role: &str, remove: bool) -> Result<Self> {
+        Self::link_permission_with_keep(share_id, role, remove, Vec::new())
+    }
+
+    pub fn link_permission_with_keep(
+        share_id: NostrIdentityId,
+        role: &str,
+        remove: bool,
+        keep_contributors: Vec<NostrIdentityId>,
+    ) -> Result<Self> {
         if role == "commenter" {
             return Ok(if remove {
                 Self::RemoveCommentLink { share_id }
@@ -209,7 +229,11 @@ impl ShareAction {
             .filter(|r| *r != ShareRole::Admin)
             .context("Choose reader, commenter or editor")?;
         Ok(if remove {
-            Self::RemoveShareJoinLink { share_id, role }
+            Self::RemoveShareJoinLink {
+                share_id,
+                role,
+                keep_contributors,
+            }
         } else {
             Self::CreateShareJoinLink { share_id, role }
         })
@@ -246,20 +270,7 @@ fn reduce_share_action(
     action: ShareAction,
     now_seconds: i64,
 ) -> Result<ShareActionResult> {
-    let explicit = match &action {
-        ShareAction::SetShareMemberRole { role, .. } => Some((Some(*role), true)),
-        ShareAction::RevokeShareMember { .. } => Some((None, true)),
-        ShareAction::InviteShareMember { role, .. }
-        | ShareAction::InviteShareMemberFromEvidence { role, .. } => Some((Some(*role), false)),
-        _ => None,
-    };
     let metadata = apply_share_action(config_dir, config, action, now_seconds)?;
-    if let (Some((role, override_links)), Some(id), Some(profile)) =
-        (explicit, metadata.share_id, metadata.profile_id)
-        && let Some(access) = config.guest_access.get_mut(&id)
-    {
-        access.set_direct(profile, role, override_links);
-    }
     let current_app_pubkey = config
         .profile
         .as_ref()
@@ -441,9 +452,9 @@ fn apply_share_action(
             })
         }
         ShareAction::CreateShareJoinLink { share_id, role } => {
-            create_share_join_link(config_dir, config, share_id, role, false, now_seconds)
+            links::create_share_join_link(config_dir, config, share_id, role, false, now_seconds)
         }
-        ShareAction::CreateCommentLink { share_id } => create_share_join_link(
+        ShareAction::CreateCommentLink { share_id } => links::create_share_join_link(
             config_dir,
             config,
             share_id,
@@ -451,45 +462,41 @@ fn apply_share_action(
             true,
             now_seconds,
         ),
-        ShareAction::RemoveCommentLink { share_id } => {
-            crate::share_join::guest::remove_links(
-                config,
-                config_dir,
-                share_id,
-                Some((ShareRole::Reader, true)),
-                now_seconds,
-            )?;
-            Ok(ShareActionMetadata {
-                share_id: Some(share_id),
-                ..Default::default()
-            })
-        }
-        ShareAction::RemoveShareJoinLink { share_id, role } => {
-            crate::share_join::guest::remove_links(
-                config,
-                config_dir,
-                share_id,
-                Some((role, false)),
-                now_seconds,
-            )?;
-            Ok(ShareActionMetadata {
-                share_id: Some(share_id),
-                ..Default::default()
-            })
-        }
-        ShareAction::DisableShareJoinLinks { share_id } => {
-            crate::share_join::guest::remove_links(
-                config,
-                config_dir,
-                share_id,
-                None,
-                now_seconds,
-            )?;
-            Ok(ShareActionMetadata {
-                share_id: Some(share_id),
-                ..ShareActionMetadata::default()
-            })
-        }
+        ShareAction::RemoveCommentLink { share_id } => links::remove_share_join_link(
+            config_dir,
+            config,
+            share_id,
+            Some((ShareRole::Reader, true)),
+            &[],
+            now_seconds,
+        ),
+        ShareAction::RemoveShareJoinLink {
+            share_id,
+            role,
+            keep_contributors,
+        } => links::remove_share_join_link(
+            config_dir,
+            config,
+            share_id,
+            Some((role, false)),
+            &keep_contributors,
+            now_seconds,
+        ),
+        ShareAction::DisableShareJoinLinks {
+            share_id,
+            keep_contributors,
+        } => links::remove_share_join_link(
+            config_dir,
+            config,
+            share_id,
+            None,
+            &keep_contributors,
+            now_seconds,
+        ),
+        ShareAction::PromoteLinkContributor {
+            share_id,
+            profile_id,
+        } => links::promote_link_contributor(config_dir, config, share_id, profile_id, now_seconds),
         ShareAction::CancelShareJoin { share_id } => {
             let mut store = crate::share_join::ShareJoinStore::load(config_dir)?;
             if store.finish_pending(share_id) {
@@ -525,79 +532,6 @@ fn apply_share_action(
             })
         }
     }
-}
-
-fn create_share_join_link(
-    config_dir: &Path,
-    config: &mut AppConfig,
-    share_id: NostrIdentityId,
-    role: ShareRole,
-    comment: bool,
-    now: i64,
-) -> Result<ShareActionMetadata> {
-    let admin = config
-        .profile
-        .as_ref()
-        .context("profile is required before sharing")?
-        .app_key_pubkey
-        .clone();
-    let folder = config.shared_folder(share_id).context("Share missing")?;
-    anyhow::ensure!(
-        crate::shared_folder_app_key_can_admin(folder, &admin),
-        "Only people who manage this folder can make links to it"
-    );
-    let mut store = crate::share_join::ShareJoinStore::load(config_dir)?;
-    // A crash after disabling a link can leave the retired secret in the
-    // sidecar. Never reuse it on explicit re-creation.
-    store.links.retain(|link| {
-        !link.guest
-            || link.share_id != share_id
-            || (link.v == 2 && crate::guest_room::matches_link(&folder.access, link))
-            || config.guest_access.get(&share_id).is_some_and(|access| {
-                link.pubkey()
-                    .is_ok_and(|key| access.active.contains_key(&key))
-            })
-    });
-    if comment {
-        let item = folder
-            .guest_room
-            .item
-            .as_deref()
-            .or_else(|| folder.source_path.rsplit('/').next())
-            .unwrap_or_default();
-        anyhow::ensure!(
-            crate::link_shares::is_document_folder_name(item)
-                && !item.to_ascii_lowercase().ends_with(".irisform"),
-            "Comment links are available for documents, sheets and slides"
-        );
-    }
-    let (link, created) = store.link_for(folder, &admin, role, comment)?;
-    if link.guest && link.v == 1 {
-        config
-            .guest_access
-            .entry(share_id)
-            .or_default()
-            .active
-            .insert(link.pubkey()?, role);
-    }
-    if link.v == 2 {
-        let signer = crate::AppKey::load(key_path_in(config_dir))?;
-        let folder = config
-            .shared_folders
-            .iter_mut()
-            .find(|f| f.share_id == share_id)
-            .context("Share missing")?;
-        crate::guest_room::enable(folder, signer.keys(), &link, now)?;
-    }
-    if created {
-        store.save(config_dir)?;
-    }
-    Ok(ShareActionMetadata {
-        share_id: Some(share_id),
-        role: Some(role),
-        share_join_link: Some(link.url()),
-        ..ShareActionMetadata::default()
-    })
 }
 
 fn revoke_share_member_action(

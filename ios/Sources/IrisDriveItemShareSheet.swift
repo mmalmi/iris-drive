@@ -18,6 +18,19 @@ private func irisDriveBrowserShareRemoveJoinLink(
     _ path: UnsafePointer<CChar>, _ role: UnsafePointer<CChar>
 ) -> UnsafeMutablePointer<CChar>?
 
+@_silgen_name("iris_drive_browser_share_remove_join_link_keeping_json")
+private func irisDriveBrowserShareRemoveJoinLinkKeeping(
+    _ directory: UnsafePointer<CChar>, _ profile: UnsafePointer<CChar>,
+    _ path: UnsafePointer<CChar>, _ role: UnsafePointer<CChar>,
+    _ keepContributorsJson: UnsafePointer<CChar>
+) -> UnsafeMutablePointer<CChar>?
+
+@_silgen_name("iris_drive_browser_share_promote_link_contributor_json")
+private func irisDriveBrowserSharePromoteLinkContributor(
+    _ directory: UnsafePointer<CChar>, _ profile: UnsafePointer<CChar>,
+    _ path: UnsafePointer<CChar>, _ contributorProfileId: UnsafePointer<CChar>
+) -> UnsafeMutablePointer<CChar>?
+
 @_silgen_name("iris_drive_browser_share_disable_join_links_json")
 private func irisDriveBrowserShareDisableJoinLinks(
     _ directory: UnsafePointer<CChar>, _ profile: UnsafePointer<CChar>, _ path: UnsafePointer<CChar>
@@ -77,6 +90,20 @@ struct DriveShareMember: Decodable, Identifiable, Equatable {
     }
 }
 
+struct DriveShareLinkContributor: Decodable, Identifiable, Equatable {
+    let profileId: String
+    let displayName: String
+    let npub: String
+
+    var id: String { profileId }
+
+    enum CodingKeys: String, CodingKey {
+        case npub
+        case profileId = "profile_id"
+        case displayName = "display_name"
+    }
+}
+
 struct DriveItemShareInfo: Decodable, Equatable {
     let path: String
     let displayName: String
@@ -93,6 +120,7 @@ struct DriveItemShareInfo: Decodable, Equatable {
     let joinLinkReader: String?
     let joinLinkCommenter: String?
     let members: [DriveShareMember]
+    let linkContributors: [DriveShareLinkContributor]
     let canSetLinkAccess: Bool
     let linkAccess: String
     let linkUrl: String?
@@ -115,6 +143,7 @@ struct DriveItemShareInfo: Decodable, Equatable {
         case joinLinkEditor = "join_link_editor"
         case joinLinkReader = "join_link_reader"
         case joinLinkCommenter = "join_link_commenter"
+        case linkContributors = "link_contributors"
         case canSetLinkAccess = "can_set_link_access"
         case linkAccess = "link_access"
         case linkUrl = "link_url"
@@ -151,8 +180,22 @@ struct DriveShareService {
         return (res.url ?? "", res.shareInfo)
     }
 
-    func removeJoinLink(path: String, role: String) throws -> DriveItemShareInfo {
-        let res: ShareInfoEnvelope = try decode(irisDriveBrowserShareRemoveJoinLink(directory, profile, path, role))
+    func removeJoinLink(path: String, role: String, keepContributors: [String] = []) throws -> DriveItemShareInfo {
+        if keepContributors.isEmpty {
+            let res: ShareInfoEnvelope = try decode(irisDriveBrowserShareRemoveJoinLink(directory, profile, path, role))
+            return res.shareInfo
+        }
+        let encoded = String(data: try JSONEncoder().encode(keepContributors), encoding: .utf8) ?? "[]"
+        let res: ShareInfoEnvelope = try decode(
+            irisDriveBrowserShareRemoveJoinLinkKeeping(directory, profile, path, role, encoded)
+        )
+        return res.shareInfo
+    }
+
+    func promoteLinkContributor(path: String, contributorProfileId: String) throws -> DriveItemShareInfo {
+        let res: ShareInfoEnvelope = try decode(
+            irisDriveBrowserSharePromoteLinkContributor(directory, profile, path, contributorProfileId)
+        )
         return res.shareInfo
     }
 
@@ -214,6 +257,7 @@ struct IrisDriveItemShareSheet: View {
     @State private var personKey = ""
     @State private var personRole = "editor"
     @State private var confirmingPublic = false
+    @State private var confirmingRemoveEditLink = false
     @State private var publishedCopyLink: String?
 
     private enum ShareTab: String, CaseIterable {
@@ -303,6 +347,19 @@ struct IrisDriveItemShareSheet: View {
             } message: {
                 Text("Anyone can find and open this item without a secret link.")
             }
+            .confirmationDialog("Remove edit link?", isPresented: $confirmingRemoveEditLink) {
+                let contributors = info?.linkContributors ?? []
+                Button("Remove link & keep as editors") {
+                    Task { await removeJoinLink(keepContributors: contributors.map(\.profileId)) }
+                }
+                Button("Remove link only", role: .destructive) {
+                    Task { await removeJoinLink(keepContributors: []) }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                let names = (info?.linkContributors ?? []).map(\.displayName).joined(separator: ", ")
+                Text("\(names) edited via this link. Keep them as permanent editors after removing the link?")
+            }
         }
     }
 
@@ -359,7 +416,11 @@ struct IrisDriveItemShareSheet: View {
 
                 if activeLink != nil {
                     Button("Remove link", role: .destructive) {
-                        Task { await removeJoinLink() }
+                        if joinRole == "editor" && !info.linkContributors.isEmpty {
+                            confirmingRemoveEditLink = true
+                        } else {
+                            Task { await removeJoinLink() }
+                        }
                     }
                 }
             } header: {
@@ -386,6 +447,29 @@ struct IrisDriveItemShareSheet: View {
                 }
                 .disabled(personKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .accessibilityIdentifier("itemShareAddPersonButton")
+            }
+        }
+
+        if info.canAdmin && !info.linkContributors.isEmpty {
+            Section("Edited via link") {
+                ForEach(info.linkContributors) { contributor in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(contributor.displayName)
+                            if !contributor.npub.isEmpty {
+                                Text(shortKey(contributor.npub))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer()
+                        Button("Make editor") {
+                            Task { await promoteContributor(contributor) }
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+                }
             }
         }
 
@@ -576,14 +660,26 @@ struct IrisDriveItemShareSheet: View {
         busyMessage = nil
     }
 
-    @MainActor private func removeJoinLink() async {
+    @MainActor private func removeJoinLink(keepContributors: [String] = []) async {
         let svc = service
         let targetPath = path
         let selectedRole = joinRole
         await runAction("Removing link…") {
-            try svc.removeJoinLink(path: targetPath, role: selectedRole)
+            try svc.removeJoinLink(path: targetPath, role: selectedRole, keepContributors: keepContributors)
         }
-        if errorMessage == nil { statusMessage = "Link removed" }
+        if errorMessage == nil {
+            statusMessage = keepContributors.isEmpty ? "Link removed" : "Link removed; editors kept"
+        }
+    }
+
+    @MainActor private func promoteContributor(_ contributor: DriveShareLinkContributor) async {
+        let svc = service
+        let targetPath = path
+        let contributorId = contributor.profileId
+        await runAction("Adding editor…") {
+            try svc.promoteLinkContributor(path: targetPath, contributorProfileId: contributorId)
+        }
+        if errorMessage == nil { statusMessage = "\(contributor.displayName) is now an editor" }
     }
 
     @MainActor private func addPerson() async {

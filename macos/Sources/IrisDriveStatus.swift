@@ -363,6 +363,7 @@ struct IrisDriveShareStatus: Identifiable, Equatable {
     let participantCount: Int
     let appKeyCount: Int
     let members: [IrisDriveShareMemberStatus]
+    let linkContributors: [IrisDriveLinkContributorStatus]
     let pendingInvites: [IrisDrivePendingShareInviteStatus]
     let shortcutPaths: [String]
     let owned: Bool
@@ -392,12 +393,33 @@ struct IrisDriveShareStatus: Identifiable, Equatable {
         members =
             (json["members"] as? [[String: Any]] ?? [])
             .map(IrisDriveShareMemberStatus.init(json:))
+        linkContributors =
+            (json["link_contributors"] as? [[String: Any]] ?? [])
+            .map(IrisDriveLinkContributorStatus.init(json:))
         pendingInvites =
             (json["pending_invites"] as? [[String: Any]] ?? [])
             .map(IrisDrivePendingShareInviteStatus.init(json:))
         shortcutPaths = json["shortcut_paths"] as? [String] ?? []
         owned = json["owned"] as? Bool ?? false
         location = json["location"] as? String ?? ""
+    }
+}
+
+struct IrisDriveLinkContributorStatus: Identifiable, Equatable {
+    let id: String
+    let profileId: String
+    let name: String
+    let displayName: String
+    let representativeNpub: String
+
+    init(json: [String: Any]) {
+        profileId = json["profile_id"] as? String ?? UUID().uuidString
+        id = profileId
+        let rawName = (json["name"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawDisplay = (json["display_name"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        name = rawName.isEmpty ? (rawDisplay.isEmpty ? "Someone" : rawDisplay) : rawName
+        displayName = rawDisplay.isEmpty ? name : rawDisplay
+        representativeNpub = json["representative_npub"] as? String ?? ""
     }
 }
 

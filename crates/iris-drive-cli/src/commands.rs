@@ -413,6 +413,20 @@ pub(crate) enum SharesCmd {
         /// Remove all link permissions for this share.
         #[arg(long)]
         disable: bool,
+        /// When removing an edit link, keep all verified link contributors as permanent editors.
+        #[arg(long = "keep-editors")]
+        keep_editors: bool,
+        /// When removing an edit link, keep specific verified contributor profile UUID(s) as permanent editors.
+        #[arg(long = "keep-contributor")]
+        keep_contributor: Vec<String>,
+    },
+    /// Promote a verified edit-link contributor into a permanent direct editor.
+    #[command(name = "promote-contributor")]
+    PromoteContributor {
+        /// Share UUID.
+        share_id: String,
+        /// Contributor `NostrIdentity` UUID.
+        profile_id: String,
     },
     /// Revoke one `NostrIdentity` member from a share and rotate the share key.
     Revoke {

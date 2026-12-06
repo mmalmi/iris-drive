@@ -25,29 +25,24 @@ async fn run_share_action(
 ) -> Result<ShareActionResult> {
     action = action.normalized();
     if let ShareAction::JoinShareLink { .. } = &action {
-        let offline = matches!(&action,ShareAction::JoinShareLink{link} if crate::share_join::ShareJoinLink::parse(link).is_ok_and(|l|l.v==2));
         let result = {
             let _lock = crate::config_lock::ConfigMutationLock::acquire(config_dir).await?;
             dispatch_share_action(config_dir, action, now_seconds)?
         };
-        if offline {
-            let config = AppConfig::load_or_default(config_path_in(config_dir))?;
-            if !config.relays.is_empty() {
-                let client = crate::relay_sync::connect(&config.relays).await?;
-                let outcome = open_link_content(
-                    config_dir,
-                    &client,
-                    result.share_id.context("Missing share")?,
-                )
-                .await;
-                crate::relay_sync::shutdown_client(&client).await;
-                outcome?;
-                let mut joined = share_action_state(config_dir)?;
-                joined.share_id = result.share_id;
-                return Ok(joined);
-            }
-        } else {
-            publish_share_join_requests(config_dir).await;
+        let config = AppConfig::load_or_default(config_path_in(config_dir))?;
+        if !config.relays.is_empty() {
+            let client = crate::relay_sync::connect(&config.relays).await?;
+            let outcome = open_link_content(
+                config_dir,
+                &client,
+                result.share_id.context("Missing share")?,
+            )
+            .await;
+            crate::relay_sync::shutdown_client(&client).await;
+            outcome?;
+            let mut joined = share_action_state(config_dir)?;
+            joined.share_id = result.share_id;
+            return Ok(joined);
         }
         return Ok(result);
     }
@@ -86,7 +81,8 @@ async fn run_share_action(
         | ShareAction::CreateCommentLink { share_id }
         | ShareAction::RemoveShareJoinLink { share_id, .. }
         | ShareAction::RemoveCommentLink { share_id }
-        | ShareAction::DisableShareJoinLinks { share_id }
+        | ShareAction::DisableShareJoinLinks { share_id, .. }
+        | ShareAction::PromoteLinkContributor { share_id, .. }
         | ShareAction::RevokeShareMember { share_id, .. }
         | ShareAction::SetShareMemberRole { share_id, .. } => Some(*share_id),
         _ => None,
@@ -195,6 +191,7 @@ async fn run_share_action(
         ShareAction::RemoveShareJoinLink { .. }
             | ShareAction::RemoveCommentLink { .. }
             | ShareAction::DisableShareJoinLinks { .. }
+            | ShareAction::PromoteLinkContributor { .. }
     ) || checkpoint
         .and_then(|id| config.shared_folder(id))
         .is_some_and(|folder| {
@@ -324,27 +321,13 @@ pub fn dispatch_share_action_with_content_blocking(
     .map_err(|_| anyhow::anyhow!("Share action failed"))?
 }
 
-/// Send this device's join requests without waiting on any relay's answer:
-/// the request is kept, and Drive sends it again until the folder lets it in.
-async fn publish_share_join_requests(config_dir: &Path) {
-    let Ok(config) = AppConfig::load_or_default(config_path_in(config_dir)) else {
-        return;
-    };
-    let Ok(client) = crate::relay_sync::connect(&config.relays).await else {
-        return;
-    };
-    let _ = tokio::time::timeout(
-        std::time::Duration::from_secs(5),
-        crate::share_join::publish_pending_share_join_requests(&client, config_dir),
-    )
-    .await;
-    crate::relay_sync::shutdown_client(&client).await;
-}
-
 async fn publish_share_content(config_dir: &Path, share_id: NostrIdentityId) -> Result<()> {
     let config = AppConfig::load_or_default(config_path_in(config_dir))?;
     let client = crate::relay_sync::connect(&config.relays).await?;
     let outcome = publish_share_content_to(config_dir, share_id, &client).await;
+    if outcome.is_ok() {
+        let _ = crate::share_added::publish_share_added_notices(&client, config_dir).await;
+    }
     crate::relay_sync::shutdown_client(&client).await;
     outcome
 }

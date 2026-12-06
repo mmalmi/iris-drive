@@ -266,6 +266,7 @@ pub(crate) async fn apply_one_event(
                 sync.refresh_authorized_peers_from_config_dir(config_dir)
                     .await;
             }
+            enqueue_pending_root_sync_followups(config_dir, fips_blocks, mount_refresh, daemon_tasks, "share_access_snapshot");
             return Ok(EventApplyOutcome::Changed);
         }
         return Ok(EventApplyOutcome::Unchanged);

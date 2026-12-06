@@ -904,8 +904,8 @@ pub fn active_join_link_share_ids(
         .links
         .iter()
         .filter(|l| {
-            l.v == 1
-                || config
+            l.v == 2
+                && config
                     .shared_folder(l.share_id)
                     .is_some_and(|f| crate::guest_room::matches_link(&f.access, l))
         })

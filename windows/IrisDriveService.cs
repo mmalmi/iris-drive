@@ -400,21 +400,19 @@ public sealed partial class IrisDriveService
             });
     }
 
-    public Task RemoveShareJoinLinkAsync(string shareId, string role)
+    public Task RemoveShareJoinLinkAsync(string shareId, string role, IEnumerable<string>? keepContributors = null)
     {
-        if (string.IsNullOrWhiteSpace(shareId))
-        {
-            throw new InvalidOperationException("Share is required.");
-        }
-
-        return DispatchNativeActionAsync(
-            new Dictionary<string, object>
-            {
-                ["type"] = "remove_share_join_link",
-                ["role"] = role,
-                ["share_id"] = shareId.Trim(),
-            });
+        if (string.IsNullOrWhiteSpace(shareId)) throw new InvalidOperationException("Share is required.");
+        var action = new Dictionary<string, object> { ["type"] = "remove_share_join_link", ["role"] = role, ["share_id"] = shareId.Trim() };
+        var keep = keepContributors?.Where(id => !string.IsNullOrWhiteSpace(id)).Select(id => id.Trim()).ToArray();
+        if (keep is { Length: > 0 }) action["keep_contributors"] = keep;
+        return DispatchNativeActionAsync(action);
     }
+
+    public Task PromoteLinkContributorAsync(string shareId, string profileId) =>
+        string.IsNullOrWhiteSpace(shareId) || string.IsNullOrWhiteSpace(profileId)
+            ? throw new InvalidOperationException("Share and contributor are required.")
+            : DispatchNativeActionAsync(new Dictionary<string, object> { ["type"] = "promote_link_contributor", ["share_id"] = shareId.Trim(), ["profile_id"] = profileId.Trim() });
 
     public Task AddShareShortcutAsync(string shareId)
     {

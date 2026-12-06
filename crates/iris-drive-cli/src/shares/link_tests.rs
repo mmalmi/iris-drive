@@ -132,6 +132,8 @@ fn disabled_links_let_nobody_else_in() {
         "editor",
         false,
         true,
+        false,
+        &[],
     )
     .unwrap();
 

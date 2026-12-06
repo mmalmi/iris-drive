@@ -665,6 +665,7 @@ impl NativeAppRuntime {
             | NativeAppAction::GetShareJoinLink { .. }
             | NativeAppAction::RemoveShareJoinLink { .. }
             | NativeAppAction::DisableShareJoinLinks { .. }
+            | NativeAppAction::PromoteLinkContributor { .. }
             | NativeAppAction::CancelShareJoin { .. }
             | NativeAppAction::RepairShareWraps { .. }) => self.dispatch_share_action(share_action),
             NativeAppAction::ExportShareRecipientEvidence { display_name } => {
@@ -3685,6 +3686,7 @@ fn ui_shares_for_config(config: &AppConfig, current_app_pubkey: &str) -> Vec<UiS
         participant_count: share.participant_count as u64,
         app_key_count: share.app_key_count as u64,
         members: crate::share_members::ui_share_members(share.members, you.as_ref()),
+        link_contributors: crate::share_members::ui_link_contributors(share.link_contributors),
         pending_invites: share
             .pending_invites
             .into_iter()

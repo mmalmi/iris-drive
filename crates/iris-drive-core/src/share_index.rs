@@ -117,18 +117,20 @@ impl ShareIndexEntry {
         }
     }
 
-    /// The join link the profile used, rebuilt for a device that never saw it.
+    /// The v2 join link the profile used, rebuilt for another device of the profile.
     #[must_use]
     pub fn link(&self) -> Option<ShareJoinLink> {
+        if self.link_version != Some(2) {
+            return None;
+        }
         Some(ShareJoinLink {
-            v: self.link_version.unwrap_or(1),
+            v: 2,
             share_id: self.share_id,
             owner_profile_id: self.owner_profile_id,
             admin: self.admin.clone(),
             name: self.name.clone(),
             role: self.role,
-            // Only the issuer decides whether an admission is link-dependent.
-            guest: self.link_version == Some(2),
+            guest: true,
             comment: self.comment,
             key: self.link_key.clone()?,
             doc: self.link_item.clone(),

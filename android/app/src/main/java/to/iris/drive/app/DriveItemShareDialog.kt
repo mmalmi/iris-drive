@@ -44,6 +44,7 @@ import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import to.iris.drive.app.core.NativeCore
 
@@ -56,6 +57,12 @@ internal data class DriveShareMemberInfo(
     val isSelf: Boolean,
     val canChangeRole: Boolean,
     val canRevoke: Boolean,
+)
+
+internal data class DriveShareLinkContributorInfo(
+    val profileId: String,
+    val displayName: String,
+    val npub: String,
 )
 
 internal data class DriveItemShareInfo(
@@ -73,6 +80,7 @@ internal data class DriveItemShareInfo(
     val joinLinkReader: String?,
     val joinLinkCommenter: String?,
     val members: List<DriveShareMemberInfo>,
+    val linkContributors: List<DriveShareLinkContributorInfo>,
     val canSetLinkAccess: Boolean,
     val linkAccess: String,
     val linkUrl: String?,
@@ -91,10 +99,28 @@ internal class DriveShareClient(val directory: String, val profileId: String) {
         return obj.optString("url") to parseInfo(obj.getJSONObject("share_info"))
     }
 
-    fun removeJoinLink(path: String, role: String): DriveItemShareInfo =
+    fun removeJoinLink(path: String, role: String, keepContributors: List<String> = emptyList()): DriveItemShareInfo =
         parseInfo(
-            checked(NativeCore.browserShareRemoveJoinLinkJson(directory, profileId, path, role))
-                .getJSONObject("share_info"),
+            checked(
+                if (keepContributors.isEmpty()) {
+                    NativeCore.browserShareRemoveJoinLinkJson(directory, profileId, path, role)
+                } else {
+                    NativeCore.browserShareRemoveJoinLinkKeepingJson(
+                        directory,
+                        profileId,
+                        path,
+                        role,
+                        JSONArray(keepContributors).toString(),
+                    )
+                },
+            ).getJSONObject("share_info"),
+        )
+
+    fun promoteLinkContributor(path: String, contributorProfileId: String): DriveItemShareInfo =
+        parseInfo(
+            checked(
+                NativeCore.browserSharePromoteLinkContributorJson(directory, profileId, path, contributorProfileId),
+            ).getJSONObject("share_info"),
         )
 
     fun addPerson(path: String, pubkey: String, role: String, displayName: String = ""): DriveItemShareInfo =
@@ -153,6 +179,21 @@ internal class DriveShareClient(val directory: String, val profileId: String) {
                 }
             }
         }
+        val contributorsJson = obj.optJSONArray("link_contributors")
+        val linkContributors = buildList {
+            if (contributorsJson != null) {
+                for (i in 0 until contributorsJson.length()) {
+                    val c = contributorsJson.getJSONObject(i)
+                    add(
+                        DriveShareLinkContributorInfo(
+                            profileId = c.getString("profile_id"),
+                            displayName = c.optString("display_name", "Someone"),
+                            npub = c.optString("npub"),
+                        ),
+                    )
+                }
+            }
+        }
         return DriveItemShareInfo(
             path = obj.getString("path"),
             displayName = obj.optString("display_name"),
@@ -168,6 +209,7 @@ internal class DriveShareClient(val directory: String, val profileId: String) {
             joinLinkReader = optNullable(obj, "join_link_reader"),
             joinLinkCommenter = optNullable(obj, "join_link_commenter"),
             members = members,
+            linkContributors = linkContributors,
             canSetLinkAccess = obj.optBoolean("can_set_link_access"),
             linkAccess = obj.optString("link_access", "off"),
             linkUrl = optNullable(obj, "link_url"),
@@ -201,6 +243,7 @@ internal fun DriveItemShareDialog(
     var personKey by remember(path) { mutableStateOf("") }
     var personRole by remember(path) { mutableStateOf("editor") }
     var confirmPublic by remember { mutableStateOf(false) }
+    var confirmRemoveEditLink by remember { mutableStateOf(false) }
     var publishedCopyUrl by remember(path) { mutableStateOf<String?>(null) }
 
     fun shareText(url: String) {
@@ -236,6 +279,40 @@ internal fun DriveItemShareDialog(
         } finally {
             loading = false
         }
+    }
+
+    if (confirmRemoveEditLink) {
+        val contributors = info?.linkContributors.orEmpty()
+        val names = contributors.joinToString(", ") { it.displayName }
+        AlertDialog(
+            onDismissRequest = { confirmRemoveEditLink = false },
+            title = { Text("Remove edit link?") },
+            text = {
+                Text(
+                    "$names edited via this link. Keep them as permanent editors after removing the link?",
+                    color = Muted,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmRemoveEditLink = false
+                    runAction("Removing link…", onSuccess = {
+                        statusMessage = "Link removed; editors kept"
+                    }) { client.removeJoinLink(path, "editor", contributors.map { it.profileId }) }
+                }) { Text("Keep as editors") }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { confirmRemoveEditLink = false }) { Text("Cancel") }
+                    TextButton(onClick = {
+                        confirmRemoveEditLink = false
+                        runAction("Removing link…", onSuccess = {
+                            statusMessage = "Link removed"
+                        }) { client.removeJoinLink(path, "editor") }
+                    }) { Text("Remove only", color = Danger) }
+                }
+            },
+        )
     }
 
     if (confirmPublic) {
@@ -364,9 +441,13 @@ internal fun DriveItemShareDialog(
                             if (activeJoin != null) {
                                 TextButton(
                                     onClick = {
-                                        runAction("Removing link…", onSuccess = {
-                                            statusMessage = "Link removed"
-                                        }) { client.removeJoinLink(path, joinRole) }
+                                        if (joinRole == "editor" && loaded.linkContributors.isNotEmpty()) {
+                                            confirmRemoveEditLink = true
+                                        } else {
+                                            runAction("Removing link…", onSuccess = {
+                                                statusMessage = "Link removed"
+                                            }) { client.removeJoinLink(path, joinRole) }
+                                        }
                                     },
                                     enabled = busyLabel == null,
                                 ) { Text("Remove link", color = Danger) }
@@ -401,6 +482,33 @@ internal fun DriveItemShareDialog(
                                 enabled = personKey.isNotBlank() && busyLabel == null,
                                 modifier = Modifier.testTag("itemShareAddPersonButton"),
                             ) { Text("Add person") }
+                        }
+
+                        if (loaded.canAdmin && loaded.linkContributors.isNotEmpty()) {
+                            HorizontalDivider()
+                            Text("Edited via link", fontWeight = FontWeight.SemiBold)
+                            loaded.linkContributors.forEach { contributor ->
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(contributor.displayName)
+                                        if (contributor.npub.isNotBlank()) {
+                                            Text(
+                                                contributor.npub.take(14) + "…",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = Muted,
+                                            )
+                                        }
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            runAction("Adding editor…", onSuccess = {
+                                                statusMessage = "${contributor.displayName} is now an editor"
+                                            }) { client.promoteLinkContributor(path, contributor.profileId) }
+                                        },
+                                        enabled = busyLabel == null,
+                                    ) { Text("Make editor") }
+                                }
+                            }
                         }
 
                         if (loaded.members.isNotEmpty()) {

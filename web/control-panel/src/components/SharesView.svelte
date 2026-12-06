@@ -20,6 +20,7 @@
   let joinLink = $state('');
   let activeShareLink = $state('');
   let activeShareName = $state('');
+  let confirmingRemoveShareId = $state('');
 
   $effect(() => {
     if (!selectedFolder && ui.shareable_folders.length) {
@@ -63,6 +64,23 @@
 
   async function handleCopy(text: string, label: string) {
     if (await copyText(text)) onNotice(`${label} copied.`);
+  }
+
+  async function handleRemoveLink(
+    shareId: string,
+    role: 'reader' | 'commenter' | 'editor',
+    keepContributors: string[] = [],
+  ) {
+    confirmingRemoveShareId = '';
+    await onAction(
+      {
+        type: 'remove_share_join_link',
+        share_id: shareId,
+        role,
+        ...(keepContributors.length ? { keep_contributors: keepContributors } : {}),
+      },
+      keepContributors.length ? 'Edit link removed; contributors kept as editors.' : 'Link removed.',
+    );
   }
 </script>
 
@@ -190,9 +208,20 @@
             <div class="row">
               {#if share.can_admin}
                 {@const form = share.location.toLowerCase().endsWith('.irisform')}
+                {@const contributors = share.link_contributors ?? []}
                 {#snippet permission(role: 'reader' | 'commenter' | 'editor', label: string)}
                   <button class="btn sm" disabled={busy} onclick={() => handleCreateLink(share.share_id, share.display_name, role)}>{label} link</button>
-                  <button class="btn sm" disabled={busy} onclick={() => onAction({type: 'remove_share_join_link', share_id:share.share_id, role}, 'Link removed.')}>Remove {label.toLowerCase()} link</button>
+                  <button
+                    class="btn sm"
+                    disabled={busy}
+                    onclick={() => {
+                      if (role === 'editor' && contributors.length > 0) {
+                        confirmingRemoveShareId = share.share_id;
+                      } else {
+                        void handleRemoveLink(share.share_id, role);
+                      }
+                    }}
+                  >Remove {label.toLowerCase()} link</button>
                 {/snippet}
                 {@render permission('reader', form ? 'Response' : 'View')}
                 {#if form}
@@ -250,6 +279,68 @@
               {/if}
             </div>
           </div>
+
+          {#if share.can_admin && confirmingRemoveShareId === share.share_id && (share.link_contributors?.length ?? 0) > 0}
+            {@const contributors = share.link_contributors ?? []}
+            <div class="stack" style="margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border);">
+              <div class="muted">
+                Keep {contributors.map((c) => c.name || c.display_name).join(', ')} as permanent editor{contributors.length === 1 ? '' : 's'} after removing the edit link?
+              </div>
+              <div class="row">
+                <button
+                  class="btn sm primary"
+                  disabled={busy}
+                  onclick={() =>
+                    handleRemoveLink(
+                      share.share_id,
+                      'editor',
+                      contributors.map((c) => c.profile_id),
+                    )}
+                >
+                  Remove link &amp; keep as editor{contributors.length === 1 ? '' : 's'}
+                </button>
+                <button
+                  class="btn sm danger"
+                  disabled={busy}
+                  onclick={() => handleRemoveLink(share.share_id, 'editor')}
+                >
+                  Remove link only
+                </button>
+                <button class="btn sm" disabled={busy} onclick={() => (confirmingRemoveShareId = '')}>
+                  Cancel
+                </button>
+              </div>
+            </div>
+          {/if}
+
+          {#if share.can_admin && (share.link_contributors?.length ?? 0) > 0}
+            <div class="stack" style="margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border);">
+              <div class="muted" style="font-size: 0.85em;">Edited via link</div>
+              {#each share.link_contributors ?? [] as contributor (contributor.profile_id)}
+                <div class="row" style="justify-content: space-between;">
+                  <div class="muted">
+                    <strong style="color: var(--text);">{contributor.name || contributor.display_name}</strong>
+                    · Edited via link
+                  </div>
+                  <button
+                    class="btn sm"
+                    disabled={busy}
+                    onclick={() =>
+                      onAction(
+                        {
+                          type: 'promote_link_contributor',
+                          share_id: share.share_id,
+                          profile_id: contributor.profile_id,
+                        },
+                        `Made ${contributor.name || contributor.display_name} an editor.`,
+                      )}
+                  >
+                    Make editor
+                  </button>
+                </div>
+              {/each}
+            </div>
+          {/if}
 
           {#if share.members.length}
             <div class="stack" style="margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border);">

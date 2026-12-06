@@ -45,11 +45,30 @@ extension AppDelegate {
         }
     }
 
-    func removeShareLink(shareId: String, role: String, completion: @escaping (Bool) -> Void) {
+    func removeShareLink(
+        shareId: String,
+        role: String,
+        keepContributors: [String] = [],
+        completion: @escaping (Bool) -> Void
+    ) {
+        var action: [String: Any] = ["type": "remove_share_join_link", "share_id": shareId, "role": role]
+        if !keepContributors.isEmpty {
+            action["keep_contributors"] = keepContributors
+        }
         dispatchNativeAction(
-            ["type": "remove_share_join_link", "share_id": shareId, "role": role],
+            action,
             progress: "Removing link",
-            success: "Link removed",
+            success: keepContributors.isEmpty ? "Link removed" : "Link removed; editors kept",
+            completion: { completion(true) },
+            failure: { _ in completion(false) }
+        )
+    }
+
+    func promoteLinkContributor(shareId: String, profileId: String, completion: @escaping (Bool) -> Void) {
+        dispatchNativeAction(
+            ["type": "promote_link_contributor", "share_id": shareId, "profile_id": profileId],
+            progress: "Adding editor",
+            success: "Editor added",
             completion: { completion(true) },
             failure: { _ in completion(false) }
         )
@@ -155,6 +174,11 @@ struct InviteShareMemberSheet: View {
     @State private var role = "reader"
     @State private var link = ""
     @State private var loading = false
+    @State private var confirmingRemoveEditLink = false
+
+    private var liveShare: IrisDriveShareStatus {
+        status.shares.first(where: { $0.shareId == share.shareId }) ?? share
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -199,16 +223,42 @@ struct InviteShareMemberSheet: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            if share.members.count > 1 {
+            if liveShare.members.count > 1 {
                 Text(shareSheetPeople)
                     .font(.callout)
             }
+            if liveShare.canAdmin && !liveShare.linkContributors.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Edited via link")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    ForEach(liveShare.linkContributors) { contributor in
+                        HStack {
+                            Text(contributor.name)
+                                .font(.callout)
+                            Spacer()
+                            Button("Make editor") {
+                                loading = true
+                                controller.promoteLinkContributor(
+                                    shareId: liveShare.shareId,
+                                    profileId: contributor.profileId
+                                ) { _ in
+                                    loading = false
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .disabled(loading)
+                        }
+                    }
+                }
+            }
             HStack {
                 Button(role: .destructive) {
-                    loading = true
-                    controller.removeShareLink(shareId: share.shareId, role: role) { removed in
-                        if removed { link = "" }
-                        loading = false
+                    if role == "editor" && !liveShare.linkContributors.isEmpty {
+                        confirmingRemoveEditLink = true
+                    } else {
+                        performRemoveLink(keepContributors: [])
                     }
                 } label: {
                     Text("Remove link")
@@ -228,6 +278,30 @@ struct InviteShareMemberSheet: View {
         .frame(width: 420)
         .onAppear { refreshLink() }
         .onChange(of: role) { _, _ in refreshLink() }
+        .confirmationDialog("Remove edit link?", isPresented: $confirmingRemoveEditLink) {
+            Button("Remove link & keep as editors") {
+                performRemoveLink(keepContributors: liveShare.linkContributors.map(\.profileId))
+            }
+            Button("Remove link only", role: .destructive) {
+                performRemoveLink(keepContributors: [])
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            let names = liveShare.linkContributors.map(\.name).joined(separator: ", ")
+            Text("\(names) edited via this link. Keep them as permanent editors after removing the link?")
+        }
+    }
+
+    private func performRemoveLink(keepContributors: [String]) {
+        loading = true
+        controller.removeShareLink(
+            shareId: liveShare.shareId,
+            role: role,
+            keepContributors: keepContributors
+        ) { removed in
+            if removed { link = "" }
+            loading = false
+        }
     }
 
     private var shareSheetName: String {
@@ -236,7 +310,7 @@ struct InviteShareMemberSheet: View {
     }
 
     private var shareSheetPeople: String {
-        let names = share.members
+        let names = liveShare.members
             .filter { $0.status != "revoked" && $0.profileId != status.profileId }
             .map { $0.displayName.isEmpty ? "Someone" : $0.displayName }
         return names.isEmpty ? "" : "Shared with " + names.joined(separator: ", ")

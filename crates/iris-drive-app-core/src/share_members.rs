@@ -1,9 +1,11 @@
 //! What a member row under a shared folder says, decided once here so every
 //! shell shows the same thing: the person's name, then their role.
 
-use iris_drive_core::{NostrIdentityId, ShareMemberStatus, SharedFolderMemberView};
+use iris_drive_core::{
+    LinkContributorView, NostrIdentityId, ShareMemberStatus, SharedFolderMemberView,
+};
 
-use crate::state::UiShareMember;
+use crate::state::{UiLinkContributor, UiShareMember};
 
 /// Shown for a member who has not given a name.
 const UNNAMED_MEMBER: &str = "Someone";
@@ -50,6 +52,24 @@ pub(crate) fn ui_share_member(
         can_revoke: member.can_revoke,
         can_change_role: member.can_change_role,
     }
+}
+
+pub(crate) fn ui_link_contributors(
+    contributors: Vec<LinkContributorView>,
+) -> Vec<UiLinkContributor> {
+    contributors
+        .into_iter()
+        .map(|contributor| UiLinkContributor {
+            name: given_name(contributor.name.as_deref())
+                .unwrap_or(UNNAMED_MEMBER)
+                .to_owned(),
+            profile_id: contributor.profile_id.to_string(),
+            display_name: contributor.display_name,
+            representative_npub: contributor.representative_npub,
+            app_key_count: contributor.app_key_count as u64,
+            seen_at: contributor.seen_at,
+        })
+        .collect()
 }
 
 fn member_name(member: &SharedFolderMemberView, you: Option<&You<'_>>) -> String {

@@ -231,14 +231,42 @@ impl NativeAppRuntime {
                 );
                 return Ok(result);
             }
-            NativeAppAction::RemoveShareJoinLink { share_id, role } => {
-                iris_drive_core::ShareAction::link_permission(share_id.parse()?, &role, true)?
+            NativeAppAction::RemoveShareJoinLink {
+                share_id,
+                role,
+                keep_contributors,
+            } => {
+                let keep = keep_contributors
+                    .iter()
+                    .map(|id| id.parse())
+                    .collect::<Result<Vec<_>, _>>()?;
+                iris_drive_core::ShareAction::link_permission_with_keep(
+                    share_id.parse()?,
+                    &role,
+                    true,
+                    keep,
+                )?
             }
-            NativeAppAction::DisableShareJoinLinks { share_id } => {
+            NativeAppAction::DisableShareJoinLinks {
+                share_id,
+                keep_contributors,
+            } => {
+                let keep = keep_contributors
+                    .iter()
+                    .map(|id| id.parse())
+                    .collect::<Result<Vec<_>, _>>()?;
                 iris_drive_core::ShareAction::DisableShareJoinLinks {
                     share_id: share_id.parse()?,
+                    keep_contributors: keep,
                 }
             }
+            NativeAppAction::PromoteLinkContributor {
+                share_id,
+                profile_id,
+            } => iris_drive_core::ShareAction::PromoteLinkContributor {
+                share_id: share_id.parse()?,
+                profile_id: profile_id.parse()?,
+            },
             _ => unreachable!("non-share action dispatched to share action handler"),
         };
         iris_drive_core::share_actions::dispatch_share_action_with_content_blocking(

@@ -58,6 +58,7 @@ struct ExactSharePeopleInfo {
     join_link_reader: Option<String>,
     join_link_commenter: Option<String>,
     members: Vec<Value>,
+    link_contributors: Vec<Value>,
 }
 
 fn exact_share_people_info(
@@ -97,6 +98,24 @@ fn exact_share_people_info(
             })
         })
         .collect();
+    let link_contributors = view
+        .link_contributors
+        .into_iter()
+        .map(|c| {
+            let name = c
+                .name
+                .as_deref()
+                .filter(|v| !v.trim().is_empty())
+                .unwrap_or("Someone");
+            json!({
+                "profile_id": c.profile_id.to_string(),
+                "display_name": name,
+                "npub": c.representative_npub,
+                "app_key_count": c.app_key_count,
+                "seen_at": c.seen_at,
+            })
+        })
+        .collect();
     ExactSharePeopleInfo {
         share_id: Some(folder.share_id.to_string()),
         can_admin,
@@ -104,6 +123,7 @@ fn exact_share_people_info(
         join_link_reader,
         join_link_commenter,
         members,
+        link_contributors,
     }
 }
 
@@ -156,17 +176,10 @@ async fn build_share_info(dir: &str, profile: &str, path: &str) -> Result<Value>
             join_link_reader: None,
             join_link_commenter: None,
             members: Vec::new(),
+            link_contributors: Vec::new(),
         },
         |(folder, _is_owner)| exact_share_people_info(folder, config, &join_store, profile_state),
     );
-    let ExactSharePeopleInfo {
-        share_id: share_id_str,
-        can_admin,
-        join_link_editor,
-        join_link_reader,
-        join_link_commenter,
-        members: members_json,
-    } = people;
 
     // General access (direct own record + effective inherited link)
     let can_set_link = can_set_link_access_at_provider_path(config, &path);
@@ -201,12 +214,13 @@ async fn build_share_info(dir: &str, profile: &str, path: &str) -> Result<Value>
         "access_detail": access.detail(),
         "can_share_people": can_share_people,
         "inside_shared_folder": inside_other_share.map(|(f, _, _)| f.display_name.clone()),
-        "share_id": share_id_str,
-        "can_admin": can_admin,
-        "join_link_editor": join_link_editor,
-        "join_link_reader": join_link_reader,
-        "join_link_commenter":join_link_commenter,
-        "members": members_json,
+        "share_id": people.share_id,
+        "can_admin": people.can_admin,
+        "join_link_editor": people.join_link_editor,
+        "join_link_reader": people.join_link_reader,
+        "join_link_commenter": people.join_link_commenter,
+        "members": people.members,
+        "link_contributors": people.link_contributors,
         "can_set_link_access": can_set_link,
         "link_access": own_access.as_str(),
         "link_url": own_url,
@@ -273,7 +287,7 @@ pub(crate) fn share_create_join_link_json(
 }
 
 pub(crate) fn share_disable_join_links_json(dir: &str, profile: &str, path: &str) -> Value {
-    share_remove_link_json(dir, profile, path, None)
+    share_remove_link_with_keep_json(dir, profile, path, None, &[])
 }
 
 pub(crate) fn share_remove_link_json(
@@ -281,6 +295,34 @@ pub(crate) fn share_remove_link_json(
     profile: &str,
     path: &str,
     role: Option<&str>,
+) -> Value {
+    share_remove_link_with_keep_json(dir, profile, path, role, &[])
+}
+
+pub(crate) fn share_remove_link_keeping_json(
+    dir: &str,
+    profile: &str,
+    path: &str,
+    role: Option<&str>,
+    keep_contributors_json: &str,
+) -> Value {
+    let parsed: Result<Vec<String>> = if keep_contributors_json.trim().is_empty() {
+        Ok(Vec::new())
+    } else {
+        serde_json::from_str(keep_contributors_json).context("invalid keep_contributors JSON")
+    };
+    match parsed {
+        Ok(keep) => share_remove_link_with_keep_json(dir, profile, path, role, &keep),
+        Err(error) => json!({"error": format!("{error:#}")}),
+    }
+}
+
+fn share_remove_link_with_keep_json(
+    dir: &str,
+    profile: &str,
+    path: &str,
+    role: Option<&str>,
+    keep_contributors: &[String],
 ) -> Value {
     let result = native_provider_runtime().and_then(|rt| {
         rt.block_on(async {
@@ -292,11 +334,51 @@ pub(crate) fn share_remove_link_json(
                 .context("Folder is not shared with people")?;
             ensure!(inner.is_empty(), "Manage links on the shared root folder");
             let share_id = folder.share_id;
+            let keep = keep_contributors
+                .iter()
+                .map(|id| id.parse())
+                .collect::<Result<Vec<NostrIdentityId>, _>>()?;
             dispatch_share_action_with_content(
                 dir_path,
                 match role {
-                    Some(role) => ShareAction::link_permission(share_id, role, true)?,
-                    None => ShareAction::DisableShareJoinLinks { share_id },
+                    Some(role) => ShareAction::link_permission_with_keep(share_id, role, true, keep)?,
+                    None => ShareAction::DisableShareJoinLinks {
+                        share_id,
+                        keep_contributors: keep,
+                    },
+                },
+                now_secs(),
+            )
+            .await?;
+            let info = build_share_info(dir, profile, &normalized).await?;
+            Ok(json!({"share_info": info}))
+        })
+    });
+    result.unwrap_or_else(|error| json!({"error": format!("{error:#}")}))
+}
+
+pub(crate) fn share_promote_link_contributor_json(
+    dir: &str,
+    profile: &str,
+    path: &str,
+    contributor_profile_id: &str,
+) -> Value {
+    let result = native_provider_runtime().and_then(|rt| {
+        rt.block_on(async {
+            let dir_path = Path::new(dir);
+            let normalized = normalize_provider_path(path)?;
+            let config = AppConfig::load_or_default(config_path_in(dir_path))?;
+            check_profile(&config, profile)?;
+            let (folder, _, inner) = share_covering_provider_path(&config, &normalized)
+                .context("Folder is not shared with people")?;
+            ensure!(inner.is_empty(), "Manage links on the shared root folder");
+            let share_id = folder.share_id;
+            let profile_id = contributor_profile_id.parse()?;
+            dispatch_share_action_with_content(
+                dir_path,
+                ShareAction::PromoteLinkContributor {
+                    share_id,
+                    profile_id,
                 },
                 now_secs(),
             )

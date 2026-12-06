@@ -520,6 +520,7 @@ fn guest_editor_upload_survives_removing_the_edit_link() {
         ShareAction::RemoveShareJoinLink {
             share_id,
             role: ShareRole::Editor,
+            keep_contributors: Vec::new(),
         },
     );
     sync(guest.path());
@@ -534,5 +535,135 @@ fn guest_editor_upload_survives_removing_the_edit_link() {
     assert_eq!(
         iris_drive_core::guest_room::held_role(folder, visitor),
         Some(ShareRole::Reader)
+    );
+}
+
+#[test]
+fn guest_editor_promoted_to_permanent_editor_when_removing_edit_link() {
+    let services = super::sharing_test_network::SharingTestServices::new();
+    let owner = tempdir().unwrap();
+    new_profile(owner.path(), "Owner");
+    services.prepare(owner.path());
+    cmd_shares_create(owner.path(), "Projects/Alpha", None).unwrap();
+    let share_id = only_share_id(owner.path());
+    let edit = join_link(owner.path(), share_id, ShareRole::Editor);
+
+    // Alice edits via the link; Bob opens the edit link without editing.
+    let alice = tempdir().unwrap();
+    new_profile(alice.path(), "Alice");
+    services.prepare(alice.path());
+    let alice_state = AppConfig::load_or_default(config_path_in(alice.path()))
+        .unwrap()
+        .profile
+        .unwrap();
+    let bob = tempdir().unwrap();
+    new_profile(bob.path(), "Bob");
+    services.prepare(bob.path());
+    let bob_state = AppConfig::load_or_default(config_path_in(bob.path()))
+        .unwrap()
+        .profile
+        .unwrap();
+
+    act(
+        alice.path(),
+        ShareAction::AcceptShareInvite {
+            invite: edit.clone(),
+        },
+    );
+    act(
+        bob.path(),
+        ShareAction::AcceptShareInvite { invite: edit },
+    );
+    sync(owner.path());
+    // Neither has published an edit yet -> zero link contributors exposed to owner.
+    let before_edit = iris_drive_core::share_action_state(owner.path()).unwrap();
+    assert_eq!(
+        before_edit
+            .shares
+            .iter()
+            .find(|s| s.share_id == share_id)
+            .unwrap()
+            .link_contributors
+            .len(),
+        0
+    );
+
+    // Alice writes and publishes an edit; Bob does not edit.
+    write_in_drive(alice.path(), "Alpha/Alice.txt", "Edited via link");
+    publish(alice.path());
+    sync(owner.path());
+    sync(bob.path());
+
+    // Owner sees ONLY Alice as a verified link contributor (Bob never edited).
+    let owner_state = iris_drive_core::share_action_state(owner.path()).unwrap();
+    let owner_view = owner_state
+        .shares
+        .iter()
+        .find(|s| s.share_id == share_id)
+        .unwrap();
+    assert_eq!(owner_view.link_contributors.len(), 1);
+    assert_eq!(
+        owner_view.link_contributors[0].profile_id,
+        alice_state.profile_id
+    );
+
+    // Bob (another link visitor, not admin) sees NO link contributors.
+    let bob_state_view = iris_drive_core::share_action_state(bob.path()).unwrap();
+    assert_eq!(
+        bob_state_view
+            .shares
+            .iter()
+            .find(|s| s.share_id == share_id)
+            .unwrap()
+            .link_contributors
+            .len(),
+        0
+    );
+
+    // Owner removes the edit link AND keeps Alice as a permanent direct Editor.
+    act(
+        owner.path(),
+        ShareAction::RemoveShareJoinLink {
+            share_id,
+            role: ShareRole::Editor,
+            keep_contributors: vec![alice_state.profile_id],
+        },
+    );
+    sync(alice.path());
+    sync(bob.path());
+
+    // Alice is now a permanent direct Editor and can keep editing after the link is gone.
+    let alice_cfg = AppConfig::load_or_default(config_path_in(alice.path())).unwrap();
+    let alice_folder = alice_cfg.shared_folder(share_id).unwrap();
+    assert_eq!(
+        alice_folder
+            .active_member_for_app_key(&alice_state.app_key_pubkey)
+            .map(|m| m.role),
+        Some(ShareRole::Editor)
+    );
+    assert!(iris_drive_core::guest_room::held_role(
+        alice_folder,
+        &alice_state.app_key_pubkey
+    )
+    .is_none());
+    write_in_drive(alice.path(), "Alpha/AfterRemoval.txt", "Direct editor write");
+    publish(alice.path());
+    sync(owner.path());
+    assert_eq!(
+        read_in_drive(owner.path(), "Projects/Alpha/AfterRemoval.txt").as_deref(),
+        Some("Direct editor write")
+    );
+
+    // Bob lost access completely when the edit link was removed.
+    let bob_cfg = AppConfig::load_or_default(config_path_in(bob.path())).unwrap();
+    let bob_folder = bob_cfg.shared_folder(share_id).unwrap();
+    assert!(
+        bob_folder
+            .active_member_for_app_key(&bob_state.app_key_pubkey)
+            .is_none()
+    );
+    assert!(
+        iris_drive_core::guest_room::held_role(bob_folder, &bob_state.app_key_pubkey)
+            .is_none()
     );
 }

@@ -98,6 +98,9 @@ fn apply(
         folder.app_key_roots.insert(head.writer, root);
         changed = true;
     }
+    if let Some(contributor) = head.contributor {
+        changed |= super::contributors::record(folder, contributor);
+    }
     Some((changed, cid))
 }
 
@@ -141,11 +144,14 @@ pub struct Stream {
 pub async fn publish(client: &Client, dir: &Path, id: NostrIdentityId) -> Result<bool> {
     let device = AppKey::load(key_path_in(dir))?;
     let device = device.keys();
-    let (folder, epoch, link, stream, marker, at, blossom) = {
+    let device_pk = device.public_key().to_hex();
+    let (folder, epoch, link, stream, marker, at, blossom, evidence) = {
         let _lock = ConfigMutationLock::acquire(dir).await?;
         let config = AppConfig::load_or_default(config_path_in(dir))?;
         let f = config.shared_folder(id).context("Share missing")?;
-        if super::held_role(f, &device.public_key().to_hex()) != Some(ShareRole::Editor) {
+        if crate::shared_folder_app_key_can_write_roots(f, &device_pk)
+            || super::held_role(f, &device_pk) != Some(ShareRole::Editor)
+        {
             return Ok(false);
         }
         let mut store = ShareJoinStore::load(dir)?;
@@ -159,17 +165,30 @@ pub async fn publish(client: &Client, dir: &Path, id: NostrIdentityId) -> Result
             .into_iter()
             .next()
             .context("Current share key is unavailable")?;
+        let has_root = f.app_key_roots.contains_key(&device_pk);
+        let admins_tag = if has_root {
+            super::contributors::admin_pubkeys(f).join(",")
+        } else {
+            String::new()
+        };
+        let display_name = if has_root {
+            crate::share_actions::name_to_share(&config)
+        } else {
+            None
+        };
         let marker = format!(
-            "{}:{}:{}",
+            "{}:{}:{}:{}:{}",
             epoch.topic,
             link.pubkey()?,
             f.app_key_roots
-                .get(&device.public_key().to_hex())
-                .map_or("", |r| r.root_cid.as_str())
+                .get(&device_pk)
+                .map_or("", |r| r.root_cid.as_str()),
+            admins_tag,
+            display_name.as_deref().unwrap_or("")
         );
         let stream = store
             .streams
-            .entry(format!("{id}/{}", device.public_key().to_hex()))
+            .entry(format!("{id}/{device_pk}"))
             .or_insert_with(|| Stream {
                 key: Keys::generate().secret_key().to_secret_hex(),
                 ..Default::default()
@@ -180,6 +199,20 @@ pub async fn publish(client: &Client, dir: &Path, id: NostrIdentityId) -> Result
         stream.at = Timestamp::now().as_secs().max(stream.at.saturating_add(1));
         let at = stream.at;
         let signer = Keys::new(SecretKey::from_hex(&stream.key)?);
+        let evidence = if has_root {
+            config.profile.as_ref().and_then(|state| {
+                crate::sharing::share_recipient_profile_evidence_for_app_key(
+                    state.profile_id,
+                    &state.profile_roster_ops,
+                    device,
+                    display_name,
+                    i64::try_from(at).unwrap_or(i64::MAX),
+                )
+                .ok()
+            })
+        } else {
+            None
+        };
         store.save(dir)?;
         (
             f.clone(),
@@ -189,9 +222,10 @@ pub async fn publish(client: &Client, dir: &Path, id: NostrIdentityId) -> Result
             marker,
             at,
             config.blossom_servers.clone(),
+            evidence,
         )
     };
-    if let Some(root) = folder.app_key_roots.get(&device.public_key().to_hex()) {
+    if let Some(root) = folder.app_key_roots.get(&device_pk) {
         ensure!(
             !blossom.is_empty(),
             "A storage server is required to share files while Drive is closed"
@@ -205,10 +239,18 @@ pub async fn publish(client: &Client, dir: &Path, id: NostrIdentityId) -> Result
         )
         .await?;
     }
-    let event = wire::create(&folder, &epoch, device, &stream, &link, Timestamp::from(at))?;
+    let event = wire::create(
+        &folder,
+        &epoch,
+        device,
+        &stream,
+        &link,
+        Timestamp::from(at),
+        evidence.as_ref(),
+    )?;
     let _lock = ConfigMutationLock::acquire(dir).await?;
     let config = AppConfig::load_or_default(config_path_in(dir))?;
-    let current = config.shared_folder(id).context("Share removed")?;
+    let current = config.shared_folder(id).context("Share missing")?;
     ensure!(
         current.access == folder.access,
         "Sharing permissions changed during publication"
@@ -221,7 +263,7 @@ pub async fn publish(client: &Client, dir: &Path, id: NostrIdentityId) -> Result
     let mut store = ShareJoinStore::load(dir)?;
     if let Some(s) = store
         .streams
-        .get_mut(&format!("{id}/{}", device.public_key().to_hex()))
+        .get_mut(&format!("{id}/{device_pk}"))
         && s.at == at
     {
         s.confirmed = marker;
@@ -276,7 +318,9 @@ pub(crate) async fn sync_once(client: &Client, dir: &Path, timeout: Duration) ->
             continue;
         }
         refresh_folder(client, dir, folder.share_id, timeout).await?;
-        if super::held_role(folder, &profile.app_key_pubkey) == Some(ShareRole::Editor) {
+        if !crate::shared_folder_app_key_can_write_roots(folder, &profile.app_key_pubkey)
+            && super::held_role(folder, &profile.app_key_pubkey) == Some(ShareRole::Editor)
+        {
             publish(client, dir, folder.share_id).await?;
         }
     }

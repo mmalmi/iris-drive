@@ -62,6 +62,15 @@ export interface UiShareMember {
   can_change_role: boolean;
 }
 
+export interface UiLinkContributor {
+  profile_id: string;
+  name: string;
+  display_name: string;
+  representative_npub: string;
+  app_key_count: number;
+  seen_at: number;
+}
+
 export interface UiShare {
   share_id: string;
   display_name: string;
@@ -74,6 +83,7 @@ export interface UiShare {
   repair_needed: boolean;
   participant_count: number;
   members: UiShareMember[];
+  link_contributors?: UiLinkContributor[];
   shortcut_paths: string[];
   owned: boolean;
   location: string;

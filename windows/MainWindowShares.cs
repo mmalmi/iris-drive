@@ -654,8 +654,30 @@ public partial class MainWindow
             disable.IsEnabled = false;
             try
             {
-                await service.RemoveShareJoinLinkAsync(share.ShareId, Permission());
-                ShowSharesNotice("Link removed.");
+                var permission = Permission();
+                IReadOnlyList<string>? keepContributors = null;
+                if (permission == "editor" && share.LinkContributors.Count > 0)
+                {
+                    var names = string.Join(", ", share.LinkContributors.Select(c => c.Name));
+                    var choice = System.Windows.MessageBox.Show(
+                        $"{names} edited via this link.\n\nYes: Remove link and keep them as permanent editors.\nNo: Remove link only.\nCancel: Keep the link.",
+                        "Remove edit link?",
+                        MessageBoxButton.YesNoCancel,
+                        MessageBoxImage.Question);
+                    if (choice == MessageBoxResult.Cancel)
+                    {
+                        disable.IsEnabled = true;
+                        return;
+                    }
+                    if (choice == MessageBoxResult.Yes)
+                    {
+                        keepContributors = share.LinkContributors.Select(c => c.ProfileId).ToArray();
+                    }
+                }
+                await service.RemoveShareJoinLinkAsync(share.ShareId, permission, keepContributors);
+                ShowSharesNotice(keepContributors is { Count: > 0 }
+                    ? "Link removed; editors kept."
+                    : "Link removed.");
                 dialog.Close();
             }
             catch (Exception error)

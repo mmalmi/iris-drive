@@ -13,8 +13,11 @@ use crate::sharing::{
 };
 
 pub(crate) mod comments;
+pub mod contributors;
 pub mod sync;
-mod wire;
+pub(crate) mod wire;
+
+pub use contributors::{LinkContributor, active_contributors};
 
 pub const LINK_LABEL: &str = "iris-drive/guest-link/v2";
 pub const COMMENT_LABEL: &str = "iris-drive/comment-link/v2";
@@ -31,6 +34,9 @@ pub struct LocalRoom {
     /// Private author -> capability signing its enrollment.
     #[serde(default)]
     pub(crate) writers: BTreeMap<String, String>,
+    /// Admin-verified profiles that published edits through an active v2 edit link.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) contributors: BTreeMap<crate::NostrIdentityId, LinkContributor>,
     /// Only filled from the private sidecar belonging to this active account.
     #[serde(skip)]
     pub(crate) openers: Vec<nostr_sdk::SecretKey>,
@@ -148,7 +154,8 @@ pub fn local_can_write(folder: &SharedFolder, device: &str) -> bool {
         || held_role(folder, device) == Some(ShareRole::Editor)
 }
 
-pub(crate) fn projection_writers(folder: &SharedFolder) -> Vec<String> {
+#[must_use]
+pub fn projection_writers(folder: &SharedFolder) -> Vec<String> {
     let mut keys: BTreeSet<_> = crate::shared_folder_authorized_writer_pubkeys(folder)
         .into_iter()
         .collect();

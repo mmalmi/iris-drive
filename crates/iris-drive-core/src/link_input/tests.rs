@@ -352,27 +352,34 @@ fn document_edit_links_open_in_the_drive_web_editor_with_both_credentials() {
 
 #[test]
 fn share_links_open_the_join_prompt_instead_of_the_browser() {
-    let web = "https://drive.iris.to/#/share-join/eyJ2IjoxLCJzaGFyZV9pZCI6IjExMTExMTExLTExMTEtNDExMS04MTExLTExMTExMTExMTExMSIsIm93bmVyX3Byb2ZpbGVfaWQiOiIyMjIyMjIyMi0yMjIyLTQyMjItODIyMi0yMjIyMjIyMjIyMjIiLCJhZG1pbiI6ImFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWEiLCJuYW1lIjoiVHJpcCBwaG90b3MiLCJyb2xlIjoicmVhZGVyIiwia2V5IjoiMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMSJ9";
-    let join = classify_link_input(web);
-    assert_eq!(join.kind, "share_join");
-    assert!(join.is_valid);
-    assert_eq!(join.share_display_name, "Trip photos");
-    assert!(!join.guest);
-    let mut guest = crate::share_join::ShareJoinLink::parse(web).unwrap();
-    guest.guest = true;
+    let legacy_v1 = "https://drive.iris.to/#/share-join/eyJ2IjoxLCJzaGFyZV9pZCI6IjExMTExMTExLTExMTEtNDExMS04MTExLTExMTExMTExMTExMSIsIm93bmVyX3Byb2ZpbGVfaWQiOiIyMjIyMjIyMi0yMjIyLTQyMjItODIyMi0yMjIyMjIyMjIyMjIiLCJhZG1pbiI6ImFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWEiLCJuYW1lIjoiVHJpcCBwaG90b3MiLCJyb2xlIjoicmVhZGVyIiwia2V5IjoiMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMSJ9";
+    let rejected = classify_link_input(legacy_v1);
+    assert_eq!(rejected.kind, "share_join");
+    assert!(!rejected.is_valid);
+    assert!(rejected.error.contains("no longer supported"));
+
+    let v2 = crate::share_join::ShareJoinLink {
+        v: 2,
+        share_id: "11111111-1111-4111-8111-111111111111".parse().unwrap(),
+        owner_profile_id: "22222222-2222-4222-8222-222222222222".parse().unwrap(),
+        admin: "a".repeat(64),
+        name: "Trip photos".into(),
+        role: crate::ShareRole::Reader,
+        guest: true,
+        comment: false,
+        key: "01".repeat(32),
+        doc: None,
+    };
     for url in [
-        guest.url(),
-        guest
-            .url()
-            .replace("https://drive.iris.to/#", "iris-drive:/"),
+        v2.url(),
+        v2.url().replace("https://drive.iris.to/#", "iris-drive:/"),
     ] {
         let opened = classify_link_input(&url);
         assert_eq!(opened.kind, "share_join");
         assert!(opened.is_valid && opened.guest);
+        assert_eq!(opened.share_display_name, "Trip photos");
         assert_eq!(opened.normalized_input, url);
     }
-    let native = classify_link_input(&web.replace("https://drive.iris.to/#", "iris-drive:/"));
-    assert_eq!(native.kind, "share_join");
 
     let broken = classify_link_input("https://drive.iris.to/#/share-join/nope");
     assert_eq!(broken.kind, "share_join");

@@ -1,10 +1,15 @@
 use super::*;
+use crate::guest_room::wire;
+use crate::paths::config_path_in;
 use crate::sharing::{
-    create_shared_folder, invite_shared_folder_resolved_recipient,
-    share_recipient_profile_evidence_for_app_key, sign_share_access_snapshot,
+    create_shared_folder, share_recipient_profile_evidence_for_app_key, sign_share_access_snapshot,
 };
-use crate::{Profile, revoke_shared_folder_member};
-use nostr_sdk::JsonUtil;
+use crate::{
+    AppConfig, AppKeyRootRef, Profile, ShareAction, dispatch_share_action,
+    revoke_shared_folder_member,
+};
+use hashtree_core::Cid;
+use nostr_sdk::{JsonUtil, Timestamp};
 
 struct Party {
     dir: tempfile::TempDir,
@@ -30,12 +35,12 @@ fn owner_folder(owner: &Party) -> SharedFolder {
     .unwrap()
 }
 
-fn evidence(guest: &Party, at: i64) -> ShareRecipientProfileEvidence {
+fn evidence(guest: &Party, name: Option<&str>, at: i64) -> crate::ShareRecipientProfileEvidence {
     share_recipient_profile_evidence_for_app_key(
         guest.profile.state.profile_id,
         &guest.profile.state.profile_roster_ops,
         guest.profile.app_key.keys(),
-        Some("Guest".into()),
+        name.map(str::to_owned),
         at,
     )
     .unwrap()
@@ -43,6 +48,22 @@ fn evidence(guest: &Party, at: i64) -> ShareRecipientProfileEvidence {
 
 fn owner_pubkey(owner: &Party) -> String {
     owner.profile.app_key.keys().public_key().to_hex()
+}
+
+fn sample_root(at: i64) -> AppKeyRootRef {
+    let cid = Cid {
+        hash: [0x11; 32],
+        key: Some([0x22; 32].into()),
+    };
+    AppKeyRootRef {
+        root_cid: cid.to_string(),
+        published_at: at,
+        dck_generation: 1,
+        app_key_seq: 1,
+        parents: Vec::new(),
+        observed: std::collections::BTreeMap::new(),
+        local_only: false,
+    }
 }
 
 #[test]
@@ -61,10 +82,33 @@ fn link_roundtrips_through_web_url_and_native_scheme() {
 }
 
 #[test]
-fn parses_a_link_made_by_iris_drive_web() {
-    // encodeShareJoinLink() from iris-drive-web src/drive/shareJoinLink.ts.
-    let web = "https://drive.iris.to/#/share-join/eyJ2IjoxLCJzaGFyZV9pZCI6IjExMTExMTExLTExMTEtNDExMS04MTExLTExMTExMTExMTExMSIsIm93bmVyX3Byb2ZpbGVfaWQiOiIyMjIyMjIyMi0yMjIyLTQyMjItODIyMi0yMjIyMjIyMjIyMjIiLCJhZG1pbiI6ImFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWEiLCJuYW1lIjoiVHJpcCBwaG90b3MiLCJyb2xlIjoicmVhZGVyIiwia2V5IjoiMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMSJ9";
-    let link = ShareJoinLink::parse(web).unwrap();
+fn rejects_legacy_v1_link_with_clear_message() {
+    // Legacy v1 link created by older Iris Drive versions.
+    let legacy_web = "https://drive.iris.to/#/share-join/eyJ2IjoxLCJzaGFyZV9pZCI6IjExMTExMTExLTExMTEtNDExMS04MTExLTExMTExMTExMTExMSIsIm93bmVyX3Byb2ZpbGVfaWQiOiIyMjIyMjIyMi0yMjIyLTQyMjItODIyMi0yMjIyMjIyMjIyMjIiLCJhZG1pbiI6ImFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWEiLCJuYW1lIjoiVHJpcCBwaG90b3MiLCJyb2xlIjoicmVhZGVyIiwia2V5IjoiMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMSJ9";
+    let err = ShareJoinLink::parse(legacy_web).unwrap_err().to_string();
+    assert!(
+        err.contains("no longer supported"),
+        "expected clear legacy rejection, got: {err}"
+    );
+}
+
+#[test]
+fn parses_a_v2_link_made_by_iris_drive_web() {
+    let json = serde_json::json!({
+        "v": 2,
+        "guest": true,
+        "share_id": "11111111-1111-4111-8111-111111111111",
+        "owner_profile_id": "22222222-2222-4222-8222-222222222222",
+        "admin": "a".repeat(64),
+        "name": "Trip photos",
+        "role": "reader",
+        "key": "01".repeat(32),
+    });
+    let encoded = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&json).unwrap());
+    let web = format!("https://drive.iris.to/#/share-join/{encoded}");
+    let link = ShareJoinLink::parse(&web).unwrap();
+    assert_eq!(link.v, 2);
+    assert!(link.guest);
     assert_eq!(link.name, "Trip photos");
     assert_eq!(link.role, ShareRole::Reader);
     assert_eq!(link.admin, "a".repeat(64));
@@ -84,57 +128,21 @@ fn rejects_malformed_links() {
     assert!(ShareJoinLink::parse(&link.url()).is_err());
 }
 
-fn legacy_link(
-    folder: &SharedFolder,
-    admin: &str,
-    role: ShareRole,
-) -> Result<ShareJoinLink, SharingError> {
-    let mut link = ShareJoinLink::new(folder, admin, role)?;
-    link.v = 1;
-    Ok(link)
-}
-
 #[test]
-fn guest_request_is_approved_and_guest_opens_the_folder() {
+fn v2_link_opens_from_admin_snapshot_and_ignores_forged_admin() {
     let owner = party("owner");
     let guest = party("guest");
+    let stranger = party("stranger");
     let mut folder = owner_folder(&owner);
-    let link = legacy_link(&folder, &owner_pubkey(&owner), ShareRole::Reader).unwrap();
+    let link = ShareJoinLink::new(&folder, &owner_pubkey(&owner), ShareRole::Editor).unwrap();
     let guest_pubkey = guest.profile.app_key.keys().public_key().to_hex();
 
-    let request = build_share_join_request(&link, &evidence(&guest, 20), 20).unwrap();
-    assert!(is_share_join_request_event(&request));
-    let filter = share_join_request_filter(&[link.pubkey().unwrap()]).unwrap();
-    assert!(filter.match_event(&request, nostr_sdk::filter::MatchEventOptions::default()));
-
-    let (resolved, requester) = share_recipient_from_join_request(&link, &request).unwrap();
-    assert_eq!(requester, guest_pubkey);
-    assert_eq!(resolved.profile_id, guest.profile.state.profile_id);
-    assert!(join_request_needs_approval(
-        &folder,
-        resolved.profile_id,
-        &requester
-    ));
-
-    // Before approval the guest sees nothing it can open.
-    let before = sign_share_access_snapshot(owner.profile.app_key.keys(), &folder, 21).unwrap();
+    // Before enabling the link on the ACL, the snapshot does not open it.
+    let before = sign_share_access_snapshot(owner.profile.app_key.keys(), &folder, 20).unwrap();
     let before = Event::from_json(&before.event_json).unwrap();
     assert!(shared_folder_from_access_event_for_join(&link, &before, &guest_pubkey).is_none());
 
-    invite_shared_folder_resolved_recipient(
-        &mut folder,
-        owner.profile.app_key.keys(),
-        &resolved,
-        link.role,
-        30,
-    )
-    .unwrap();
-    assert!(!join_request_needs_approval(
-        &folder,
-        resolved.profile_id,
-        &requester
-    ));
-
+    crate::guest_room::enable(&mut folder, owner.profile.app_key.keys(), &link, 25).unwrap();
     let snapshot = sign_share_access_snapshot(
         owner.profile.app_key.keys(),
         &folder,
@@ -144,185 +152,266 @@ fn guest_request_is_approved_and_guest_opens_the_folder() {
     let event = Event::from_json(&snapshot.event_json).unwrap();
     let joined = shared_folder_from_access_event_for_join(&link, &event, &guest_pubkey).unwrap();
     assert_eq!(joined.share_id, folder.share_id);
-    assert_eq!(joined.local_role, ShareRole::Reader);
-    assert_eq!(joined.display_name, "Alpha");
-    assert!(crate::current_shared_folder_key(&joined, guest.profile.app_key.keys()).is_ok());
-}
+    assert_eq!(joined.local_role, ShareRole::Editor);
+    assert_eq!(
+        crate::guest_room::held_role(&joined, &guest_pubkey),
+        Some(ShareRole::Editor)
+    );
 
-#[test]
-fn requests_signed_without_the_link_or_for_another_folder_are_refused() {
-    let owner = party("owner");
-    let guest = party("guest");
-    let folder = owner_folder(&owner);
-    let link = legacy_link(&folder, &owner_pubkey(&owner), ShareRole::Editor).unwrap();
-    let other = legacy_link(&folder, &owner_pubkey(&owner), ShareRole::Editor).unwrap();
-
-    let forged = build_share_join_request(&other, &evidence(&guest, 20), 20).unwrap();
-    assert!(share_recipient_from_join_request(&link, &forged).is_err());
-
-    let mut elsewhere = link.clone();
-    elsewhere.share_id = NostrIdentityId::new_v4();
-    let misdirected = build_share_join_request(&elsewhere, &evidence(&guest, 20), 20).unwrap();
-    assert!(share_recipient_from_join_request(&link, &misdirected).is_err());
-}
-
-#[test]
-fn a_removed_person_is_not_let_back_in_by_the_link() {
-    let owner = party("owner");
-    let guest = party("guest");
-    let mut folder = owner_folder(&owner);
-    let link = legacy_link(&folder, &owner_pubkey(&owner), ShareRole::Editor).unwrap();
-    let request = build_share_join_request(&link, &evidence(&guest, 20), 20).unwrap();
-    let (resolved, requester) = share_recipient_from_join_request(&link, &request).unwrap();
-    invite_shared_folder_resolved_recipient(
-        &mut folder,
-        owner.profile.app_key.keys(),
-        &resolved,
-        link.role,
-        30,
-    )
-    .unwrap();
-    revoke_shared_folder_member(
-        &mut folder,
-        owner.profile.app_key.keys(),
-        resolved.profile_id,
-        None,
-        40,
-    )
-    .unwrap();
-
-    assert!(!join_request_needs_approval(
-        &folder,
-        resolved.profile_id,
-        &requester
-    ));
-}
-
-#[test]
-fn access_lists_signed_by_anyone_but_the_links_admin_are_ignored() {
-    let owner = party("owner");
-    let guest = party("guest");
-    let stranger = party("stranger");
-    let folder = owner_folder(&owner);
-    let link = legacy_link(&folder, &owner_pubkey(&owner), ShareRole::Reader).unwrap();
+    // A snapshot signed by anyone other than the link's admin is ignored.
     let mut forged = owner_folder(&stranger);
     forged.share_id = folder.share_id;
     forged.access.resource_id = folder.share_id;
-    let guest_pubkey = guest.profile.app_key.keys().public_key().to_hex();
-    let snapshot =
+    let forged_snap =
         sign_share_access_snapshot(stranger.profile.app_key.keys(), &forged, 50).unwrap();
-    let event = Event::from_json(&snapshot.event_json).unwrap();
-
-    assert!(shared_folder_from_access_event_for_join(&link, &event, &guest_pubkey).is_none());
+    let forged_event = Event::from_json(&forged_snap.event_json).unwrap();
+    assert!(
+        shared_folder_from_access_event_for_join(&link, &forged_event, &guest_pubkey).is_none()
+    );
 }
 
 #[test]
-fn guest_links_restore_named_access_and_drop_guest_only_access() {
-    use crate::paths::config_path_in;
-    use crate::{AppConfig, ShareAction, dispatch_share_action};
+fn legacy_guest_access_toml_loads_and_drops_on_save() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = config_path_in(dir.path());
+    let sample = format!(
+        "schema_version = {}\n\n[guest_access.\"11111111-1111-4111-8111-111111111111\".active]\n\"{}\" = \"editor\"\n",
+        crate::CONFIG_SCHEMA_VERSION,
+        "a".repeat(64)
+    );
+    std::fs::write(&path, sample).unwrap();
+    let cfg = AppConfig::load_or_default(&path).unwrap();
+    cfg.save(&path).unwrap();
+    let saved = std::fs::read_to_string(&path).unwrap();
+    assert!(!saved.contains("guest_access"));
+}
+
+#[test]
+fn contributor_identity_is_admin_only_and_attached_only_on_edit() {
     let owner = party("Owner");
-    let reader = party("Direct reader");
-    let guest = party("Visitor");
-    let invited = party("Invited afterwards");
-    let dir = owner.dir.path();
+    let alice = party("Alice");
+    let bob = party("Bob");
     let mut folder = owner_folder(&owner);
-    let share_id = folder.share_id;
-    let direct =
-        crate::sharing::resolve_share_recipient_from_evidence(&evidence(&reader, 15), None)
-            .unwrap();
-    invite_shared_folder_resolved_recipient(
-        &mut folder,
-        owner.profile.app_key.keys(),
-        &direct,
-        ShareRole::Reader,
-        16,
+    let link = ShareJoinLink::new(&folder, &owner_pubkey(&owner), ShareRole::Editor).unwrap();
+    crate::guest_room::enable(&mut folder, owner.profile.app_key.keys(), &link, 20).unwrap();
+
+    let epoch_secret = crate::current_shared_folder_key(&folder, owner.profile.app_key.keys())
+        .unwrap();
+    let epoch = wire::Epoch::from_secret(&epoch_secret);
+    let link_keys = Keys::new(SecretKey::from_hex(&link.key).unwrap());
+    let stream = Keys::generate();
+    let alice_ev = evidence(&alice, Some("Alice"), 30);
+
+    // 1) Rootless enrollment head must NOT attach contributor identity even when evidence is passed.
+    let enroll = wire::create(
+        &folder,
+        &epoch,
+        alice.profile.app_key.keys(),
+        &stream,
+        &link_keys,
+        Timestamp::from(30),
+        Some(&alice_ev),
     )
     .unwrap();
+    let opened_by_owner =
+        wire::open(&folder, &epoch, &enroll, owner.profile.app_key.keys()).unwrap();
+    assert!(opened_by_owner.root.is_none());
+    assert!(opened_by_owner.contributor.is_none());
+
+    // 2) Head with an actual root edit attaches admin-only encrypted contributor identity.
+    let mut alice_folder = folder.clone();
+    alice_folder.guest_room.openers = vec![SecretKey::from_hex(&link.key).unwrap()];
+    alice_folder.app_key_roots.insert(
+        alice.profile.app_key.keys().public_key().to_hex(),
+        sample_root(31),
+    );
+    let edit_head = wire::create(
+        &alice_folder,
+        &epoch,
+        alice.profile.app_key.keys(),
+        &stream,
+        &link_keys,
+        Timestamp::from(31),
+        Some(&alice_ev),
+    )
+    .unwrap();
+
+    // Admin decrypts and verifies Alice's identity.
+    let admin_head =
+        wire::open(&folder, &epoch, &edit_head, owner.profile.app_key.keys()).unwrap();
+    assert!(admin_head.root.is_some());
+    let contributor = admin_head.contributor.expect("admin should see contributor");
+    assert_eq!(contributor.profile_id, alice.profile.state.profile_id);
+    assert_eq!(contributor.display_name.as_deref(), Some("Alice"));
+    assert_eq!(
+        contributor.writer_pubkey,
+        alice.profile.app_key.keys().public_key().to_hex()
+    );
+
+    // Another link visitor (Bob) can open the edit root, but CANNOT decrypt Alice's identity.
+    let mut bob_folder = folder.clone();
+    bob_folder.guest_room.openers = vec![SecretKey::from_hex(&link.key).unwrap()];
+    let bob_head =
+        wire::open(&bob_folder, &epoch, &edit_head, bob.profile.app_key.keys()).unwrap();
+    assert!(bob_head.root.is_some());
+    assert!(bob_head.contributor.is_none());
+
+    // Spoofed evidence (Alice tries to pass Bob's evidence) is rejected by admin while edit still opens.
+    let bob_ev = evidence(&bob, Some("Bob"), 32);
+    let spoofed = wire::create(
+        &alice_folder,
+        &epoch,
+        alice.profile.app_key.keys(),
+        &stream,
+        &link_keys,
+        Timestamp::from(32),
+        Some(&bob_ev),
+    )
+    .unwrap();
+    let spoofed_opened =
+        wire::open(&folder, &epoch, &spoofed, owner.profile.app_key.keys()).unwrap();
+    assert!(spoofed_opened.root.is_some());
+    assert!(spoofed_opened.contributor.is_none());
+}
+
+#[test]
+fn removing_edit_link_promotes_selected_contributors_and_revokes_others() {
+    let owner = party("Owner");
+    let alice = party("Alice");
+    let bob = party("Bob");
+    let dir = owner.dir.path();
+    let folder = owner_folder(&owner);
+    let share_id = folder.share_id;
     let mut cfg = AppConfig::load_or_default(config_path_in(dir)).unwrap();
     cfg.profile = Some(owner.profile.state.clone());
     cfg.upsert_shared_folder(folder);
     cfg.save(config_path_in(dir)).unwrap();
-    let issue = |role| {
-        let mut cfg = AppConfig::load_or_default(config_path_in(dir)).unwrap();
-        let link = legacy_link(
-            cfg.shared_folder(share_id).unwrap(),
-            &owner_pubkey(&owner),
-            role,
+
+    // Create v2 edit link.
+    let created = dispatch_share_action(
+        dir,
+        ShareAction::CreateShareJoinLink {
+            share_id,
+            role: ShareRole::Editor,
+        },
+        20,
+    )
+    .unwrap();
+    let link = ShareJoinLink::parse(created.share_join_link.as_deref().unwrap()).unwrap();
+    let link_keys = Keys::new(SecretKey::from_hex(&link.key).unwrap());
+
+    // Simulate Alice and Bob both publishing edits with encrypted contributor identity.
+    let mut cfg = AppConfig::load_or_default(config_path_in(dir)).unwrap();
+    let folder = cfg
+        .shared_folders
+        .iter_mut()
+        .find(|f| f.share_id == share_id)
+        .unwrap();
+    let epoch_secret =
+        crate::current_shared_folder_key(folder, owner.profile.app_key.keys()).unwrap();
+    let epoch = wire::Epoch::from_secret(&epoch_secret);
+    for (person, name, ts) in [(&alice, "Alice", 25_i64), (&bob, "Bob", 26_i64)] {
+        let mut guest_folder = folder.clone();
+        guest_folder.app_key_roots.insert(
+            person.profile.app_key.keys().public_key().to_hex(),
+            sample_root(ts),
+        );
+        let ev = evidence(person, Some(name), ts);
+        let event = wire::create(
+            &guest_folder,
+            &epoch,
+            person.profile.app_key.keys(),
+            &Keys::generate(),
+            &link_keys,
+            Timestamp::from(u64::try_from(ts).unwrap()),
+            Some(&ev),
         )
         .unwrap();
-        cfg.guest_access
-            .entry(share_id)
-            .or_default()
-            .active
-            .insert(link.pubkey().unwrap(), role);
-        cfg.save(config_path_in(dir)).unwrap();
-        let mut store = ShareJoinStore::load(dir).unwrap();
-        store.links.push(link.clone());
-        store.save(dir).unwrap();
-        link
-    };
-    let edit = issue(ShareRole::Editor);
-    let view = issue(ShareRole::Reader);
-    assert!(edit.guest);
-    let admit = |link: &ShareJoinLink, person: &Party| {
-        let request = build_share_join_request(link, &evidence(person, 20), 20).unwrap();
-        tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap()
-            .block_on(apply_share_join_event(dir, &request))
-            .unwrap()
-    };
-    admit(&edit, &reader);
-    admit(&edit, &guest);
-    admit(&view, &guest);
-    admit(&edit, &invited);
-    dispatch_share_action(
+        let head = wire::open(folder, &epoch, &event, owner.profile.app_key.keys()).unwrap();
+        assert!(crate::guest_room::contributors::record(
+            folder,
+            head.contributor.unwrap()
+        ));
+    }
+    cfg.save(config_path_in(dir)).unwrap();
+
+    // Both Alice and Bob appear as link_contributors in admin view.
+    let state = crate::share_actions::share_action_state(dir).unwrap();
+    let view = state
+        .shares
+        .iter()
+        .find(|s| s.share_id == share_id)
+        .unwrap();
+    assert_eq!(view.link_contributors.len(), 2);
+
+    // Promote Bob directly first via PromoteLinkContributor.
+    let promoted = dispatch_share_action(
         dir,
-        ShareAction::SetShareMemberRole {
+        ShareAction::PromoteLinkContributor {
             share_id,
-            profile_id: invited.profile.state.profile_id,
-            role: ShareRole::Editor,
+            profile_id: bob.profile.state.profile_id,
         },
-        23,
+        30,
     )
     .unwrap();
-    let role = |person: &Party| {
-        AppConfig::load_or_default(config_path_in(dir))
-            .unwrap()
-            .shared_folder(share_id)
-            .unwrap()
-            .active_member_for_app_key(&person.profile.app_key.keys().public_key().to_hex())
-            .map(|m| m.role)
-    };
-    assert_eq!(role(&reader), Some(ShareRole::Editor));
-    assert_eq!(role(&guest), Some(ShareRole::Editor));
-    dispatch_share_action(
+    let view = promoted
+        .shares
+        .iter()
+        .find(|s| s.share_id == share_id)
+        .unwrap();
+    assert_eq!(view.link_contributors.len(), 1);
+    assert_eq!(
+        view.link_contributors[0].profile_id,
+        alice.profile.state.profile_id
+    );
+
+    // Remove edit link while keeping Alice as a permanent Editor.
+    let removed = dispatch_share_action(
         dir,
         ShareAction::RemoveShareJoinLink {
             share_id,
             role: ShareRole::Editor,
+            keep_contributors: vec![alice.profile.state.profile_id],
         },
-        25,
+        35,
     )
     .unwrap();
-    assert_eq!(role(&reader), Some(ShareRole::Reader));
-    assert_eq!(role(&guest), Some(ShareRole::Reader));
-    admit(&edit, &guest);
-    assert_eq!(role(&guest), Some(ShareRole::Reader));
-    dispatch_share_action(
-        dir,
-        ShareAction::RemoveShareJoinLink {
-            share_id,
-            role: ShareRole::Reader,
-        },
-        26,
+    let view = removed
+        .shares
+        .iter()
+        .find(|s| s.share_id == share_id)
+        .unwrap();
+    assert_eq!(view.link_contributors.len(), 0);
+
+    let cfg = AppConfig::load_or_default(config_path_in(dir)).unwrap();
+    let folder = cfg.shared_folder(share_id).unwrap();
+    assert!(!crate::guest_room::matches_link(&folder.access, &link));
+    assert_eq!(
+        folder
+            .active_member_for_app_key(&alice.profile.app_key.keys().public_key().to_hex())
+            .map(|m| m.role),
+        Some(ShareRole::Editor)
+    );
+    assert_eq!(
+        folder
+            .active_member_for_app_key(&bob.profile.app_key.keys().public_key().to_hex())
+            .map(|m| m.role),
+        Some(ShareRole::Editor)
+    );
+    assert!(crate::current_shared_folder_key(folder, alice.profile.app_key.keys()).is_ok());
+    assert!(crate::current_shared_folder_key(folder, bob.profile.app_key.keys()).is_ok());
+    // The removed link key no longer has a wrap in the latest key epoch.
+    assert!(crate::current_shared_folder_key(folder, &link_keys).is_err());
+
+    // Revoking Alice ensures a future edit cannot re-expose her as an active contributor.
+    let mut folder = folder.clone();
+    revoke_shared_folder_member(
+        &mut folder,
+        owner.profile.app_key.keys(),
+        alice.profile.state.profile_id,
+        None,
+        40,
     )
     .unwrap();
-    assert_eq!(role(&guest), None);
-    assert_eq!(role(&invited), Some(ShareRole::Editor));
-    let next = issue(ShareRole::Editor);
-    assert_ne!(edit.key, next.key);
-    admit(&next, &guest);
-    assert_eq!(role(&guest), Some(ShareRole::Editor));
+    assert_eq!(crate::guest_room::active_contributors(&folder).len(), 0);
 }

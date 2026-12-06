@@ -125,28 +125,8 @@ impl ShareJoinStore {
     pub fn links_for(&self, share_id: NostrIdentityId) -> Vec<&ShareJoinLink> {
         self.links
             .iter()
-            .filter(|link| link.share_id == share_id)
+            .filter(|link| link.v == 2 && link.share_id == share_id)
             .collect()
-    }
-
-    #[must_use]
-    pub fn link_signed_by(&self, pubkey: &str) -> Option<&ShareJoinLink> {
-        self.links
-            .iter()
-            .find(|link| link.v == 1 && link.pubkey().is_ok_and(|key| key == pubkey))
-    }
-
-    #[must_use]
-    pub fn link_pubkeys(&self, admin: &str) -> Vec<String> {
-        let mut keys = self
-            .links
-            .iter()
-            .filter(|link| link.v == 1 && link.admin == admin)
-            .filter_map(|link| link.pubkey().ok())
-            .collect::<Vec<_>>();
-        keys.sort();
-        keys.dedup();
-        keys
     }
 
     pub fn record_pending(&mut self, link: ShareJoinLink, requested_at: i64) {

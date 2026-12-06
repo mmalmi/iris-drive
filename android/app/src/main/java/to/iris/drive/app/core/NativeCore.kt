@@ -43,6 +43,19 @@ internal object NativeCore {
     external fun browserShareInfoJson(dataDir: String, profileId: String, path: String): String
     external fun browserShareCreateJoinLinkJson(dataDir: String, profileId: String, path: String, role: String): String
     external fun browserShareRemoveJoinLinkJson(dataDir: String, profileId: String, path: String, role: String): String
+    external fun browserShareRemoveJoinLinkKeepingJson(
+        dataDir: String,
+        profileId: String,
+        path: String,
+        role: String,
+        keepContributorsJson: String,
+    ): String
+    external fun browserSharePromoteLinkContributorJson(
+        dataDir: String,
+        profileId: String,
+        path: String,
+        contributorProfileId: String,
+    ): String
     external fun browserShareDisableJoinLinksJson(dataDir: String, profileId: String, path: String): String
     external fun browserShareAddPersonJson(
         dataDir: String,

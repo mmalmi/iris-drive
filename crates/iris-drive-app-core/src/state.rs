@@ -142,6 +142,8 @@ pub struct UiShare {
     pub participant_count: u64,
     pub app_key_count: u64,
     pub members: Vec<UiShareMember>,
+    #[serde(default)]
+    pub link_contributors: Vec<UiLinkContributor>,
     pub pending_invites: Vec<UiPendingShareInvite>,
     pub shortcut_paths: Vec<String>,
     /// This profile shared the folder from its own Drive.
@@ -149,6 +151,16 @@ pub struct UiShare {
     /// Where the folder is in My Drive on this device: the owner's own path,
     /// or the shortcut a member added. Empty when it is not in My Drive.
     pub location: String,
+}
+
+#[derive(uniffi::Record, Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct UiLinkContributor {
+    pub profile_id: String,
+    pub name: String,
+    pub display_name: String,
+    pub representative_npub: String,
+    pub app_key_count: u64,
+    pub seen_at: i64,
 }
 
 #[derive(uniffi::Record, Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

@@ -686,8 +686,22 @@ pub struct SharedFolderView {
     pub app_key_count: usize,
     pub members: Vec<SharedFolderMemberView>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub link_contributors: Vec<LinkContributorView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pending_invites: Vec<PendingShareInviteView>,
     pub shortcut_paths: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LinkContributorView {
+    pub profile_id: NostrIdentityId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    pub display_name: String,
+    pub representative_npub: String,
+    pub app_key_count: usize,
+    pub seen_at: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -938,9 +952,37 @@ pub fn shared_folder_view(
         participant_count: active_share_member_count(folder),
         app_key_count: projection.active_facets.len(),
         members: shared_folder_member_views(folder, &projection, current_app_pubkey, can_admin),
+        link_contributors: if can_admin {
+            link_contributor_views(folder)
+        } else {
+            Vec::new()
+        },
         pending_invites: pending_share_invite_views(folder),
         shortcut_paths,
     }
+}
+
+fn link_contributor_views(folder: &SharedFolder) -> Vec<LinkContributorView> {
+    crate::guest_room::active_contributors(folder)
+        .into_iter()
+        .map(|contributor| {
+            let name = contributor
+                .display_name
+                .clone()
+                .filter(|value| !value.trim().is_empty());
+            let display_name = name
+                .clone()
+                .unwrap_or_else(|| contributor.representative_npub.clone());
+            LinkContributorView {
+                profile_id: contributor.profile_id,
+                name,
+                display_name,
+                representative_npub: contributor.representative_npub.clone(),
+                app_key_count: contributor.app_pubkeys.len(),
+                seen_at: contributor.seen_at,
+            }
+        })
+        .collect()
 }
 
 fn pending_share_invite_views(folder: &SharedFolder) -> Vec<PendingShareInviteView> {
@@ -2485,25 +2527,30 @@ pub fn revoke_shared_folder_member(
 
 pub fn refresh_shared_folder_member_statuses_from_access(_folder: &mut SharedFolder) {}
 
-/// Drop expired link-only grants and issue one new key epoch for the remaining
-/// recipients. A future link can grant access again; a personal ban stays intact.
-pub(crate) fn expire_guest_grants(
+/// Stage a verified recipient's grants and devices into `folder` without rotating
+/// the key epoch yet. Callers must follow up with `rotate_link_epoch`.
+pub(crate) fn stage_resolved_recipient(
     folder: &mut SharedFolder,
-    signer: &Keys,
-    expired: &BTreeSet<NostrIdentityId>,
-    now: i64,
+    signer_keys: &Keys,
+    recipient: &ResolvedShareRecipient,
+    role: ShareRole,
+    created_at: i64,
 ) -> Result<(), SharingError> {
-    if expired.is_empty() {
-        return Ok(());
-    }
-    if !shared_folder_app_key_can_admin(folder, &signer.public_key().to_hex()) {
+    let signer_pubkey = signer_keys.public_key().to_hex();
+    if !shared_folder_app_key_can_admin(folder, &signer_pubkey) {
         return Err(SharingError::CurrentAppKeyCannotAdminShare);
     }
-    let time = next_share_access_update_time(folder, now);
-    folder.access.grants.retain(
-        |grant| !matches!(grant.target, ShareAccessTarget::Id { id } if expired.contains(&id)),
-    );
-    rotate_link_epoch(folder, signer, time)
+    let recipients = recipient.share_recipients(role);
+    if recipients.is_empty() {
+        return Err(SharingError::RecipientResolution(
+            "share invite requires at least one recipient AppKey".to_string(),
+        ));
+    }
+    for (index, item) in recipients.into_iter().enumerate() {
+        let update_time = created_at.saturating_add(i64::try_from(index).unwrap_or(i64::MAX));
+        add_invited_share_member(folder, item, update_time)?;
+    }
+    Ok(())
 }
 
 pub(crate) fn rotate_link_epoch(

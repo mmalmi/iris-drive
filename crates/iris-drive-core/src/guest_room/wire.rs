@@ -5,14 +5,16 @@ use nostr_sdk::{Event, EventBuilder, Keys, Kind, Tag, Timestamp};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use super::contributors::{self, LinkContributor, SealedContributor};
 use crate::nostr_events::{build_drive_root_event, parse_drive_root_event_for_device};
+use crate::sharing::ShareRecipientProfileEvidence;
 use crate::{AppKeyRootRef, PRIMARY_DRIVE_ID, ShareRole, SharedFolder};
 
 const KIND: Kind = Kind::Custom(30078);
 const MAX_ENVELOPE: usize = 100_000;
 
 #[derive(Clone)]
-pub(super) struct Epoch {
+pub(crate) struct Epoch {
     pub topic: String,
     pub(super) key: nip44::v2::ConversationKey,
 }
@@ -37,6 +39,8 @@ struct Envelope {
     announcement: Event,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     root: Option<Event>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    contributor: Option<SealedContributor>,
 }
 
 fn signature(keys: &Keys, tag: String) -> Result<Event> {
@@ -58,13 +62,14 @@ fn signed_for(event: &Event, tag: &str) -> bool {
         && event.verify().is_ok()
 }
 
-pub(super) fn create(
+pub(crate) fn create(
     folder: &SharedFolder,
     epoch: &Epoch,
     device: &Keys,
     stream: &Keys,
     link: &Keys,
     at: Timestamp,
+    contributor_evidence: Option<&ShareRecipientProfileEvidence>,
 ) -> Result<Event> {
     let writer = device.public_key().to_hex();
     let share = folder.share_id;
@@ -93,12 +98,28 @@ pub(super) fn create(
             )
         })
         .transpose()?;
-    let content = serde_json::to_vec(&Envelope {
+    // Attach admin-sealed contributor identity ONLY when publishing an actual root edit.
+    let contributor = if root.is_some() {
+        contributor_evidence
+            .map(|ev| contributors::seal(folder, device, ev))
+            .transpose()?
+            .flatten()
+    } else {
+        None
+    };
+    let mut envelope = Envelope {
         grant,
         announcement,
         root,
-    })?;
-    let ciphertext = STANDARD.encode(nip44::v2::encrypt_to_bytes(&epoch.key, &content)?);
+        contributor,
+    };
+    let mut content = serde_json::to_vec(&envelope)?;
+    let mut ciphertext = STANDARD.encode(nip44::v2::encrypt_to_bytes(&epoch.key, &content)?);
+    if ciphertext.len() > MAX_ENVELOPE && envelope.contributor.is_some() {
+        envelope.contributor = None;
+        content = serde_json::to_vec(&envelope)?;
+        ciphertext = STANDARD.encode(nip44::v2::encrypt_to_bytes(&epoch.key, &content)?);
+    }
     ensure!(
         ciphertext.len() <= MAX_ENVELOPE,
         "Too many recipients for this room head"
@@ -109,13 +130,14 @@ pub(super) fn create(
         .sign_with_keys(stream)?)
 }
 
-pub(super) struct Head {
+pub(crate) struct Head {
     pub writer: String,
     pub grant: String,
     pub root: Option<AppKeyRootRef>,
+    pub contributor: Option<LinkContributor>,
 }
 
-pub(super) fn open(
+pub(crate) fn open(
     folder: &SharedFolder,
     epoch: &Epoch,
     outer: &Event,
@@ -180,9 +202,19 @@ pub(super) fn open(
     } else {
         None
     };
+    let seen_at = i64::try_from(outer.created_at.as_secs()).unwrap_or(i64::MAX);
+    let contributor = if root.is_some() {
+        envelope
+            .contributor
+            .as_ref()
+            .and_then(|sealed| contributors::open(folder, device, &writer, &grant, sealed, seen_at))
+    } else {
+        None
+    };
     Ok(Head {
         writer,
         grant,
         root,
+        contributor,
     })
 }

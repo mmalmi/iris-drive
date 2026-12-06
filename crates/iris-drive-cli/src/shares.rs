@@ -41,7 +41,21 @@ pub(crate) fn cmd_shares(config_dir: &Path, command: Option<SharesCmd>) -> Resul
             role,
             remove,
             disable,
-        } => cmd_shares_link(config_dir, &share_id, &role, remove, disable),
+            keep_editors,
+            keep_contributor,
+        } => cmd_shares_link(
+            config_dir,
+            &share_id,
+            &role,
+            remove,
+            disable,
+            keep_editors,
+            &keep_contributor,
+        ),
+        SharesCmd::PromoteContributor {
+            share_id,
+            profile_id,
+        } => cmd_shares_promote_contributor(config_dir, &share_id, &profile_id),
         SharesCmd::Revoke {
             share_id,
             profile_id,
@@ -179,6 +193,7 @@ fn cmd_shares_members(config_dir: &Path, share_id: &str) -> Result<()> {
         json!({
             "share_id": share_id.to_string(),
             "members": view.members.iter().map(share_member_json).collect::<Vec<_>>(),
+            "link_contributors": view.link_contributors.iter().map(link_contributor_json).collect::<Vec<_>>(),
         })
     );
     Ok(())
@@ -345,14 +360,41 @@ fn cmd_shares_link(
     role: &str,
     remove: bool,
     disable: bool,
+    keep_editors: bool,
+    keep_contributor: &[String],
 ) -> Result<()> {
     let share_id = share_id
         .parse::<iris_drive_core::NostrIdentityId>()
         .context("parsing share id")?;
+    let mut keep_contributors = keep_contributor
+        .iter()
+        .map(|id| {
+            id.parse::<iris_drive_core::NostrIdentityId>()
+                .context("parsing contributor profile id")
+        })
+        .collect::<Result<Vec<_>>>()?;
+    if keep_editors && (remove || disable) {
+        let state = iris_drive_core::share_action_state(config_dir).context("reading share state")?;
+        if let Some(view) = state.shares.iter().find(|view| view.share_id == share_id) {
+            for contributor in &view.link_contributors {
+                if !keep_contributors.contains(&contributor.profile_id) {
+                    keep_contributors.push(contributor.profile_id);
+                }
+            }
+        }
+    }
     let action = if disable {
-        iris_drive_core::ShareAction::DisableShareJoinLinks { share_id }
+        iris_drive_core::ShareAction::DisableShareJoinLinks {
+            share_id,
+            keep_contributors,
+        }
     } else {
-        iris_drive_core::ShareAction::link_permission(share_id, role, remove)?
+        iris_drive_core::ShareAction::link_permission_with_keep(
+            share_id,
+            role,
+            remove,
+            keep_contributors,
+        )?
     };
     let result = dispatch_cli_share_action(config_dir, action).context("sharing by link")?;
     println!(
@@ -360,6 +402,43 @@ fn cmd_shares_link(
         json!({
             "share_id": share_id.to_string(),
             "link": result.share_join_link,
+        })
+    );
+    Ok(())
+}
+
+fn cmd_shares_promote_contributor(
+    config_dir: &Path,
+    share_id: &str,
+    profile_id: &str,
+) -> Result<()> {
+    let share_id = share_id
+        .parse::<iris_drive_core::NostrIdentityId>()
+        .context("parsing share id")?;
+    let profile_id = profile_id
+        .parse::<iris_drive_core::NostrIdentityId>()
+        .context("parsing contributor profile id")?;
+    let result = dispatch_cli_share_action(
+        config_dir,
+        iris_drive_core::ShareAction::PromoteLinkContributor {
+            share_id,
+            profile_id,
+        },
+    )
+    .context("promoting link contributor")?;
+    let view = result
+        .shares
+        .iter()
+        .find(|view| view.share_id == share_id)
+        .ok_or_else(|| anyhow::anyhow!("updated share was not projected"))?;
+    println!(
+        "{}",
+        json!({
+            "share_id": share_id.to_string(),
+            "profile_id": profile_id.to_string(),
+            "role": "editor",
+            "members": view.members.iter().map(share_member_json).collect::<Vec<_>>(),
+            "link_contributors": view.link_contributors.iter().map(link_contributor_json).collect::<Vec<_>>(),
         })
     );
     Ok(())
@@ -528,6 +607,7 @@ fn share_view_json_with_diagnostics(
         "participant_count": view.participant_count,
         "app_key_count": view.app_key_count,
         "members": view.members.iter().map(share_member_json).collect::<Vec<_>>(),
+        "link_contributors": view.link_contributors.iter().map(link_contributor_json).collect::<Vec<_>>(),
         "pending_invites": view.pending_invites.iter().map(pending_share_invite_json).collect::<Vec<_>>(),
         "shortcut_paths": view.shortcut_paths.clone(),
     });
@@ -550,6 +630,17 @@ fn pending_share_invite_json(invite: &iris_drive_core::PendingShareInviteView) -
         "status": invite.status.as_str(),
         "status_label": invite.status.label(),
         "created_at": invite.created_at,
+    })
+}
+
+fn link_contributor_json(contributor: &iris_drive_core::LinkContributorView) -> Value {
+    json!({
+        "profile_id": contributor.profile_id.to_string(),
+        "name": contributor.name.clone(),
+        "display_name": contributor.display_name.clone(),
+        "representative_npub": contributor.representative_npub.clone(),
+        "app_key_count": contributor.app_key_count,
+        "seen_at": contributor.seen_at,
     })
 }
 

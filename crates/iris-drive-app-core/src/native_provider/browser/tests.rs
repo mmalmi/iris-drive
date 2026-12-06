@@ -273,3 +273,116 @@ fn assert_initial_trip_share_info(data: &str, profile: &str) {
         "{file_info}"
     );
 }
+
+#[test]
+fn browser_share_exposes_and_promotes_link_contributors() {
+    use crate::native_provider::browser_share::{
+        share_create_join_link_json, share_info_json, share_promote_link_contributor_json,
+        share_remove_link_keeping_json,
+    };
+    use iris_drive_core::guest_room::contributors::LinkContributor;
+
+    let (dir, profile) = offline_profile();
+    let data = dir.path().to_str().unwrap();
+    assert_eq!(add_json(data, &profile, "", "Docs", "")["path"], "Docs");
+
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
+    let relay = runtime.block_on(crate::ffi::tests::sharing_network::LocalNostrRelay::spawn());
+    let blossom = runtime.block_on(crate::ffi::tests::sharing_network::LocalBlossomServer::spawn());
+    let config_file = config_path_in(dir.path());
+    let mut cfg = AppConfig::load_or_default(&config_file).unwrap();
+    cfg.relays = vec![relay.url.clone()];
+    cfg.blossom_servers = vec![blossom.url.clone()];
+    cfg.save(&config_file).unwrap();
+
+    let joined = share_create_join_link_json(data, &profile, "Docs", "editor");
+    let link_url = joined["url"].as_str().unwrap().to_owned();
+    let link = iris_drive_core::share_join::ShareJoinLink::parse(&link_url).unwrap();
+    let grant_pubkey = nostr_sdk::Keys::new(nostr_sdk::SecretKey::from_hex(&link.key).unwrap())
+        .public_key()
+        .to_hex();
+
+    // Seed two verified link contributors into the share's local room.
+    let alice_id = iris_drive_core::NostrIdentityId::new_v4();
+    let alice_keys = nostr_sdk::Keys::generate();
+    let bob_id = iris_drive_core::NostrIdentityId::new_v4();
+    let bob_keys = nostr_sdk::Keys::generate();
+    let mut cfg = AppConfig::load_or_default(&config_file).unwrap();
+    let folder = cfg
+        .shared_folders
+        .iter_mut()
+        .find(|f| f.share_id == link.share_id)
+        .unwrap();
+    for (id, keys, name, seen) in [
+        (alice_id, &alice_keys, "Alice", 100_i64),
+        (bob_id, &bob_keys, "Bob", 101_i64),
+    ] {
+        let pk = keys.public_key().to_hex();
+        let npub = nostr_sdk::ToBech32::to_bech32(&keys.public_key()).unwrap();
+        iris_drive_core::guest_room::contributors::record(
+            folder,
+            LinkContributor {
+                profile_id: id,
+                grant_pubkey: grant_pubkey.clone(),
+                writer_pubkey: pk.clone(),
+                display_name: Some(name.into()),
+                representative_pubkey: pk.clone(),
+                representative_npub: npub,
+                app_pubkeys: vec![pk],
+                linked_social_pubkeys: vec![],
+                genesis_id: None,
+                seen_at: seen,
+            },
+        );
+    }
+    cfg.save(&config_file).unwrap();
+
+    let info = share_info_json(data, &profile, "Docs");
+    let contributors = info["link_contributors"].as_array().unwrap();
+    assert_eq!(contributors.len(), 2, "{info}");
+
+    // Promote Bob directly.
+    let promoted = share_promote_link_contributor_json(data, &profile, "Docs", &bob_id.to_string());
+    assert!(promoted.get("error").is_none(), "{promoted}");
+    let remaining = promoted["share_info"]["link_contributors"]
+        .as_array()
+        .unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0]["profile_id"], alice_id.to_string());
+
+    // Remove edit link while keeping Alice as permanent editor.
+    let keep_json = json!([alice_id.to_string()]).to_string();
+    let removed = share_remove_link_keeping_json(
+        data,
+        &profile,
+        "Docs",
+        Some("editor"),
+        &keep_json,
+    );
+    assert!(removed.get("error").is_none(), "{removed}");
+    assert!(removed["share_info"]["join_link_editor"].is_null());
+    assert_eq!(
+        removed["share_info"]["link_contributors"]
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
+    let members = removed["share_info"]["members"].as_array().unwrap();
+    assert!(
+        members
+            .iter()
+            .any(|m| m["profile_id"] == alice_id.to_string() && m["role"] == "editor"),
+        "{removed}"
+    );
+    assert!(
+        members
+            .iter()
+            .any(|m| m["profile_id"] == bob_id.to_string() && m["role"] == "editor"),
+        "{removed}"
+    );
+}

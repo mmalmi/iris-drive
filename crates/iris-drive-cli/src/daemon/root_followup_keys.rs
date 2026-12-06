@@ -173,10 +173,12 @@ fn accepted_shared_roots(
                 folder
                     .active_member_for_app_key(&profile.app_key_pubkey)
                     .is_some()
+                    || iris_drive_core::guest_room::held_role(folder, &profile.app_key_pubkey)
+                        .is_some()
             })
         })
         .flat_map(|folder| {
-            let writers = iris_drive_core::shared_folder_authorized_writer_pubkeys(folder);
+            let writers = iris_drive_core::guest_room::projection_writers(folder);
             folder
                 .app_key_roots
                 .iter()
