@@ -338,7 +338,7 @@ PINNED_PACKAGES = [
     ("hashtree-core", "0.3.7", "0ba5dff56eec9c5b258d9734f1b1dabb30bf2b19da785deed728aa6a58807cd4"),
     ("hashtree-embedded", "0.4.13", "6d0c2b94c8780bac9ae8e88acd262503f1c9db74232eec15c1f6d967a2c33816"),
     ("hashtree-fips-transport", "0.5.8", "ebb52098b710831b0750aac2c436f2ce324dab289117df72b38ecf0b77b2ae70"),
-    ("hashtree-fs", "0.3.10", "a7bc62ed919f32c98d92fae32cb765b4e91087bf49ecb3c055b0bec8dc6dac10"),
+    ("hashtree-fs", "0.3.11", "025813fbdc680e093e1f8a979b990dfb125c0c00f35866ded18d628dbed93df8"),
     ("hashtree-fuse", "0.3.5", "758fb5280b05d51f765516f97963c8acf9af3b6b09ccd994eff97dc4f35ed645"),
     ("hashtree-lmdb", "0.3.10", "1c1941472f0e1f2ffeac61461aaa42a1ad86a39d0b5a2eb4894a764cf5a6fe78"),
     ("hashtree-network", "0.4.5", "dc6695602b9ff175641cfaf6bd2e9e1bbc7670a49386a16b134a3445dd0dcf29"),

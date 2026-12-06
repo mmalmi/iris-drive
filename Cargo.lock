@@ -2610,9 +2610,9 @@ dependencies = [
 
 [[package]]
 name = "hashtree-fs"
-version = "0.3.10"
+version = "0.3.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a7bc62ed919f32c98d92fae32cb765b4e91087bf49ecb3c055b0bec8dc6dac10"
+checksum = "025813fbdc680e093e1f8a979b990dfb125c0c00f35866ded18d628dbed93df8"
 dependencies = [
  "async-trait",
  "hashtree-core",
