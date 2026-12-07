@@ -404,16 +404,65 @@ function sourceDateEpoch() {
     : String(Math.floor(Date.now() / 1000))
 }
 
+export function selectNativeBuildxBuilder(lsText, platforms = ['linux/amd64', 'linux/arm64']) {
+  const expected = normalizePlatforms(platforms)
+  const builders = []
+  let current = null
+  for (const rawLine of String(lsText ?? '').split(/\r?\n/)) {
+    const line = rawLine.trimEnd()
+    if (!line.trim() || /^NAME\/NODE\b/.test(line)) continue
+    if (!/^\s/.test(line)) {
+      const header = line.match(/^([a-zA-Z0-9._-]+)\*?\s+(\S+)/)
+      if (!header) {
+        current = null
+        continue
+      }
+      current = { name: header[1], driver: header[2], runningPlatforms: new Set(), allPlatforms: new Set() }
+      builders.push(current)
+      continue
+    }
+    if (!current) continue
+    const isRunning = /\brunning\b/.test(line)
+    for (const match of line.matchAll(/\b(linux\/[a-z0-9_/-]+)\*/g)) {
+      current.allPlatforms.add(match[1])
+      if (isRunning) current.runningPlatforms.add(match[1])
+    }
+  }
+  const coversAll = (set) => expected.every((platform) => set.has(platform))
+  const containerBuilders = builders.filter((entry) => entry.driver === 'docker-container')
+  const runningMatches = containerBuilders.filter((entry) => coversAll(entry.runningPlatforms))
+  const matches = runningMatches.length > 0
+    ? runningMatches
+    : containerBuilders.filter((entry) => coversAll(entry.allPlatforms))
+  if (matches.length === 0) return null
+  const preferred = matches.find((entry) => entry.name === 'iris-drive-umbrel-native')
+  return (preferred ?? matches[0]).name
+}
+
+function resolveAutoBuildxBuilder(platforms) {
+  const result = spawnSync('docker', ['buildx', 'ls'], {
+    cwd: repoRoot,
+    encoding: 'utf8',
+    stdio: 'pipe',
+  })
+  if (result.status !== 0) return null
+  return selectNativeBuildxBuilder(result.stdout, platforms)
+}
+
 async function buildAndPushImage({ builder = null, dryRun, imageRepo, platforms, tag }) {
   if (!imageRepo) throw new Error('--image-repo is required with --push')
   if (!dryRun && !commandExists('docker')) {
     throw new Error('Missing docker; cannot build or push Umbrel image')
   }
+  const effectiveBuilder = builder || (dryRun ? null : resolveAutoBuildxBuilder(platforms))
+  if (!builder && effectiveBuilder) {
+    console.log(`Using native multi-arch Docker buildx builder: ${effectiveBuilder}`)
+  }
   const tempDir = mkdtempSync(join(os.tmpdir(), 'iris-drive-umbrel-'))
   const metadataPath = join(tempDir, 'buildx-metadata.json')
   const buildArgs = ['buildx', 'build']
-  if (builder) {
-    buildArgs.push('--builder', builder)
+  if (effectiveBuilder) {
+    buildArgs.push('--builder', effectiveBuilder)
   }
   buildArgs.push(
     '--platform',

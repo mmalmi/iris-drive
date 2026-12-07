@@ -4,9 +4,9 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ANDROID_DIR="$ROOT/android"
 
-# The Android Gradle plugin pinned in android/build.gradle.kts uses a Gradle
-# API removed in 9.6, so a newer Gradle on PATH cannot build the app. Prefer
-# the newest cached distribution it runs on.
+# android/gradle/verification-metadata.xml and AGP 8.11.0 are pinned to Gradle
+# 8.13 (Gradle 9.x bundles unverified Kotlin runtime artifacts and removes AGP
+# APIs). Prefer Gradle 8.13, then any cached 8.x, then a Gradle 8.x on PATH.
 find_gradle() {
   if [[ -n "${IRIS_DRIVE_ANDROID_GRADLE:-}" ]]; then
     if [[ ! -f "$IRIS_DRIVE_ANDROID_GRADLE" || ! -x "$IRIS_DRIVE_ANDROID_GRADLE" ]]; then
@@ -16,22 +16,25 @@ find_gradle() {
     printf '%s\n' "$IRIS_DRIVE_ANDROID_GRADLE"
     return
   fi
-  local cached
-  cached="$(find "$HOME/.gradle/wrapper/dists" -path '*/bin/gradle' -type f 2>/dev/null | sort -V | grep -Ev '/gradle-(9\.([6-9]|[0-9]{2,})|[1-9][0-9]+)[.-]' | tail -n 1 || true)"
+  local cached path_gradle
+  cached="$(find "$HOME/.gradle/wrapper/dists" -path '*/gradle-8.13/bin/gradle' -type f 2>/dev/null | sort -V | tail -n 1 || true)"
+  if [[ -n "$cached" ]]; then
+    printf '%s\n' "$cached"
+    return
+  fi
+  cached="$(find "$HOME/.gradle/wrapper/dists" -path '*/bin/gradle' -type f 2>/dev/null | sort -V | grep -E '/gradle-8\.[0-9]+([.-]|/)' | tail -n 1 || true)"
   if [[ -n "$cached" ]]; then
     printf '%s\n' "$cached"
     return
   fi
   if command -v gradle >/dev/null 2>&1; then
-    command -v gradle
-    return
+    path_gradle="$(command -v gradle)"
+    if "$path_gradle" --version 2>/dev/null | grep -Eq '^Gradle 8\.'; then
+      printf '%s\n' "$path_gradle"
+      return
+    fi
   fi
-  cached="$(find "$HOME/.gradle/wrapper/dists" -path '*/bin/gradle' -type f 2>/dev/null | sort -V | tail -n 1 || true)"
-  if [[ -n "$cached" ]]; then
-    printf '%s\n' "$cached"
-    return
-  fi
-  echo "gradle not found; install Gradle or use a machine with a cached Gradle wrapper distribution" >&2
+  echo "Compatible Gradle 8.x (pinned: 8.13) not found; install Gradle 8.13 or set IRIS_DRIVE_ANDROID_GRADLE" >&2
   exit 1
 }
 

@@ -103,6 +103,44 @@ async fn daemon_keeps_sync_running_when_gateway_port_is_busy() {
     assert_eq!(status["browser_gateway"]["disabled_by"], "bind_error");
     assert!(status["browser_gateway"]["error"].as_str().is_some());
     assert!(child.try_wait().unwrap().is_none());
+
+    let port = occupied_port.local_addr().unwrap().port();
+    drop(occupied_port);
+
+    let mut recovered_status = None;
+    for _ in 0..150 {
+        if let Some(exit) = child.try_wait().unwrap() {
+            panic!("daemon exited while retrying gateway bind: {exit}");
+        }
+        if let Ok(data) = std::fs::read(&status_path)
+            && let Ok(value) = serde_json::from_slice::<serde_json::Value>(&data)
+            && value["running"] == true
+            && value["browser_gateway"]["running"] == true
+        {
+            recovered_status = Some(value);
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    let recovered = recovered_status.unwrap_or_else(|| {
+        let _ = child.kill();
+        let status = std::fs::read_to_string(&status_path).unwrap_or_default();
+        let stdout = std::fs::read_to_string(&stdout_path).unwrap_or_default();
+        let stderr = std::fs::read_to_string(&stderr_path).unwrap_or_default();
+        panic!(
+            "daemon did not recover browser gateway after busy port was released\nstatus: {status}\nstdout: {stdout}\nstderr: {stderr}"
+        );
+    });
+
+    assert_eq!(recovered["browser_gateway"]["enabled"], true);
+    assert_eq!(recovered["browser_gateway"]["running"], true);
+    assert_eq!(
+        recovered["browser_gateway"]["bind"],
+        format!("127.0.0.1:{port}")
+    );
+    assert!(recovered["browser_gateway"]["disabled_by"].is_null());
+    assert!(std::net::TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port)).is_ok());
+
     child.kill().unwrap();
     let _ = child.wait();
 }

@@ -13,6 +13,7 @@ import {
   readWorkspaceVersionTag,
   renderUmbrelCompose,
   renderUmbrelManifest,
+  selectNativeBuildxBuilder,
   validatePublishedImageIndex,
   writeBundle,
 } from './umbrel-release.mjs'
@@ -127,4 +128,32 @@ test('preflightUmbrelPublication and dryRun publication validate repo and platfo
   assert.match(dockerfile, /^FROM --platform=\$BUILDPLATFORM node:24-bookworm@sha256:/m)
   assert.match(dockerfile, /cargo build --release --locked -p iris-drive-web/)
   assert.match(dockerfile, /ln -s \/usr\/local\/bin\/idrive-web \/usr\/local\/bin\/idrive/)
+})
+
+test('selectNativeBuildxBuilder prefers a running native multi-node builder covering all platforms', () => {
+  const lsOutput = [
+    'NAME/NODE                       DRIVER/ENDPOINT     STATUS     BUILDKIT   PLATFORMS',
+    'other-multi                     docker-container',
+    ' \\_ other0                      \\_ desktop-linux   inactive',
+    ' \\_ other1                      \\_ ubuntu-dev      running    v0.35.1    linux/amd64* (+4)',
+    'custom-native                   docker-container',
+    ' \\_ custom0                     \\_ desktop-linux   running    v0.35.1    linux/amd64 (+2), linux/arm64*',
+    ' \\_ custom1                     \\_ ubuntu-dev      running    v0.35.1    linux/amd64* (+4)',
+    'iris-drive-umbrel-native        docker-container',
+    ' \\_ iris-drive-umbrel-native0    \\_ desktop-linux   running    v0.35.1    linux/amd64 (+2), linux/arm64*, linux/arm (+2)',
+    ' \\_ iris-drive-umbrel-native1    \\_ ubuntu-dev      running    v0.35.1    linux/amd64* (+4), linux/386',
+    'desktop-linux*                  docker',
+    ' \\_ desktop-linux                \\_ desktop-linux   running    v0.34.2    linux/amd64 (+2), linux/arm64',
+  ].join('\n')
+  assert.equal(selectNativeBuildxBuilder(lsOutput), 'iris-drive-umbrel-native')
+
+  const onlyCustom = lsOutput.replace(/iris-drive-umbrel-native[\s\S]*?(?=desktop-linux\*)/, '')
+  assert.equal(selectNativeBuildxBuilder(onlyCustom), 'custom-native')
+
+  const singleHostOnly = [
+    'NAME/NODE       DRIVER/ENDPOINT   STATUS    BUILDKIT   PLATFORMS',
+    'desktop-linux*  docker',
+    ' \\_ desktop-linux \\_ desktop-linux running  v0.34.2    linux/amd64 (+2), linux/arm64',
+  ].join('\n')
+  assert.equal(selectNativeBuildxBuilder(singleHostOnly), null)
 })

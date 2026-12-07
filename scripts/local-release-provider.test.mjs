@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { plannedReleaseAssetNames } from './local-release-lib.mjs'
 import {
   providerConfigEnv, providerPublishEnv, providerResolveUrl, releaseHeadProvider, requireProviderHead,
-  requireProviderReady, verifyProviderHead,
+  requireProviderReady, verifyProviderHead, withIsolatedPublishStore,
 } from './release-head-provider.mjs'
 
 function providerDir(t, config) {
@@ -90,4 +90,48 @@ test('publishing needs a running FIPS provider that then serves the new root', t
   assert.throws(() => verifyProviderHead({ ...head, getJson: serves('nhash1old') }), /serves nhash1old, expected nhash1new/)
   assert.doesNotThrow(() => verifyProviderHead({ ...head, getJson: serves('nhash1new') }))
   assert.equal(urls[0], 'http://127.0.0.1:18088/api/nostr/resolve/npub1x/releases%2Firis-drive')
+})
+
+test('withIsolatedPublishStore isolates HTREE_DATA_DIR when unset and cleans up after publishing', () => {
+  const created = []
+  const removed = []
+  const seen = []
+  const result = withIsolatedPublishStore(
+    { PATH: '/bin' },
+    false,
+    env => {
+      seen.push(env.HTREE_DATA_DIR)
+      return 'ok'
+    },
+    {
+      createTempDir: () => {
+        created.push('/tmp/isolated-publish-store')
+        return '/tmp/isolated-publish-store'
+      },
+      removeTempDir: dir => removed.push(dir),
+    },
+  )
+  assert.equal(result, 'ok')
+  assert.deepEqual(created, ['/tmp/isolated-publish-store'])
+  assert.deepEqual(seen, ['/tmp/isolated-publish-store'])
+  assert.deepEqual(removed, ['/tmp/isolated-publish-store'])
+
+  created.length = 0
+  removed.length = 0
+  seen.length = 0
+  withIsolatedPublishStore(
+    { PATH: '/bin', HTREE_DATA_DIR: '/explicit/data' },
+    false,
+    env => seen.push(env.HTREE_DATA_DIR),
+    {
+      createTempDir: () => {
+        created.push('should-not-create')
+        return 'should-not-create'
+      },
+      removeTempDir: dir => removed.push(dir),
+    },
+  )
+  assert.deepEqual(created, [])
+  assert.deepEqual(seen, ['/explicit/data'])
+  assert.deepEqual(removed, [])
 })

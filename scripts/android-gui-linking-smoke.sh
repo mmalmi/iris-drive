@@ -588,6 +588,21 @@ run_android_gui_tests() {
   )
 }
 
+wait_for_android_device() {
+  local target="$1"
+  local timeout_secs="${IRIS_DRIVE_ANDROID_DEVICE_WAIT_SECS:-15}"
+  local attempts=$((timeout_secs * 2))
+  for _ in $(seq 1 "$attempts"); do
+    if "$ADB" devices | awk -v s="$target" 'NR > 1 && $1 == s && $2 == "device" { found = 1 } END { exit(found ? 0 : 1) }'; then
+      return 0
+    fi
+    sleep 0.5
+  done
+  echo "FAIL: Android device $target did not come online within ${timeout_secs}s" >&2
+  "$ADB" devices >&2 || true
+  return 1
+}
+
 ADB="$(resolve_adb)"
 serial="$(select_serial "$ADB")"
 if [[ -z "$serial" ]]; then
@@ -595,7 +610,7 @@ if [[ -z "$serial" ]]; then
   exit 1
 fi
 
-"$ADB" -s "$serial" wait-for-device
+wait_for_android_device "$serial"
 start_local_blossom
 start_local_android_relay
 run_android_gui_tests

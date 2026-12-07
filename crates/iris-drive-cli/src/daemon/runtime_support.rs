@@ -7,6 +7,7 @@ fn direct_root_change_announce_deadline() -> tokio::time::Instant {
     tokio::time::Instant::now()
         + std::time::Duration::from_millis(DIRECT_ROOT_CHANGE_ANNOUNCE_COALESCE_MS)
 }
+const BROWSER_GATEWAY_RETRY_INTERVAL_SECS: u64 = 2;
 const DIRECT_ROOT_PEER_REFRESH_INTERVAL_SECS: u64 = 30;
 const DIRECT_ROOT_REPAIR_INTERVAL_SECS: u64 = 300;
 const FIPS_STATUS_PROBE_INTERVAL_SECS: u64 = 2;

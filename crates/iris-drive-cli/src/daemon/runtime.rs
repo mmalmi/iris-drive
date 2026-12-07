@@ -111,7 +111,7 @@ pub(crate) fn cmd_daemon(
             None
         };
         let mut gateway_error = None::<String>;
-        let gateway = if gateway_enabled {
+        let mut gateway = if gateway_enabled {
             let embedded_hashtree = embedded_hashtree.as_ref().ok_or_else(|| {
                 anyhow::anyhow!("gateway was enabled without an embedded hashtree")
             })?;
@@ -136,28 +136,7 @@ pub(crate) fn cmd_daemon(
             None
         };
         let gateway_status = if let Some(server) = gateway.as_ref() {
-            let port = server.local_addr().port();
-            json!({
-                "enabled": true,
-                "running": true,
-                "bind": server.local_addr().to_string(),
-                "portal_url": iris_drive_core::gateway::local_portal_url(port),
-                "primary_drive_url": iris_drive_core::gateway::local_drive_url(
-                    port,
-                    iris_drive_core::PRIMARY_DRIVE_ID,
-                ),
-                "caldav_url": iris_drive_core::gateway::local_caldav_url_for_identity(
-                    port,
-                    &pubkey_npub(&state.app_key_pubkey),
-                ),
-                "nhash_resolver_url": format!(
-                    "http://{}:{port}/",
-                    iris_drive_core::gateway::LOCAL_NHASH_RESOLVER_HOST,
-                ),
-                "hashtree_base_url": embedded_hashtree
-                    .as_ref()
-                    .map(|host| host.status().base_url.clone()),
-            })
+            running_browser_gateway_status(server, &state, embedded_hashtree.as_ref())
         } else {
             stopped_browser_gateway_status(
                 embedded_hashtree_requested,
@@ -331,6 +310,13 @@ pub(crate) fn cmd_daemon(
         let parent_exit = parent_exit_signal(service_mode);
         tokio::pin!(parent_exit);
 
+        let gateway_retry_period =
+            std::time::Duration::from_secs(BROWSER_GATEWAY_RETRY_INTERVAL_SECS);
+        let mut gateway_retry_timer = tokio::time::interval_at(
+            tokio::time::Instant::now() + gateway_retry_period,
+            gateway_retry_period,
+        );
+        gateway_retry_timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let relay_status_period = std::time::Duration::from_secs(RELAY_STATUS_PROBE_INTERVAL_SECS);
         let mut relay_status_timer = tokio::time::interval_at(
             tokio::time::Instant::now() + relay_status_period,
@@ -720,6 +706,17 @@ pub(crate) fn cmd_daemon(
                                 }
                             }
                         }
+                    }
+                }
+                _ = gateway_retry_timer.tick(), if gateway_enabled && gateway.is_none() => {
+                    if let Some(embedded_hashtree) = embedded_hashtree.as_ref() {
+                        gateway = try_retry_daemon_browser_gateway(
+                            config_dir,
+                            &state,
+                            embedded_hashtree,
+                            gateway_port,
+                        )
+                        .await;
                     }
                 }
                 _ = relay_status_timer.tick() => {

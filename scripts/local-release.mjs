@@ -46,7 +46,7 @@ import { readNativeCatalogReceipt, verifyNativeCatalogArchive } from './native-c
 import { macosReleaseSmokeCommand } from './macos-release-smoke-host.mjs'
 import { assertSignedTeam, selectMacosSigningIdentity } from './macos-signing-identity.mjs'
 import { releaseToolsEnv } from './release-tools.mjs'
-import { providerPublishEnv, requireProviderReady, verifyProviderHead } from './release-head-provider.mjs'
+import { providerPublishEnv, requireProviderReady, verifyProviderHead, withIsolatedPublishStore } from './release-head-provider.mjs'
 import { stageHostedProduct } from './stage-hosted-product.mjs'
 import { loadReleaseEnv, runCommandAsync } from './release-env.mjs'
 import { ascAuth } from './asc-auth.mjs'
@@ -1163,32 +1163,24 @@ function stageRelease({
 }
 
 function publishRelease({ stageDir, releaseTree, tag, draft, dryRun, env = process.env, provider }) {
-  // Drive 0.1.39 needs 32-byte CHK keys for both the release assets and their parent tree.
-  const addOutput = run('htree', ['add', '--legacy-keys', stageDir], { capture: true, dryRun, env })
-  const match = addOutput.match(/^\s*url:\s*(\S+)/m)
-  if (!dryRun && !match) {
-    throw new Error('Could not parse htree add output for release CID')
-  }
-  const cid = dryRun ? 'dry-run' : match[1]
-  const args = ['release', 'publish', releaseTree, tag, cid, '--legacy-keys']
-  if (draft) {
-    args.push('--draft')
-  }
-  // The signed head goes to the always-on release-head provider (and its
-  // legacy relays); relays alone forget it within days.
-  const publishEnv = dryRun ? env : providerPublishEnv(env, provider)
-  const publishOutput = run('htree', args, { capture: !dryRun, dryRun, env: publishEnv })
-  if (publishOutput) {
-    console.log(publishOutput)
-  }
-  const npubMatch = publishOutput.match(/Published release:\s*htree:\/\/([^/\s]+)\//)
-  return {
-    cid,
-    root: publishOutput.match(/^Release tree root:\s*(\S+)$/m)?.[1],
-    npub: dryRun
-      ? String(env.IRIS_DRIVE_RELEASE_NPUB ?? 'npub1example').trim()
-      : (npubMatch?.[1] ?? ''),
-  }
+  return withIsolatedPublishStore(env, dryRun, (storeEnv) => {
+    // Drive 0.1.39 needs 32-byte CHK keys for both the release assets and their parent tree.
+    const addOutput = run('htree', ['add', '--legacy-keys', stageDir], { capture: true, dryRun, env: storeEnv })
+    const match = addOutput.match(/^\s*url:\s*(\S+)/m)
+    if (!dryRun && !match) throw new Error('Could not parse htree add output for release CID')
+    const cid = dryRun ? 'dry-run' : match[1]
+    const args = ['release', 'publish', releaseTree, tag, cid, '--legacy-keys', ...(draft ? ['--draft'] : [])]
+    // The signed head goes to the always-on release-head provider (and its legacy relays).
+    const publishEnv = dryRun ? storeEnv : providerPublishEnv(storeEnv, provider)
+    const publishOutput = run('htree', args, { capture: !dryRun, dryRun, env: publishEnv })
+    if (publishOutput) console.log(publishOutput)
+    const npubMatch = publishOutput.match(/Published release:\s*htree:\/\/([^/\s]+)\//)
+    return {
+      cid,
+      root: publishOutput.match(/^Release tree root:\s*(\S+)$/m)?.[1],
+      npub: dryRun ? String(storeEnv.IRIS_DRIVE_RELEASE_NPUB ?? 'npub1example').trim() : (npubMatch?.[1] ?? ''),
+    }
+  })
 }
 
 function releaseResolverRefreshBaseUrls(env) {

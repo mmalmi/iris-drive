@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import { join } from 'node:path'
 
@@ -31,6 +31,29 @@ export function releaseHeadProvider(env, home = os.homedir()) {
   const bind = config.match(/^\s*bind_address\s*=\s*"([^"]+)"\s*$/m)?.[1]
   if (!bind) throw new Error(`${configPath} has no server.bind_address`)
   return { configDir, baseUrl: `http://${bind}` }
+}
+
+// Isolate `htree add` + `htree release publish` from ~/.hashtree/data when the
+// caller did not pass HTREE_DATA_DIR, so the provider's max_size_gb cap cannot
+// trigger eviction against a larger local user store.
+export function withIsolatedPublishStore(
+  env,
+  dryRun,
+  fn,
+  {
+    createTempDir = () => mkdtempSync(join(os.tmpdir(), 'iris-drive-htree-publish-')),
+    removeTempDir = (dir) => rmSync(dir, { recursive: true, force: true }),
+  } = {},
+) {
+  if (dryRun || String(env.HTREE_DATA_DIR ?? '').trim()) {
+    return fn(env)
+  }
+  const tempDir = createTempDir()
+  try {
+    return fn({ ...env, HTREE_DATA_DIR: tempDir })
+  } finally {
+    removeTempDir(tempDir)
+  }
 }
 
 // Only the identity and head transport change: `htree release publish` must
