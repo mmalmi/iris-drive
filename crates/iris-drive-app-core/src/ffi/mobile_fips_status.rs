@@ -54,26 +54,47 @@ pub(super) async fn wait_for_app_key_link_exchange_tick(
 }
 
 #[cfg(all(not(test), any(target_os = "ios", target_os = "android")))]
+#[derive(Default)]
+pub(super) struct NativeFipsStatusWriteCache {
+    stable_value: Option<Value>,
+    written_at: u64,
+}
+
+#[cfg(all(not(test), any(target_os = "ios", target_os = "android")))]
+const NATIVE_PRESENCE_COALESCE_INTERVAL: std::time::Duration =
+    std::time::Duration::from_millis(250);
+
+#[cfg(all(not(test), any(target_os = "ios", target_os = "android")))]
 pub(super) async fn observe_presence(
     config_dir: &Path,
     sync: &iris_drive_core::FsFipsBlockSync,
     stop: &AtomicBool,
 ) -> Result<(), String> {
     let mut presence_changes = sync.subscribe_presence_changes();
+    let mut write_cache = NativeFipsStatusWriteCache::default();
     while !stop.load(Ordering::Acquire) {
-        if let Err(error) = super::write_native_fips_status(config_dir, sync, None).await {
+        if let Err(error) =
+            super::write_native_fips_status_cached(config_dir, sync, None, &mut write_cache).await
+        {
             tracing::warn!(%error, "writing native FIPS presence status failed");
         }
+        let last_refresh = tokio::time::Instant::now();
         // Browser peers use authenticated route feedback and never open the native
         // control channel. Read local measurements without sending network probes.
         let interval = if sync.authorized_peer_ids().is_empty() {
             std::time::Duration::from_millis(super::APP_KEY_LINK_EXCHANGE_IDLE_TICK_MILLIS)
         } else {
-            std::time::Duration::from_secs(3)
+            std::time::Duration::from_secs(15)
         };
         tokio::select! {
             event = presence_changes.changed() => {
                 event.map_err(|_| "native FIPS presence channel closed".to_owned())?;
+                if let Some(remaining) =
+                    NATIVE_PRESENCE_COALESCE_INTERVAL.checked_sub(last_refresh.elapsed())
+                {
+                    tokio::time::sleep(remaining).await;
+                    let _ = presence_changes.borrow_and_update();
+                }
             }
             () = tokio::time::sleep(interval) => {}
         }
@@ -202,6 +223,29 @@ pub(super) fn write_native_fips_paused(config_dir: &Path) {
     if let Err(error) = write_native_fips_status_value(config_dir, &value) {
         tracing::warn!(error = %error, "writing native FIPS paused status failed");
     }
+}
+
+#[cfg(all(not(test), any(target_os = "ios", target_os = "android")))]
+pub(super) fn write_native_fips_status_value_cached(
+    config_dir: &Path,
+    value: &serde_json::Value,
+    cache: &mut NativeFipsStatusWriteCache,
+) -> Result<(), String> {
+    let now = super::unix_now_seconds();
+    let stable = native_fips_status_stable_value(value);
+    if cache.stable_value.as_ref() == Some(&stable)
+        && cache.written_at > 0
+        && now.saturating_sub(cache.written_at) < NATIVE_FIPS_STATUS_STABLE_WRITE_MIN_SECS
+    {
+        return Ok(());
+    }
+    let path = super::native_fips_status_path(config_dir);
+    let data =
+        serde_json::to_vec(value).map_err(|error| format!("encoding FIPS status: {error}"))?;
+    std::fs::write(&path, data).map_err(|error| format!("writing {}: {error}", path.display()))?;
+    cache.stable_value = Some(stable);
+    cache.written_at = now;
+    Ok(())
 }
 
 #[cfg(any(test, all(not(test), any(target_os = "ios", target_os = "android"))))]

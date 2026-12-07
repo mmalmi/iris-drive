@@ -327,13 +327,11 @@ pub fn parse_pending_app_key_approval_receipt_event(
     .context("validating device approval receipt")
 }
 
-/// Build the shared, device-AppKey-signed proof that an exact approval receipt
-/// has been durably applied locally.
-pub fn device_approval_applied_ack_is_ready(
+fn validated_ready_approval_receipt(
     state: &ProfileState,
     device_app_key_keys: &Keys,
     approval_event: &Event,
-) -> Result<bool> {
+) -> Result<Option<NostrIdentityDeviceApprovalReceipt>> {
     let pending = state
         .outbound_app_key_link_request
         .as_ref()
@@ -357,7 +355,7 @@ pub fn device_approval_applied_ack_is_ready(
         anyhow::bail!("approval receipt does not match the bound profile and device AppKey");
     }
     if state.authorization_state != AppKeyAuthorizationState::Authorized {
-        return Ok(false);
+        return Ok(None);
     }
     let receipt_roster_op = parse_nostr_identity_device_approval_receipt_roster_op(&receipt)
         .context("parsing approval receipt roster op")?;
@@ -368,38 +366,29 @@ pub fn device_approval_applied_ack_is_ready(
         || !projection.can_write_roots(&state.app_key_pubkey)
         || !projection.can_admin_profile(&receipt.approved_by_pubkey)
     {
-        return Ok(false);
+        return Ok(None);
     }
     let Some(epoch) = projection.secret_epochs.values().next_back() else {
-        return Ok(false);
+        return Ok(None);
     };
     let Some(wrap) = epoch.wrapped_secrets.get(&state.app_key_pubkey) else {
-        return Ok(false);
+        return Ok(None);
     };
     let signer = PublicKey::from_hex(&epoch.signed_by_pubkey)
         .context("parsing approval key-epoch signer")?;
-    Ok(
-        nip44::decrypt_to_bytes(device_app_key_keys.secret_key(), &signer, wrap)
-            .ok()
-            .and_then(|plaintext| crate::profile::decode_dck_plaintext(&plaintext).ok())
-            .is_some(),
-    )
+    let decryptable = nip44::decrypt_to_bytes(device_app_key_keys.secret_key(), &signer, wrap)
+        .ok()
+        .and_then(|plaintext| crate::profile::decode_dck_plaintext(&plaintext).ok())
+        .is_some();
+    Ok(decryptable.then_some(receipt))
 }
 
-pub fn device_approval_applied_ack_event(
-    state: &ProfileState,
+fn build_applied_ack_from_receipt(
     device_app_key_keys: &Keys,
     approval_event: &Event,
+    receipt: NostrIdentityDeviceApprovalReceipt,
     applied_at: u64,
 ) -> Result<Event> {
-    if !device_approval_applied_ack_is_ready(state, device_app_key_keys, approval_event)? {
-        anyhow::bail!("device approval is not causally complete and decryptable");
-    }
-    let pending = state
-        .outbound_app_key_link_request
-        .as_ref()
-        .context("device approval request is no longer pending")?;
-    let receipt = parse_pending_app_key_approval_receipt_event(pending, approval_event)?;
     build_nostr_identity_device_approval_applied_ack_event(
         device_app_key_keys,
         NostrIdentityDeviceApprovalAppliedAck {
@@ -412,6 +401,51 @@ pub fn device_approval_applied_ack_event(
         },
     )
     .context("building device approval applied ACK")
+}
+
+/// Build the shared, device-AppKey-signed proof that an exact approval receipt
+/// has been durably applied locally.
+pub fn device_approval_applied_ack_is_ready(
+    state: &ProfileState,
+    device_app_key_keys: &Keys,
+    approval_event: &Event,
+) -> Result<bool> {
+    Ok(validated_ready_approval_receipt(state, device_app_key_keys, approval_event)?.is_some())
+}
+
+pub fn device_approval_applied_ack_event(
+    state: &ProfileState,
+    device_app_key_keys: &Keys,
+    approval_event: &Event,
+    applied_at: u64,
+) -> Result<Event> {
+    let Some(receipt) =
+        validated_ready_approval_receipt(state, device_app_key_keys, approval_event)?
+    else {
+        anyhow::bail!("device approval is not causally complete and decryptable");
+    };
+    build_applied_ack_from_receipt(device_app_key_keys, approval_event, receipt, applied_at)
+}
+
+/// Return true when every retained approval receipt is causally complete and
+/// decryptable, without signing throwaway acknowledgement events.
+pub fn all_device_approval_applied_acks_ready(
+    state: &ProfileState,
+    device_app_key_keys: &Keys,
+) -> Result<bool> {
+    let Some(pending) = state.outbound_app_key_link_request.as_ref() else {
+        return Ok(false);
+    };
+    if pending.approval_receipt_event.is_empty() {
+        return Ok(false);
+    }
+    for json in pending.approval_receipt_event.iter() {
+        let approval = Event::from_json(json).context("parsing persisted approval receipt")?;
+        if validated_ready_approval_receipt(state, device_app_key_keys, &approval)?.is_none() {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// Build applied-ACKs for every retained receipt whose exact roster op and
@@ -433,11 +467,13 @@ pub fn device_approval_applied_ack_events(
         .collect::<Result<Vec<_>>>()?;
     let mut acknowledgements = Vec::with_capacity(approval_events.len());
     for approval in approval_events {
-        if device_approval_applied_ack_is_ready(state, device_app_key_keys, &approval)? {
-            acknowledgements.push(device_approval_applied_ack_event(
-                state,
+        if let Some(receipt) =
+            validated_ready_approval_receipt(state, device_app_key_keys, &approval)?
+        {
+            acknowledgements.push(build_applied_ack_from_receipt(
                 device_app_key_keys,
                 &approval,
+                receipt,
                 applied_at,
             )?);
         }

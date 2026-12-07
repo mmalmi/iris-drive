@@ -119,6 +119,15 @@ pub(super) async fn send_native_device_approval_applied_ack(
         .profile
         .as_ref()
         .ok_or_else(|| "profile disappeared after applying approval".to_string())?;
+    send_native_device_approval_applied_ack_for_state(config_dir, state, relay_client, sync).await
+}
+
+pub(super) async fn send_native_device_approval_applied_ack_for_state(
+    config_dir: &Path,
+    state: &iris_drive_core::ProfileState,
+    relay_client: &nostr_sdk::Client,
+    sync: &iris_drive_core::FsFipsBlockSync,
+) -> Result<bool, String> {
     let Some(pending) = state.outbound_app_key_link_request.as_ref() else {
         return Ok(false);
     };

@@ -50,8 +50,37 @@ const RESEND_AFTER_SECS: u64 = 24 * 60 * 60;
 const NOT_READABLE_RETRY: Duration = Duration::from_mins(1);
 /// A send that failed is tried again after this long.
 const RETRY_AFTER: Duration = Duration::from_mins(1);
-const TICK: Duration = Duration::from_secs(5);
+const TICK: Duration = Duration::from_secs(15);
 const SEND_TIMEOUT: Duration = Duration::from_secs(30);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct FileStamp {
+    len: u64,
+    modified: Option<std::time::SystemTime>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ReporterDiskFingerprint {
+    config: Option<FileStamp>,
+    roster_sidecar: Option<FileStamp>,
+    device_storage: Option<FileStamp>,
+}
+
+fn file_stamp(path: &Path) -> Option<FileStamp> {
+    let meta = std::fs::metadata(path).ok()?;
+    Some(FileStamp {
+        len: meta.len(),
+        modified: meta.modified().ok(),
+    })
+}
+
+fn reporter_disk_fingerprint(config_dir: &Path) -> ReporterDiskFingerprint {
+    ReporterDiskFingerprint {
+        config: file_stamp(&config_path_in(config_dir)),
+        roster_sidecar: file_stamp(&config_dir.join("profile-roster-events.json")),
+        device_storage: file_stamp(&config_dir.join(super::state::DEVICE_STORAGE_FILE)),
+    }
+}
 
 /// Asks a running reporter to send again: a report arrived from a device it
 /// has not told yet.
@@ -88,6 +117,8 @@ pub struct DeviceStorageReporter {
     seen_at: Option<Instant>,
     resend: bool,
     retry_at: Option<Instant>,
+    last_idle_fingerprint: Option<ReporterDiskFingerprint>,
+    next_overdue_unix: Option<u64>,
 }
 
 impl DeviceStorageReporter {
@@ -103,6 +134,8 @@ impl DeviceStorageReporter {
             seen_at: None,
             resend: false,
             retry_at: None,
+            last_idle_fingerprint: None,
+            next_overdue_unix: None,
         }
     }
 
@@ -157,6 +190,19 @@ impl DeviceStorageReporter {
 
     /// The report to send now, if one is due. It is recorded as sent.
     pub async fn due_event(&mut self) -> Result<Option<Event>> {
+        let now = Instant::now();
+        let unix = unix_now();
+        let fingerprint = reporter_disk_fingerprint(&self.config_dir);
+        if !self.account.is_empty()
+            && !self.resend
+            && self.last_idle_fingerprint.as_ref() == Some(&fingerprint)
+            && self.measure_at.is_none_or(|at| at > now)
+            && self.seen_at.is_none_or(|at| at > now)
+            && self.retry_at.is_none_or(|at| at > now)
+            && self.next_overdue_unix.is_some_and(|due| unix <= due)
+        {
+            return Ok(None);
+        }
         let config = AppConfig::load_or_default(config_path_in(&self.config_dir))?;
         let Some(state) = config
             .profile
@@ -165,11 +211,9 @@ impl DeviceStorageReporter {
         else {
             return Ok(None);
         };
-        let now = Instant::now();
         let account = format!("{}|{}", state.root_scope_id(), state.app_key_pubkey);
         let profile_id = state.root_scope_id();
         let stored = DeviceStorageState::load(&self.config_dir, &profile_id);
-        let unix = unix_now();
         let overdue = stored
             .sent
             .as_ref()
@@ -234,8 +278,25 @@ impl DeviceStorageReporter {
             stored.own.clone()
         };
         let Some(report) = report else {
+            self.last_idle_fingerprint = None;
             return Ok(None);
         };
+        let own_unchanged = stored.own.as_ref() == Some(&report);
+        let due_preview = always
+            || stored.sent.as_ref().is_none_or(|sent| {
+                sent.recipients != devices
+                    || unix.saturating_sub(sent.at) > RESEND_AFTER_SECS
+                    || report_moved(&sent.report, &report)
+            });
+        if own_unchanged && !due_preview {
+            self.last_idle_fingerprint = Some(fingerprint);
+            self.next_overdue_unix = stored
+                .sent
+                .as_ref()
+                .map(|sent| sent.at.saturating_add(RESEND_AFTER_SECS));
+            return Ok(None);
+        }
+        self.last_idle_fingerprint = None;
         let keys = AppKey::load(key_path_in(&self.config_dir)).context("loading app key")?;
         let event = update_device_storage_state(&self.config_dir, &profile_id, |stored| {
             stored.own = Some(report.clone());
@@ -264,6 +325,8 @@ impl DeviceStorageReporter {
             });
             Ok::<_, crate::sealed_content::SealedContentError>(Some(event))
         })??;
+        self.last_idle_fingerprint = Some(reporter_disk_fingerprint(&self.config_dir));
+        self.next_overdue_unix = Some(unix.saturating_add(RESEND_AFTER_SECS));
         Ok(event)
     }
 }

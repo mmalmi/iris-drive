@@ -278,16 +278,22 @@ final class IrisDriveMobileModel: ObservableObject {
         ensureFileProviderDomain()
     }
 
+    private func updateFileProviderStatus(_ status: String) {
+        guard fileProviderStatus != status else { return }
+        fileProviderStatus = status
+        rebuildDerivedState()
+    }
+
     func ensureFileProviderDomain(completion: ((Bool) -> Void)? = nil) {
         guard !IrisDriveSharedContainer.isolatedBrowserProbe else { completion?(false); return }
         guard isSetupComplete else {
-            fileProviderStatus = "Files provider not registered"
-            rebuildDerivedState()
+            updateFileProviderStatus("Files provider not registered")
             completion?(false)
             return
         }
-        fileProviderStatus = "Registering Files provider"
-        rebuildDerivedState()
+        if fileProviderStatus != "Files provider registered" {
+            updateFileProviderStatus("Registering Files provider")
+        }
         if fileProviderDomainRemovalInFlight {
             waitForFileProviderRemovalThenEnsure(completion: completion)
             return
@@ -297,7 +303,7 @@ final class IrisDriveMobileModel: ObservableObject {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 guard error == nil else {
-                    self.filesAvailabilityNotice = filesLookupFailedMessage
+                    self.assignIfChanged(\.filesAvailabilityNotice, filesLookupFailedMessage)
                     completion?(false)
                     return
                 }
@@ -316,8 +322,7 @@ final class IrisDriveMobileModel: ObservableObject {
                         )
                     } else {
                         self.markFileProviderRegistrationCurrent()
-                        self.fileProviderStatus = "Files provider registered"
-                        self.rebuildDerivedState()
+                        self.updateFileProviderStatus("Files provider registered")
                         self.signalFileProviderIfNeeded()
                         completion?(true)
                     }
@@ -2074,59 +2079,56 @@ final class IrisDriveMobileModel: ObservableObject {
         defaults.removeObject(forKey: "profilePhotoName")
     }
 
+    private func assignIfChanged<T: Equatable>(_ keyPath: ReferenceWritableKeyPath<IrisDriveMobileModel, T>, _ value: T) {
+        if self[keyPath: keyPath] != value { self[keyPath: keyPath] = value }
+    }
+
     private func rebuildDerivedState() {
         guard let state = lastState else {
-            profileLinkTarget = ""
-            currentAppKeyNpub = ""
-            devicePublicKey = "local-device"
-            authorizationState = "Not linked"
-            devices = []
-            deviceStorage = NativeDeviceStorage()
-            inboundAppKeyLinkRequests = []
-            roots = []
-            backups = []
-            shares = []
-            relays = defaultRelays
-            relayStatuses = []
-            relay = defaultRelay
-            syncRunning = false
-            statusTitle = "Ready"
-            statusDetail = "Waiting for this device to be linked."
+            assignIfChanged(\.profileLinkTarget, "")
+            assignIfChanged(\.currentAppKeyNpub, "")
+            assignIfChanged(\.devicePublicKey, "local-device")
+            assignIfChanged(\.authorizationState, "Not linked")
+            assignIfChanged(\.devices, [])
+            assignIfChanged(\.deviceStorage, NativeDeviceStorage())
+            assignIfChanged(\.inboundAppKeyLinkRequests, [])
+            assignIfChanged(\.roots, [])
+            assignIfChanged(\.backups, [])
+            assignIfChanged(\.shares, [])
+            assignIfChanged(\.relays, defaultRelays)
+            assignIfChanged(\.relayStatuses, [])
+            assignIfChanged(\.relay, defaultRelay)
+            assignIfChanged(\.syncRunning, false)
+            assignIfChanged(\.statusTitle, "Ready")
+            assignIfChanged(\.statusDetail, "Waiting for this device to be linked.")
             currentProviderSignalKey = ""
             lastProviderSignalKey = ""
             providerSignalInFlightKey = ""
             providerSignalRetryTask?.cancel()
             providerSignalRetryTask = nil
             currentProviderDirectoryPaths = []
-            onlineDeviceCount = 0
-            localNhashResolverEnabled = true
-            sitesPortalUrl = ""
+            assignIfChanged(\.onlineDeviceCount, 0)
+            assignIfChanged(\.localNhashResolverEnabled, true)
+            assignIfChanged(\.sitesPortalUrl, "")
             return
         }
 
-        currentAppKeyNpub = state.ui.profile?.currentAppKeyNpub ?? ""
-        devicePublicKey = state.ui.profile?.devicePubkey ?? "local-device"
-        deviceLabel = state.ui.profile?.appKeyLabel.isEmpty == false
-            ? state.ui.profile?.appKeyLabel ?? deviceLabel
-            : deviceLabel
-        syncRunning = state.ui.sync.running
-        authorizationState = state.ui.setupLabel
-        statusTitle = state.ui.primaryStatusLabel
-        statusDetail = state.error.isEmpty ? state.ui.sync.statusLabel : state.error
-        if !fileProviderError.isEmpty {
-            statusTitle = "Open in Files failed"
-            statusDetail = fileProviderError
-        }
-        relays = state.ui.relays.isEmpty ? defaultRelays : state.ui.relays
-        relayStatuses = state.ui.relayStatuses.map(IrisDriveRelayStatus.init)
-        relay = relays.first ?? defaultRelay
-        devices = state.ui.devices.map { device in
-            return IrisDriveDevice(
+        assignIfChanged(\.currentAppKeyNpub, state.ui.profile?.currentAppKeyNpub ?? "")
+        assignIfChanged(\.devicePublicKey, state.ui.profile?.devicePubkey ?? "local-device")
+        assignIfChanged(\.deviceLabel, state.ui.profile?.appKeyLabel.isEmpty == false ? (state.ui.profile?.appKeyLabel ?? deviceLabel) : deviceLabel)
+        assignIfChanged(\.syncRunning, state.ui.sync.running)
+        assignIfChanged(\.authorizationState, state.ui.setupLabel)
+        assignIfChanged(\.statusTitle, fileProviderError.isEmpty ? state.ui.primaryStatusLabel : "Open in Files failed")
+        assignIfChanged(\.statusDetail, fileProviderError.isEmpty ? (state.error.isEmpty ? state.ui.sync.statusLabel : state.error) : fileProviderError)
+        let nextRelays = state.ui.relays.isEmpty ? defaultRelays : state.ui.relays
+        assignIfChanged(\.relays, nextRelays)
+        assignIfChanged(\.relayStatuses, state.ui.relayStatuses.map(IrisDriveRelayStatus.init))
+        assignIfChanged(\.relay, nextRelays.first ?? defaultRelay)
+        assignIfChanged(\.devices, state.ui.devices.map { device in
+            IrisDriveDevice(
                 label: device.displayLabel,
                 actorKind: device.actorKind
-                    ?? (device.role == "recovery" || device.connectionState == "recovery"
-                        ? "recovery_key"
-                        : "device"),
+                    ?? (device.role == "recovery" || device.connectionState == "recovery" ? "recovery_key" : "device"),
                 role: device.roleLabel,
                 state: device.stateLabel,
                 connectionState: device.connectionState,
@@ -2138,26 +2140,26 @@ final class IrisDriveMobileModel: ObservableObject {
                 canAppointAdmin: device.canAppointAdmin,
                 canDemoteAdmin: device.canDemoteAdmin
             )
-        }
-        deviceStorage = state.ui.deviceStorage ?? NativeDeviceStorage()
-        inboundAppKeyLinkRequests = state.ui.profile?.inboundAppKeyLinkRequests.map { request in
+        })
+        assignIfChanged(\.deviceStorage, state.ui.deviceStorage ?? NativeDeviceStorage())
+        assignIfChanged(\.inboundAppKeyLinkRequests, state.ui.profile?.inboundAppKeyLinkRequests.map { request in
             IrisDriveAppKeyLinkRequest(
                 devicePubkey: request.devicePubkey,
                 label: request.label,
                 requestedAt: request.requestedAt,
                 requestLink: request.requestLink
             )
-        } ?? []
-        authorizedDeviceCount = Int(state.ui.authorizedDeviceCount)
-        onlineDeviceCount = Int(state.ui.onlineDeviceCount)
-        fileCount = Int(state.ui.fileCount)
-        visibleFileBytes = state.ui.visibleFileBytes
-        localNhashResolverEnabled = state.ui.localNhashResolverEnabled
-        sitesPortalUrl = state.ui.sitesPortalUrl
+        } ?? [])
+        assignIfChanged(\.authorizedDeviceCount, Int(state.ui.authorizedDeviceCount))
+        assignIfChanged(\.onlineDeviceCount, Int(state.ui.onlineDeviceCount))
+        assignIfChanged(\.fileCount, Int(state.ui.fileCount))
+        assignIfChanged(\.visibleFileBytes, state.ui.visibleFileBytes)
+        assignIfChanged(\.localNhashResolverEnabled, state.ui.localNhashResolverEnabled)
+        assignIfChanged(\.sitesPortalUrl, state.ui.sitesPortalUrl)
         currentProviderSignalKey = state.ui.providerChangeKey
         currentProviderDirectoryPaths = state.ui.providerDirectoryPaths
         signalFileProviderIfNeeded()
-        backups = state.ui.backups.map { backup in
+        assignIfChanged(\.backups, state.ui.backups.map { backup in
             IrisDriveBackup(
                 id: backup.id,
                 kind: backup.kind,
@@ -2168,8 +2170,8 @@ final class IrisDriveMobileModel: ObservableObject {
                 detail: backup.detail,
                 enabled: backup.enabled
             )
-        }
-        shares = state.ui.shares.map { share in
+        })
+        assignIfChanged(\.shares, state.ui.shares.map { share in
             IrisDriveShare(
                 shareId: share.shareId,
                 displayName: share.displayName,
@@ -2218,10 +2220,8 @@ final class IrisDriveMobileModel: ObservableObject {
                 owned: share.owned,
                 location: share.location
             )
-        }
-        roots = state.ui.roots.map { root in
-            IrisDriveRoot(name: root.name, path: root.localPath)
-        }
+        })
+        assignIfChanged(\.roots, state.ui.roots.map { IrisDriveRoot(name: $0.name, path: $0.localPath) })
         applyScreenshotFixtureIfRequested()
     }
 

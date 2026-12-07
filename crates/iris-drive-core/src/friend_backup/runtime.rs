@@ -74,6 +74,23 @@ impl Drop for FriendBackupRuntime {
     }
 }
 
+const ACTIVE_TICK: Duration = Duration::from_secs(5);
+const IDLE_TICK: Duration = Duration::from_secs(15);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct FriendsFileStamp {
+    len: u64,
+    modified: Option<std::time::SystemTime>,
+}
+
+fn friends_file_stamp(config_dir: &Path) -> Option<FriendsFileStamp> {
+    let meta = std::fs::metadata(config_dir.join("friends.toml")).ok()?;
+    Some(FriendsFileStamp {
+        len: meta.len(),
+        modified: meta.modified().ok(),
+    })
+}
+
 async fn run(
     config_dir: PathBuf,
     keys: Keys,
@@ -82,29 +99,51 @@ async fn run(
 ) -> Result<()> {
     let mut service: Option<BackupService> = None;
     let mut lease = None;
-    let mut tick = tokio::time::interval(Duration::from_secs(5));
-    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut idle_friends_stamp: Option<Option<FriendsFileStamp>> = None;
+    let mut next_tick_delay = Duration::ZERO;
     let result: Result<()> = async {
     loop {
         tokio::select! {
             _ = stop.changed() => break,
-            _ = tick.tick() => {
-                let app_config = AppConfig::load_or_default(crate::paths::config_path_in(&config_dir))?;
+            () = tokio::time::sleep(next_tick_delay) => {
+                if service.is_none() {
+                    let stamp = friends_file_stamp(&config_dir);
+                    if idle_friends_stamp == Some(stamp) {
+                        next_tick_delay = IDLE_TICK;
+                        continue;
+                    }
+                }
                 let friends = FriendBackupConfig::load(&config_dir)?;
-                let enabled = app_config.sync_enabled && friends.friends.iter().any(|peer| peer.enabled);
-                if !enabled {
+                let has_enabled_friends = friends.friends.iter().any(|peer| peer.enabled);
+                if !has_enabled_friends {
                     if let Some(mut active) = service.take() { active.shutdown().await; }
                     read_route.set_routes(Vec::new());
                     lease.take();
+                    idle_friends_stamp = Some(friends_file_stamp(&config_dir));
+                    next_tick_delay = IDLE_TICK;
+                    continue;
+                }
+                idle_friends_stamp = None;
+                let app_config =
+                    AppConfig::load_or_default(crate::paths::config_path_in(&config_dir))?;
+                if !app_config.sync_enabled {
+                    if let Some(mut active) = service.take() { active.shutdown().await; }
+                    read_route.set_routes(Vec::new());
+                    lease.take();
+                    next_tick_delay = IDLE_TICK;
                     continue;
                 }
                 if service.is_none() {
                     if lease.is_none() { lease = super::service_lease::try_acquire(&config_dir)?; }
-                    if lease.is_none() { continue; }
+                    if lease.is_none() {
+                        next_tick_delay = ACTIVE_TICK;
+                        continue;
+                    }
                     match BackupService::start(&config_dir, keys.clone(), &app_config, read_route.clone()).await {
                         Ok(active) => service = Some(active),
                         Err(error) => {
                             record_service_error(&config_dir, &friends, &error)?;
+                            next_tick_delay = ACTIVE_TICK;
                             continue;
                         }
                     }
@@ -117,6 +156,7 @@ async fn run(
                         }
                     }
                 }
+                next_tick_delay = ACTIVE_TICK;
             },
             message = receive(&mut service) => {
                 if let Some((peer, data)) = message

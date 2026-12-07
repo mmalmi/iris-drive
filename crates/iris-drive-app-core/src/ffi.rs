@@ -191,6 +191,7 @@ use app_config_cache::NativeAppConfigCache;
 #[cfg(all(not(test), target_os = "android"))]
 pub(crate) use app_config_cache::invalidate_native_runtime_config_cache;
 pub(crate) use app_config_cache::load_native_runtime_config_cached;
+use app_config_cache::load_native_runtime_profile_cached;
 #[cfg(all(not(test), any(target_os = "ios", target_os = "android")))]
 use app_key_link_audit::{AppKeyLinkAuditEvent, append_app_key_link_audit};
 #[cfg(all(not(test), any(target_os = "ios", target_os = "android")))]
@@ -213,7 +214,7 @@ use app_key_link_urls::{
 #[cfg(all(not(test), any(target_os = "ios", target_os = "android")))]
 use device_approval_ack::{
     handle_native_device_approval_applied_ack, handle_native_device_approval_receipt,
-    send_native_device_approval_applied_ack,
+    send_native_device_approval_applied_ack, send_native_device_approval_applied_ack_for_state,
 };
 #[cfg(any(test, all(not(test), any(target_os = "ios", target_os = "android"))))]
 use mobile_relay_interop::apply_and_persist_native_relay_event;
@@ -416,7 +417,7 @@ struct NativeAppRuntime {
     #[cfg(all(not(test), target_os = "ios"))]
     gateway_foreground: bool,
     #[cfg(all(not(test), any(target_os = "ios", target_os = "android")))]
-    browser_gateway_stop: Arc<AtomicBool>,
+    browser_gateway_stop: tokio::sync::watch::Sender<bool>,
     #[cfg(all(not(test), any(target_os = "ios", target_os = "android")))]
     browser_gateway_thread: Option<std::thread::JoinHandle<()>>,
 }
@@ -460,6 +461,8 @@ impl NativeAppRuntime {
         state.ui.sync = ready_ui_sync_status();
         #[cfg(any(test, target_os = "ios", target_os = "android"))]
         let (app_key_link_exchange_wake, _) = tokio::sync::watch::channel(());
+        #[cfg(all(not(test), any(target_os = "ios", target_os = "android")))]
+        let (browser_gateway_stop, _) = tokio::sync::watch::channel(false);
 
         let mut runtime = Self {
             state,
@@ -482,7 +485,7 @@ impl NativeAppRuntime {
             #[cfg(all(not(test), target_os = "ios"))]
             gateway_foreground: false,
             #[cfg(all(not(test), any(target_os = "ios", target_os = "android")))]
-            browser_gateway_stop: Arc::new(AtomicBool::new(false)),
+            browser_gateway_stop,
             #[cfg(all(not(test), any(target_os = "ios", target_os = "android")))]
             browser_gateway_thread: None,
         };
@@ -1355,10 +1358,10 @@ impl NativeAppRuntime {
                 Path::new(&self.data_dir),
                 &json!({"running": false, "state": "starting"}),
             );
-            self.browser_gateway_stop.store(false, Ordering::Release);
+            let _ = self.browser_gateway_stop.send(false);
             let data_dir = self.data_dir.clone();
             let running = self.browser_gateway_running.clone();
-            let stop = self.browser_gateway_stop.clone();
+            let stop = self.browser_gateway_stop.subscribe();
             if self
                 .browser_gateway_thread
                 .as_ref()
@@ -1413,7 +1416,7 @@ impl NativeAppRuntime {
     fn stop_browser_gateway(&mut self) {
         #[cfg(all(not(test), any(target_os = "ios", target_os = "android")))]
         {
-            self.browser_gateway_stop.store(true, Ordering::Release);
+            let _ = self.browser_gateway_stop.send(true);
             write_native_browser_gateway_status(
                 Path::new(&self.data_dir),
                 &json!({"running": false, "state": "stopping"}),
@@ -1465,15 +1468,16 @@ impl NativeAppRuntime {
         };
         self.state.ui.relay_statuses = default_relay_statuses(&self.state.ui.relays);
         self.state.ui.backups = backup_ui_rows_for_config(&config);
-        self.state.ui.friend_backups =
-            friend_backup_actions::friend_backup_ui(Path::new(&self.data_dir));
-        let previous_restore = self.state.ui.storage_leases.last_restore_summary.clone();
-        self.state.ui.storage_leases =
-            storage_lease_actions::storage_leases_ui(Path::new(&self.data_dir), &previous_restore);
-        self.state.ui.storage_buckets = storage_bucket_actions::storage_buckets_ui(
-            Path::new(&self.data_dir),
-            self.state.ui.visible_file_bytes,
-        );
+        #[cfg(any(test, not(any(target_os = "ios", target_os = "android"))))]
+        {
+            self.state.ui.friend_backups =
+                friend_backup_actions::friend_backup_ui(Path::new(&self.data_dir));
+            let previous_restore = self.state.ui.storage_leases.last_restore_summary.clone();
+            self.state.ui.storage_leases = storage_lease_actions::storage_leases_ui(
+                Path::new(&self.data_dir),
+                &previous_restore,
+            );
+        }
         self.state.ui.roots = if config.drives.is_empty() {
             previous_roots
         } else {
@@ -1493,15 +1497,16 @@ impl NativeAppRuntime {
             self.refresh_ui_summary(None);
             return;
         };
-        let account = match Profile::load(raw_account.clone(), Path::new(&self.data_dir)) {
-            Ok(profile) => profile.state,
-            Err(error) => {
-                if self.state.error.is_empty() {
-                    self.state.error = format!("loading profile key: {error}");
+        let account =
+            match load_native_runtime_profile_cached(Path::new(&self.data_dir), raw_account) {
+                Ok(state) => state,
+                Err(error) => {
+                    if self.state.error.is_empty() {
+                        self.state.error = format!("loading profile key: {error}");
+                    }
+                    raw_account.clone()
                 }
-                raw_account.clone()
-            }
-        };
+            };
         if account.authorization_state == AppKeyAuthorizationState::Revoked {
             self.logout_current_revoked_device(provider_summary);
             return;
@@ -1571,10 +1576,13 @@ impl NativeAppRuntime {
             &config,
             &self.state.ui.provider_directory_paths,
         );
-        self.state.ui.storage_buckets = storage_bucket_actions::storage_buckets_ui(
-            Path::new(&self.data_dir),
-            self.state.ui.visible_file_bytes,
-        );
+        #[cfg(any(test, not(any(target_os = "ios", target_os = "android"))))]
+        {
+            self.state.ui.storage_buckets = storage_bucket_actions::storage_buckets_ui(
+                Path::new(&self.data_dir),
+                self.state.ui.visible_file_bytes,
+            );
+        }
         self.refresh_ui_summary(Some(ui_fips_status));
     }
 
@@ -1805,7 +1813,7 @@ impl Drop for NativeAppRuntime {
         }
         #[cfg(any(target_os = "ios", target_os = "android"))]
         {
-            self.browser_gateway_stop.store(true, Ordering::Release);
+            let _ = self.browser_gateway_stop.send(true);
             if let Some(handle) = self.browser_gateway_thread.take() {
                 let _ = handle.join();
             }
@@ -1881,7 +1889,10 @@ fn run_native_calendar_export(
 }
 
 #[cfg(all(not(test), any(target_os = "ios", target_os = "android")))]
-fn run_native_browser_gateway(data_dir: &str, stop: Arc<AtomicBool>) -> Result<(), String> {
+fn run_native_browser_gateway(
+    data_dir: &str,
+    mut stop: tokio::sync::watch::Receiver<bool>,
+) -> Result<(), String> {
     let data_dir = PathBuf::from(data_dir);
     write_native_browser_gateway_status(
         &data_dir,
@@ -1961,8 +1972,10 @@ fn run_native_browser_gateway(data_dir: &str, stop: Arc<AtomicBool>) -> Result<(
             }),
         );
 
-        while !stop.load(Ordering::Acquire) {
-            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        while !*stop.borrow() {
+            if stop.changed().await.is_err() {
+                break;
+            }
         }
         proxy
             .shutdown()
@@ -2138,6 +2151,8 @@ async fn run_connected_app_key_exchange(
     let mut sent_rosters = BTreeMap::new();
     let mut published_roster_op_ids = BTreeSet::new();
     let mut acked_rosters = BTreeSet::new();
+    let mut acked_approval_receipts = BTreeSet::new();
+    let mut seen_drive_event_ids = mobile_relay_interop::SeenDriveEventIds::default();
     let mut app_key_link_config_cache = NativeAppConfigCache::default();
     let mut direct_roots = iris_drive_core::DirectRootExchange::default();
     let mut update_announcements = iris_drive_core::UpdateAnnouncementExchange::load(config_dir)?;
@@ -2156,6 +2171,7 @@ async fn run_connected_app_key_exchange(
         &mut sent_rosters,
         &mut published_roster_op_ids,
         &acked_rosters,
+        &mut acked_approval_receipts,
         &mut app_key_link_config_cache,
         &mut relay_subscriptions,
     )
@@ -2200,6 +2216,7 @@ async fn run_connected_app_key_exchange(
                     &mut sent_rosters,
                     &mut published_roster_op_ids,
                     &acked_rosters,
+                    &mut acked_approval_receipts,
                     &mut app_key_link_config_cache,
                     &mut relay_subscriptions,
                 ).await {
@@ -2247,6 +2264,7 @@ async fn run_connected_app_key_exchange(
                             &relay_client,
                             sync,
                             &message.event,
+                            &mut seen_drive_event_ids,
                         )
                         .await?;
                         continue;
@@ -2338,6 +2356,7 @@ async fn run_connected_app_key_exchange(
                             &relay_client,
                             sync,
                             &event,
+                            &mut seen_drive_event_ids,
                         )
                         .await?;
                     }
@@ -2369,6 +2388,7 @@ async fn drive_app_key_link_exchange_tick(
     sent_rosters: &mut BTreeMap<String, std::time::Instant>,
     published_roster_op_ids: &mut BTreeSet<String>,
     acked_rosters: &BTreeSet<String>,
+    acked_approval_receipts: &mut BTreeSet<String>,
     config_cache: &mut NativeAppConfigCache,
     relay_subscriptions: &mut iris_drive_core::relay_sync::AppKeyLinkRelaySubscriptionState,
 ) -> Result<u64, AppKeyLinkExchangeTickError> {
@@ -2413,8 +2433,35 @@ async fn drive_app_key_link_exchange_tick(
             published_roster_op_ids,
         )
         .await;
-        let approval_ack_result =
-            send_native_device_approval_applied_ack(config_dir, relay_client, sync).await;
+        let approval_ack_result = match state.outbound_app_key_link_request.as_ref() {
+            Some(pending) if !pending.approval_receipt_event.is_empty() => {
+                if pending
+                    .approval_receipt_event
+                    .iter()
+                    .all(|receipt| acked_approval_receipts.contains(receipt))
+                {
+                    Ok(true)
+                } else {
+                    match send_native_device_approval_applied_ack_for_state(
+                        config_dir,
+                        state,
+                        relay_client,
+                        sync,
+                    )
+                    .await
+                    {
+                        Ok(true) => {
+                            for receipt in pending.approval_receipt_event.iter() {
+                                acked_approval_receipts.insert(receipt.to_owned());
+                            }
+                            Ok(true)
+                        }
+                        other => other,
+                    }
+                }
+            }
+            _ => Ok(false),
+        };
         roster_result?;
         relay_result?;
         let approval_ack_delivered = approval_ack_result?;
@@ -2621,21 +2668,28 @@ async fn handle_native_drive_event(
     relay_client: &nostr_sdk::Client,
     sync: &iris_drive_core::FsFipsBlockSync,
     event: &nostr_sdk::Event,
+    seen_event_ids: &mut mobile_relay_interop::SeenDriveEventIds,
 ) -> Result<(), String> {
+    let is_device_approval_receipt =
+        iris_drive_core::relay_sync::is_device_approval_receipt_event(event);
+    let event_id_hex = event.id.to_hex();
+    if !is_device_approval_receipt && seen_event_ids.contains(&event_id_hex) {
+        return Ok(());
+    }
     if iris_drive_core::device_storage::looks_like_device_storage_event(event) {
         if let Err(error) = iris_drive_core::device_storage::take_in_relay_event(config_dir, event)
         {
             tracing::warn!(error = %format!("{error:#}"), "taking in a device storage report failed");
+        } else {
+            seen_event_ids.insert(event_id_hex);
         }
         return Ok(());
     }
-    let is_device_approval_receipt =
-        iris_drive_core::relay_sync::is_device_approval_receipt_event(event);
     // Approval receipts share the relay client with ordinary app-key-link
     // traffic; an ordinary roster op waits until this device is approved.
     if event.kind.as_u16() == iris_drive_core::KIND_NOSTR_IDENTITY_ROSTER_OP
         && !is_device_approval_receipt
-        && AppConfig::load_or_default(config_path_in(config_dir))
+        && AppConfig::load_or_default_cached_profile(config_path_in(config_dir))
             .map_err(|error| format!("loading approval state before ordinary roster: {error}"))?
             .profile
             .as_ref()
@@ -2645,7 +2699,7 @@ async fn handle_native_drive_event(
     {
         return Ok(());
     }
-    if let Err(error) = handle_native_app_key_link_relay_event(
+    match handle_native_app_key_link_relay_event(
         config_dir,
         config_mutation,
         relay_client,
@@ -2654,7 +2708,14 @@ async fn handle_native_drive_event(
     )
     .await
     {
-        tracing::warn!(error = %error, event_id = %event.id.to_hex(), "handling native app-key-link relay event failed");
+        Ok(_) => {
+            if !is_device_approval_receipt {
+                seen_event_ids.insert(event_id_hex);
+            }
+        }
+        Err(error) => {
+            tracing::warn!(error = %error, event_id = %event_id_hex, "handling native app-key-link relay event failed");
+        }
     }
     Ok(())
 }
@@ -2682,27 +2743,18 @@ async fn handle_native_app_key_link_relay_event(
         drive_root_to_download,
     } = apply_and_persist_native_relay_event(config_dir, config_mutation, event).await?;
     if is_approval_receipt {
-        let config = AppConfig::load_or_default(config_path_in(config_dir))
-            .map_err(|error| format!("loading persisted approval audit state: {error}"))?;
-        let mut audit = AppKeyLinkAuditEvent::new("approval_receipt_persisted");
-        audit.source = Some("relay".to_owned());
-        audit.event_id = Some(event.id.to_hex());
-        audit.outcome = Some(format!("{outcome:?}"));
-        audit.authorization_state = config
-            .profile
-            .as_ref()
-            .map(|state| format!("{:?}", state.authorization_state));
-        audit.receipt_count = config
-            .profile
-            .as_ref()
-            .and_then(|state| state.outbound_app_key_link_request.as_ref())
-            .map(|pending| pending.approval_receipt_event.len());
-        audit.ready = Some(approval_is_ready);
-        let _ = append_app_key_link_audit(config_dir, audit);
+        mobile_relay_interop::record_persisted_approval_receipt_audit(
+            config_dir,
+            event.id.to_hex(),
+            outcome,
+            approval_is_ready,
+        )?;
     }
 
     if let Some(root_cid) = drive_root_to_download {
-        download_live_native_drive_root(config_dir, sync, event, &root_cid).await?;
+        let applied_new_root = outcome == NativeAppKeyLinkRelayEventApply::AppliedDriveRoot;
+        download_live_native_drive_root(config_dir, sync, event, &root_cid, applied_new_root)
+            .await?;
         return Ok(true);
     }
 
@@ -2752,32 +2804,15 @@ async fn handle_native_app_key_link_relay_event(
             }
         }
     }
-    if !is_approval_receipt
-        && matches!(
-            outcome,
-            NativeAppKeyLinkRelayEventApply::AppliedRoster
-                | NativeAppKeyLinkRelayEventApply::Current
+    if !is_approval_receipt && outcome == NativeAppKeyLinkRelayEventApply::AppliedRoster {
+        finish_applied_native_roster_relay_event(
+            config_dir,
+            config_mutation,
+            relay_client,
+            sync,
+            approval_was_ready,
         )
-    {
-        let approval_is_ready = {
-            let _config_mutation = config_mutation
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let config = AppConfig::load_or_default(config_path_in(config_dir))
-                .map_err(|error| format!("reloading approval readiness: {error}"))?;
-            native_device_approval_ack_is_ready(config_dir, &config)?
-        };
-        sync.refresh_authorized_peers_from_config_dir(config_dir)
-            .await;
-        let approval_ack_sent =
-            send_native_device_approval_applied_ack(config_dir, relay_client, sync).await?;
-        if !approval_was_ready && approval_is_ready && approval_ack_sent {
-            post_link_sync::schedule_drive_root_sync_after_durable_approval(
-                config_dir,
-                config_mutation,
-                relay_client,
-            );
-        }
+        .await?;
     }
 
     match outcome {
@@ -2794,6 +2829,36 @@ async fn handle_native_app_key_link_relay_event(
         | NativeAppKeyLinkRelayEventApply::AppliedDriveRoot => Ok(true),
         NativeAppKeyLinkRelayEventApply::Ignored => Ok(false),
     }
+}
+
+#[cfg(all(not(test), any(target_os = "ios", target_os = "android")))]
+async fn finish_applied_native_roster_relay_event(
+    config_dir: &Path,
+    config_mutation: &Arc<Mutex<()>>,
+    relay_client: &nostr_sdk::Client,
+    sync: &iris_drive_core::FsFipsBlockSync,
+    approval_was_ready: bool,
+) -> Result<(), String> {
+    let approval_is_ready = {
+        let _config_mutation = config_mutation
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let config = AppConfig::load_or_default(config_path_in(config_dir))
+            .map_err(|error| format!("reloading approval readiness: {error}"))?;
+        native_device_approval_ack_is_ready(config_dir, &config)?
+    };
+    sync.refresh_authorized_peers_from_config_dir(config_dir)
+        .await;
+    let approval_ack_sent =
+        send_native_device_approval_applied_ack(config_dir, relay_client, sync).await?;
+    if !approval_was_ready && approval_is_ready && approval_ack_sent {
+        post_link_sync::schedule_drive_root_sync_after_durable_approval(
+            config_dir,
+            config_mutation,
+            relay_client,
+        );
+    }
+    Ok(())
 }
 
 #[cfg(all(not(test), any(target_os = "ios", target_os = "android")))]
@@ -3166,10 +3231,11 @@ fn load_native_fips_status(config_dir: &Path) -> Option<Value> {
 }
 
 #[cfg(all(not(test), any(target_os = "ios", target_os = "android")))]
-async fn write_native_fips_status(
+async fn write_native_fips_status_cached(
     config_dir: &Path,
     sync: &iris_drive_core::FsFipsBlockSync,
     error: Option<&str>,
+    cache: &mut mobile_fips_status::NativeFipsStatusWriteCache,
 ) -> Result<(), String> {
     let presence = sync.peer_presence().await;
     let direct_devices = presence.direct;
@@ -3210,7 +3276,7 @@ async fn write_native_fips_status(
         error_value,
         &[],
     );
-    mobile_fips_status::write_native_fips_status_value(config_dir, &value)
+    mobile_fips_status::write_native_fips_status_value_cached(config_dir, &value, cache)
 }
 
 fn paths_for(data_dir: &str) -> UiPaths {

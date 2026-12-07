@@ -139,3 +139,79 @@ fn bootstrap_overtakes_partial_roots_without_reordering_or_losing_records() {
             .sum::<usize>()
     );
 }
+
+#[test]
+fn reconnect_backoff_scales_and_caps() {
+    assert_eq!(reconnect_backoff_delay_ms(0), 250);
+    assert_eq!(reconnect_backoff_delay_ms(1), 1_000);
+    assert_eq!(reconnect_backoff_delay_ms(2), 2_000);
+    assert_eq!(reconnect_backoff_delay_ms(3), 5_000);
+    assert_eq!(reconnect_backoff_delay_ms(4), 15_000);
+    assert_eq!(reconnect_backoff_delay_ms(5), 30_000);
+    assert_eq!(reconnect_backoff_delay_ms(99), 30_000);
+}
+
+#[test]
+fn stream_selection_resolves_simultaneous_open_and_evicts_stale_zombies() {
+    use selection::{SIMULTANEOUS_OPEN_WINDOW_MS, StreamCandidate, select_preferred_stream};
+
+    // Simultaneous open within window uses symmetric npub direction tie-breaker.
+    let (selected, extras) = select_preferred_stream(
+        "npub1aaa",
+        "npub1zzz",
+        vec![
+            StreamCandidate {
+                id: ConnectionId::from_raw(1),
+                direction: Direction::Outbound,
+                established_at_ms: 1_000,
+            },
+            StreamCandidate {
+                id: ConnectionId::from_raw(2),
+                direction: Direction::Inbound,
+                established_at_ms: 1_200,
+            },
+        ],
+    );
+    assert_eq!(selected, ConnectionId::from_raw(1));
+    assert_eq!(extras, vec![ConnectionId::from_raw(2)]);
+
+    // Stale Outbound zombie older than SIMULTANEOUS_OPEN_WINDOW_MS is replaced by fresh Inbound.
+    let (selected, extras) = select_preferred_stream(
+        "npub1aaa",
+        "npub1zzz",
+        vec![
+            StreamCandidate {
+                id: ConnectionId::from_raw(1),
+                direction: Direction::Outbound,
+                established_at_ms: 1_000,
+            },
+            StreamCandidate {
+                id: ConnectionId::from_raw(2),
+                direction: Direction::Inbound,
+                established_at_ms: 1_000 + SIMULTANEOUS_OPEN_WINDOW_MS + 1,
+            },
+        ],
+    );
+    assert_eq!(selected, ConnectionId::from_raw(2));
+    assert_eq!(extras, vec![ConnectionId::from_raw(1)]);
+
+    // Same-direction duplicate always prefers the newer ConnectionId.
+    let (selected, extras) = select_preferred_stream(
+        "npub1zzz",
+        "npub1aaa",
+        vec![
+            StreamCandidate {
+                id: ConnectionId::from_raw(1),
+                direction: Direction::Inbound,
+                established_at_ms: 1_000,
+            },
+            StreamCandidate {
+                id: ConnectionId::from_raw(2),
+                direction: Direction::Inbound,
+                established_at_ms: 1_100,
+            },
+        ],
+    );
+    assert_eq!(selected, ConnectionId::from_raw(2));
+    assert_eq!(extras, vec![ConnectionId::from_raw(1)]);
+}

@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use fips_core::FipsEndpoint;
 use fips_core::discovery::local::LocalInstanceCapability;
-use fips_core::{FipsEndpoint, PeerIdentity};
 use fips_tcp::{Config as TcpConfig, ConnectionId, MarkerStatus, SendMarker, State};
 use fips_tcp_endpoint::FipsTcpEndpoint;
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
@@ -17,14 +17,21 @@ mod bootstrap;
 use bootstrap::BootstrapBudget;
 mod queue;
 use queue::{PeerQueue, QueuedRecord};
+mod selection;
+#[cfg(test)]
+use selection::reconnect_backoff_delay_ms;
+use selection::{
+    PeerReconnectState, STABLE_CONNECTION_RESET_MS, StreamCandidate, compute_poll_delay,
+    select_preferred_stream,
+};
+mod wire;
+pub(crate) use wire::encode_record;
+use wire::{DecodedRecord, MAX_TOPIC_BYTES, RECORD_ID_BYTES, decode_record, same_logical_record};
 
 pub const DRIVE_CONTROL_CAPABILITY: &str = "iris.drive.control/1";
 pub const DRIVE_CONTROL_SERVICE_PORT: u16 = 39_019;
 pub const DRIVE_CONTROL_MAX_PAYLOAD_BYTES: usize = 256 * 1024;
 
-const WIRE_VERSION: u8 = 1;
-const RECORD_ID_BYTES: usize = 16;
-const MAX_TOPIC_BYTES: usize = 256;
 const MAX_PEERS: usize = 64;
 const MAX_BOOTSTRAP_CONNECTIONS: usize = 8;
 const MAX_QUEUED_RECORDS_PER_PEER: usize = 32;
@@ -38,6 +45,7 @@ pub(crate) const CONTROL_POLL_INTERVAL: Duration = Duration::from_millis(250);
 pub(crate) const BOOTSTRAP_STREAM_LIFETIME_MS: u64 = 5_000;
 const QUEUED_RECORD_LIFETIME_MS: u64 = 60_000;
 const RECONNECT_DELAY_MS: u64 = 1_000;
+const IDLE_POLL_MAX_INTERVAL: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FipsAppMessage {
@@ -102,7 +110,7 @@ impl DriveControlRuntime {
             active: BTreeMap::new(),
             inputs: HashMap::new(),
             queues: BTreeMap::new(),
-            next_connection_attempt_ms: BTreeMap::new(),
+            reconnect: PeerReconnectState::default(),
             seen_records: HashSet::new(),
             seen_record_order: VecDeque::new(),
             deliveries: deliveries.clone(),
@@ -239,29 +247,23 @@ enum Command {
     },
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Direction {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Direction {
     Inbound,
     Outbound,
 }
 
-struct TrackedConnection {
-    peer: String,
+pub(super) struct TrackedConnection {
+    pub(super) peer: String,
     direction: Direction,
-    opened_at_ms: u64,
+    pub(super) opened_at_ms: u64,
+    established_at_ms: Option<u64>,
     bootstrap_budget: BootstrapBudget,
 }
 
 #[derive(Default)]
 struct RecordDecoder {
     bytes: Vec<u8>,
-}
-
-#[derive(Debug, PartialEq, Eq)]
-struct DecodedRecord {
-    id: [u8; RECORD_ID_BYTES],
-    topic: String,
-    data: Vec<u8>,
 }
 
 struct ControlActor {
@@ -274,7 +276,7 @@ struct ControlActor {
     active: BTreeMap<String, ConnectionId>,
     inputs: HashMap<String, RecordDecoder>,
     queues: BTreeMap<String, PeerQueue>,
-    next_connection_attempt_ms: BTreeMap<String, u64>,
+    reconnect: PeerReconnectState,
     seen_records: HashSet<(String, [u8; RECORD_ID_BYTES])>,
     seen_record_order: VecDeque<(String, [u8; RECORD_ID_BYTES])>,
     deliveries: broadcast::Sender<FipsAppMessage>,
@@ -282,11 +284,33 @@ struct ControlActor {
 }
 
 impl ControlActor {
+    fn next_poll_delay(&self, now_ms: u64) -> Duration {
+        compute_poll_delay(
+            now_ms,
+            self.tcp.next_poll_at(now_ms).is_some(),
+            self.bootstrap_stream_lifetime_ms,
+            &self.authorized_peers,
+            &self.connections,
+            &self.active,
+            &self.queues,
+            &self.reconnect,
+        )
+    }
+
+    fn has_in_flight_connection(&self, peer_id: &str) -> bool {
+        self.connections.iter().any(|(id, connection)| {
+            connection.peer == peer_id
+                && matches!(
+                    self.tcp.state(*id),
+                    Some(State::SynSent | State::SynReceived | State::Established)
+                )
+        })
+    }
+
     async fn run(mut self, mut commands: mpsc::Receiver<Command>) {
-        let mut tick = tokio::time::interval(CONTROL_POLL_INTERVAL);
-        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             let now_ms = unix_millis();
+            let poll_delay = self.next_poll_delay(now_ms);
             tokio::select! {
                 command = commands.recv() => {
                     let Some(command) = command else { break };
@@ -298,13 +322,15 @@ impl ControlActor {
                         break;
                     }
                 }
-                _ = tick.tick() => {
-                    if let Err(error) = self.tcp.poll(now_ms).await {
+                () = tokio::time::sleep(poll_delay) => {
+                    let poll_now = unix_millis();
+                    if let Err(error) = self.tcp.poll(poll_now).await {
                         tracing::warn!(%error, "Drive control TCP/FIPS poll failed");
                     }
                 }
             }
-            if let Err(error) = self.drive(now_ms).await {
+            let turn_now = unix_millis();
+            if let Err(error) = self.drive(turn_now).await {
                 tracing::warn!(%error, "Drive control TCP/FIPS turn failed");
             }
             self.publish_presence_if_changed();
@@ -318,6 +344,9 @@ impl ControlActor {
                 bootstrap_topics,
                 reply,
             } => {
+                for added in authorized_peers.difference(&self.authorized_peers) {
+                    self.reconnect.reset(added);
+                }
                 self.authorized_peers = authorized_peers;
                 self.bootstrap_topics = bootstrap_topics;
                 self.drop_disallowed_queues();
@@ -400,19 +429,23 @@ impl ControlActor {
         if !self.authorized_peers.contains(peer_id) && !self.bootstrap_topics.contains(topic) {
             return Err(endpoint_error("Drive control peer/topic is not authorized"));
         }
-        PeerIdentity::from_npub(peer_id)
-            .map_err(|error| FipsSyncError::Identity(error.to_string()))?;
+        self.reconnect
+            .resolve_identity(peer_id, &self.authorized_peers)?;
         let record = encode_record(topic, data)?;
         if !self.queues.contains_key(peer_id) && self.queues.len() >= MAX_PEERS {
             return Err(endpoint_error("Drive control queue peer limit reached"));
         }
+        let bootstrap = super::CONTROL_BOOTSTRAP_TOPICS.contains(&topic);
+        let in_backoff = self.reconnect.is_backing_off(peer_id);
         let queue = self.queues.entry(peer_id.to_string()).or_default();
         if queue
             .records
             .iter()
             .any(|queued| same_logical_record(&queued.bytes, &record))
         {
-            queue.next_attempt_ms = queue.next_attempt_ms.min(now_ms);
+            if !in_backoff || bootstrap {
+                queue.next_attempt_ms = queue.next_attempt_ms.min(now_ms);
+            }
             return Ok(());
         }
         if queue.records.len() >= MAX_QUEUED_RECORDS_PER_PEER
@@ -425,24 +458,22 @@ impl ControlActor {
             offset: 0,
             ack_marker: None,
             expires_at_ms: now_ms.saturating_add(QUEUED_RECORD_LIFETIME_MS),
-            bootstrap: super::CONTROL_BOOTSTRAP_TOPICS.contains(&topic),
+            bootstrap,
         });
-        queue.next_attempt_ms = queue.next_attempt_ms.min(now_ms);
+        if !in_backoff || bootstrap {
+            queue.next_attempt_ms = queue.next_attempt_ms.min(now_ms);
+            self.reconnect.reset(peer_id);
+        }
         Ok(())
     }
 
     async fn ensure_connection(&mut self, peer_id: &str, now_ms: u64) -> Result<(), FipsSyncError> {
-        if self.connections.iter().any(|(id, connection)| {
-            connection.peer == peer_id
-                && matches!(
-                    self.tcp.state(*id),
-                    Some(State::SynSent | State::SynReceived | State::Established)
-                )
-        }) {
+        if self.has_in_flight_connection(peer_id) {
             return Ok(());
         }
-        let peer = PeerIdentity::from_npub(peer_id)
-            .map_err(|error| FipsSyncError::Identity(error.to_string()))?;
+        let peer = self
+            .reconnect
+            .resolve_identity(peer_id, &self.authorized_peers)?;
         let id = self
             .tcp
             .connect(peer, now_ms)
@@ -454,6 +485,7 @@ impl ControlActor {
                 peer: peer_id.to_string(),
                 direction: Direction::Outbound,
                 opened_at_ms: now_ms,
+                established_at_ms: None,
                 bootstrap_budget: BootstrapBudget::default(),
             },
         );
@@ -462,7 +494,7 @@ impl ControlActor {
 
     async fn drive(&mut self, now_ms: u64) -> Result<(), FipsSyncError> {
         self.accept(now_ms).await?;
-        self.select_streams().await?;
+        self.select_streams(now_ms).await?;
         self.expire_bootstrap_connections(now_ms).await?;
         self.expire_queues(now_ms);
         self.connect_authorized(now_ms).await;
@@ -476,41 +508,47 @@ impl ControlActor {
         let peers = self
             .queues
             .iter()
-            .filter(|(_, queue)| now_ms >= queue.next_attempt_ms)
+            .filter(|(peer, queue)| {
+                !self.active.contains_key(*peer) && now_ms >= queue.next_attempt_ms
+            })
             .map(|(peer, _)| peer.clone())
             .collect::<Vec<_>>();
         for peer in peers {
+            if self.has_in_flight_connection(&peer) {
+                continue;
+            }
             if let Err(error) = self.ensure_connection(&peer, now_ms).await {
-                if let Some(queue) = self.queues.get_mut(&peer) {
-                    queue.next_attempt_ms = now_ms.saturating_add(RECONNECT_DELAY_MS);
-                }
                 tracing::debug!(%peer, %error, "Drive control reconnect deferred");
+                let delay_ms = self.reconnect.record_attempt(&peer, now_ms);
+                if let Some(queue) = self.queues.get_mut(&peer) {
+                    queue.next_attempt_ms = now_ms.saturating_add(delay_ms);
+                }
             }
         }
     }
 
     async fn connect_authorized(&mut self, now_ms: u64) {
-        self.next_connection_attempt_ms
-            .retain(|peer, _| self.authorized_peers.contains(peer));
+        self.reconnect.retain_authorized(&self.authorized_peers);
         let peers = self
             .authorized_peers
             .iter()
             .filter(|peer| {
-                now_ms
-                    >= self
-                        .next_connection_attempt_ms
-                        .get(*peer)
-                        .copied()
-                        .unwrap_or_default()
+                !self.active.contains_key(*peer) && now_ms >= self.reconnect.next_attempt_ms(peer)
             })
             .cloned()
             .collect::<Vec<_>>();
         for peer in peers {
+            if self.has_in_flight_connection(&peer) {
+                continue;
+            }
             if let Err(error) = self.ensure_connection(&peer, now_ms).await {
                 tracing::debug!(%peer, %error, "Drive control presence connection deferred");
+                let delay_ms = self.reconnect.record_attempt(&peer, now_ms);
+                if let Some(queue) = self.queues.get_mut(&peer) {
+                    queue.next_attempt_ms =
+                        queue.next_attempt_ms.max(now_ms.saturating_add(delay_ms));
+                }
             }
-            self.next_connection_attempt_ms
-                .insert(peer, now_ms.saturating_add(RECONNECT_DELAY_MS));
         }
     }
 
@@ -555,38 +593,53 @@ impl ControlActor {
                 peer,
                 direction: Direction::Inbound,
                 opened_at_ms: now_ms,
+                established_at_ms: None,
                 bootstrap_budget: BootstrapBudget::default(),
             });
         }
         Ok(())
     }
 
-    async fn select_streams(&mut self) -> Result<(), FipsSyncError> {
+    async fn select_streams(&mut self, now_ms: u64) -> Result<(), FipsSyncError> {
+        let had_connections = self
+            .connections
+            .values()
+            .map(|connection| connection.peer.clone())
+            .collect::<BTreeSet<_>>();
         self.connections
             .retain(|id, _| self.tcp.state(*id).is_some());
-        let mut candidates = BTreeMap::<String, Vec<(ConnectionId, Direction)>>::new();
-        for (id, connection) in &self.connections {
+        let still_connected = self
+            .connections
+            .values()
+            .map(|connection| connection.peer.as_str())
+            .collect::<BTreeSet<_>>();
+        let failed_or_dropped = had_connections
+            .into_iter()
+            .filter(|peer| !still_connected.contains(peer.as_str()))
+            .collect::<Vec<_>>();
+        let mut candidates = BTreeMap::<String, Vec<StreamCandidate>>::new();
+        for (&id, connection) in &mut self.connections {
             if matches!(
-                self.tcp.state(*id),
+                self.tcp.state(id),
                 Some(State::Established | State::CloseWait)
             ) {
+                let established_at_ms = *connection.established_at_ms.get_or_insert(now_ms);
                 candidates
                     .entry(connection.peer.clone())
                     .or_default()
-                    .push((*id, connection.direction));
+                    .push(StreamCandidate {
+                        id,
+                        direction: connection.direction,
+                        established_at_ms,
+                    });
             }
         }
         let mut next = BTreeMap::new();
         let mut extras = Vec::new();
-        for (peer, mut streams) in candidates {
-            let prefer_outbound = self.local_npub < peer;
-            streams.sort_by_key(|(id, direction)| {
-                let preferred = (*direction == Direction::Outbound) == prefer_outbound;
-                (!preferred, id.get())
-            });
-            let (selected, _) = streams.remove(0);
+        for (peer, streams) in candidates {
+            let (selected, peer_extras) = select_preferred_stream(&self.local_npub, &peer, streams);
             next.insert(peer, selected);
-            extras.extend(streams.into_iter().map(|(id, _)| id));
+            extras.extend(peer_extras);
         }
         for id in extras {
             self.tcp
@@ -603,6 +656,29 @@ impl ControlActor {
             .cloned()
             .collect::<BTreeSet<_>>();
         self.active = next;
+        let stable_peers = self
+            .active
+            .iter()
+            .filter(|(_, id)| {
+                self.connections.get(*id).is_some_and(|connection| {
+                    connection
+                        .established_at_ms
+                        .is_some_and(|at| now_ms.saturating_sub(at) >= STABLE_CONNECTION_RESET_MS)
+                })
+            })
+            .map(|(peer, _)| peer.clone())
+            .collect::<Vec<_>>();
+        for peer in stable_peers {
+            self.reconnect.reset(&peer);
+        }
+        for peer in failed_or_dropped {
+            let delay_ms = self.reconnect.record_attempt(&peer, now_ms);
+            if let Some(queue) = self.queues.get_mut(&peer)
+                && !queue.restart_stream
+            {
+                queue.next_attempt_ms = queue.next_attempt_ms.max(now_ms.saturating_add(delay_ms));
+            }
+        }
         for peer in changed {
             self.inputs.remove(&peer);
             self.rewind_queue(&peer);
@@ -649,6 +725,7 @@ impl ControlActor {
                         self.abort_connection(id, &peer).await?;
                         break;
                     }
+                    self.reconnect.reset(&peer);
                     if self.mark_record_seen(&peer, record.id) {
                         let _ = self.deliveries.send(FipsAppMessage {
                             peer_id: peer.clone(),
@@ -713,6 +790,10 @@ impl ControlActor {
                 .is_some_and(|queue| queue.restart_stream)
             {
                 self.abort_connection(id, &peer).await?;
+                self.reconnect.reset(&peer);
+                if let Some(queue) = self.queues.get_mut(&peer) {
+                    queue.next_attempt_ms = now_ms;
+                }
                 continue;
             }
             loop {
@@ -726,6 +807,7 @@ impl ControlActor {
                 match ack_status {
                     Some(MarkerStatus::Acked) => {
                         self.pop_front_record(&peer);
+                        self.reconnect.reset(&peer);
                         continue;
                     }
                     Some(MarkerStatus::Pending) => break,
@@ -867,94 +949,6 @@ impl ControlActor {
         }
         true
     }
-}
-
-pub(crate) fn encode_record(topic: &str, data: &[u8]) -> Result<Vec<u8>, FipsSyncError> {
-    let topic = topic.trim();
-    if topic.is_empty() || topic.len() > MAX_TOPIC_BYTES {
-        return Err(endpoint_error("invalid Drive control topic length"));
-    }
-    if data.len() > DRIVE_CONTROL_MAX_PAYLOAD_BYTES {
-        return Err(endpoint_error("Drive control payload exceeds limit"));
-    }
-    let topic_len = u16::try_from(topic.len())
-        .map_err(|_| endpoint_error("Drive control topic exceeds wire limit"))?;
-    let data_len = u32::try_from(data.len())
-        .map_err(|_| endpoint_error("Drive control payload exceeds wire limit"))?;
-    let body_len = 1usize
-        .checked_add(RECORD_ID_BYTES)
-        .and_then(|len| len.checked_add(2))
-        .and_then(|len| len.checked_add(4))
-        .and_then(|len| len.checked_add(topic.len()))
-        .and_then(|len| len.checked_add(data.len()))
-        .ok_or_else(|| endpoint_error("Drive control frame length overflow"))?;
-    let body_len = u32::try_from(body_len)
-        .map_err(|_| endpoint_error("Drive control frame exceeds wire limit"))?;
-    let mut out = Vec::with_capacity(4 + body_len as usize);
-    out.extend_from_slice(&body_len.to_be_bytes());
-    out.push(WIRE_VERSION);
-    out.extend_from_slice(uuid::Uuid::new_v4().as_bytes());
-    out.extend_from_slice(&topic_len.to_be_bytes());
-    out.extend_from_slice(&data_len.to_be_bytes());
-    out.extend_from_slice(topic.as_bytes());
-    out.extend_from_slice(data);
-    Ok(out)
-}
-
-fn decode_record(input: &mut Vec<u8>) -> Result<Option<DecodedRecord>, FipsSyncError> {
-    if input.len() < 4 {
-        return Ok(None);
-    }
-    let body_len = u32::from_be_bytes(input[..4].try_into().expect("four bytes")) as usize;
-    let header_len = 1 + RECORD_ID_BYTES + 2 + 4;
-    if !(header_len..=DRIVE_CONTROL_MAX_PAYLOAD_BYTES + MAX_TOPIC_BYTES + header_len)
-        .contains(&body_len)
-    {
-        return Err(endpoint_error("invalid Drive control record length"));
-    }
-    if input.len() < 4 + body_len {
-        return Ok(None);
-    }
-    let body = &input[4..4 + body_len];
-    if body[0] != WIRE_VERSION {
-        return Err(endpoint_error("unsupported Drive control wire version"));
-    }
-    let id = body[1..=RECORD_ID_BYTES]
-        .try_into()
-        .expect("record ID bytes");
-    let topic_len = u16::from_be_bytes(
-        body[1 + RECORD_ID_BYTES..3 + RECORD_ID_BYTES]
-            .try_into()
-            .expect("two bytes"),
-    ) as usize;
-    let data_len = u32::from_be_bytes(
-        body[3 + RECORD_ID_BYTES..header_len]
-            .try_into()
-            .expect("four bytes"),
-    ) as usize;
-    if topic_len == 0
-        || topic_len > MAX_TOPIC_BYTES
-        || data_len > DRIVE_CONTROL_MAX_PAYLOAD_BYTES
-        || header_len + topic_len + data_len != body_len
-    {
-        return Err(endpoint_error("invalid Drive control record fields"));
-    }
-    let topic = std::str::from_utf8(&body[header_len..header_len + topic_len])
-        .map_err(|_| endpoint_error("Drive control topic is not UTF-8"))?
-        .to_string();
-    let data = body[header_len + topic_len..].to_vec();
-    input.drain(..4 + body_len);
-    Ok(Some(DecodedRecord { id, topic, data }))
-}
-
-fn same_logical_record(left: &[u8], right: &[u8]) -> bool {
-    const ID_START: usize = 4 + 1;
-    const ID_END: usize = ID_START + RECORD_ID_BYTES;
-
-    left.len() == right.len()
-        && left.len() >= ID_END
-        && left[..ID_START] == right[..ID_START]
-        && left[ID_END..] == right[ID_END..]
 }
 
 fn unix_millis() -> u64 {

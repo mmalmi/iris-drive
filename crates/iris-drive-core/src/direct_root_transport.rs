@@ -13,12 +13,17 @@ use crate::{
     drive_root_key_recipient_pubkeys,
 };
 
+mod cache;
+use cache::{CachedLocalDirectRootEvents, direct_root_config_fingerprint};
+
 pub const DIRECT_ROOT_APP_TOPIC: &str = "iris-drive/root-events/v1/direct";
 
 const DIRECT_ROOT_EVENT_CACHE_CAP: usize = 128;
-const DIRECT_ROOT_REPUBLISH_INTERVAL_SECS: u64 = 5;
+const DIRECT_ROOT_REPUBLISH_INTERVAL_SECS: u64 = 300;
 const DIRECT_ROOT_STATE_REQUEST_INTERVAL_SECS: u64 = 10;
-const DIRECT_ROOT_METADATA_REPUBLISH_INTERVAL_SECS: u64 = 300;
+const DIRECT_ROOT_STATE_REQUEST_IDLE_INTERVAL_SECS: u64 = 300;
+const DIRECT_ROOT_STATE_REQUEST_REPLY_INTERVAL_SECS: u64 = 10;
+const DIRECT_ROOT_METADATA_REPUBLISH_INTERVAL_SECS: u64 = 600;
 const DIRECT_ROOT_DOWNLOAD_TIMEOUT_SECS: u64 = 8;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,8 +118,14 @@ pub struct DirectRootExchange {
     cached_events: BTreeMap<String, DirectRootEvent>,
     published_keys: BTreeMap<String, Instant>,
     seen_keys: BTreeSet<String>,
+    seen_hint_keys: BTreeSet<String>,
     known_publish_peers: BTreeSet<String>,
+    known_visible_publish_peers: BTreeSet<String>,
+    pending_state_request_peers: BTreeSet<String>,
     state_request_times: BTreeMap<String, Instant>,
+    state_request_reply_times: BTreeMap<String, Instant>,
+    local_events_cache: Option<CachedLocalDirectRootEvents>,
+    last_feed_admission: Option<(Vec<[u8; 32]>, Vec<String>)>,
 }
 
 impl DirectRootExchange {
@@ -123,28 +134,42 @@ impl DirectRootExchange {
         config_dir: &Path,
         sync: &FsFipsBlockSync,
     ) -> Result<(), String> {
-        if !periodic_direct_root_exchange_has_peer(sync).await {
+        let authorized_peers = sync.authorized_peer_ids();
+        let connected_peers = sync.connected_peer_ids().await;
+        if !has_connected_authorized_peer(&authorized_peers, &connected_peers) {
             return Ok(());
         }
-        let config = crate::shared_content::prepare_shared_folder_roots(config_dir)
-            .await
-            .map_err(|error| format!("preparing shared folders: {error}"))?;
-        sync.refresh_authorized_peers_from_config_dir(config_dir)
-            .await;
-        let Some(state) = config.profile.as_ref() else {
+        let peer_changes =
+            self.refresh_known_root_peer_sets_with_connected(authorized_peers, connected_peers);
+        let current = self
+            .load_or_build_local_events(config_dir, Some(sync))
+            .await?;
+        if current.is_empty() && self.cached_events.is_empty() {
             return Ok(());
-        };
-        self.refresh_known_root_peers(sync);
-        let current = build_current_direct_root_events(config_dir, &config, state)
-            .map_err(|error| format!("{error:#}"))?;
+        }
         // This device's events enter the FIPS feed before its other devices
         // are admitted to it, so Negentropy sends each side only what it lacks.
-        let feed_events = current
+        let feed_peers = sync.authorized_peer_identities();
+        let mut peer_keys = feed_peers
             .iter()
-            .filter_map(|event| nostr_sdk::Event::from_json(&event.event_json).ok())
-            .collect();
-        sync.admit_drive_feed_peers(sync.authorized_peer_identities(), feed_events)
-            .await;
+            .map(fips_core::PeerIdentity::pubkey_bytes)
+            .collect::<Vec<_>>();
+        peer_keys.sort_unstable();
+        peer_keys.dedup();
+        let event_ids = current
+            .iter()
+            .map(|event| event.event_id.clone())
+            .collect::<Vec<_>>();
+        let feed_key = (peer_keys, event_ids);
+        if peer_changes.has_new_publish_peer || self.last_feed_admission.as_ref() != Some(&feed_key)
+        {
+            let feed_events = current
+                .iter()
+                .filter_map(|event| nostr_sdk::Event::from_json(&event.event_json).ok())
+                .collect();
+            sync.admit_drive_feed_peers(feed_peers, feed_events).await;
+            self.last_feed_admission = Some(feed_key);
+        }
         let events = self.events_for_publish(current);
         let now = Instant::now();
         for publish_event in events {
@@ -154,18 +179,52 @@ impl DirectRootExchange {
         Ok(())
     }
 
+    async fn load_or_build_local_events(
+        &mut self,
+        config_dir: &Path,
+        sync_for_refresh: Option<&FsFipsBlockSync>,
+    ) -> Result<Vec<DirectRootEvent>, String> {
+        let fingerprint = direct_root_config_fingerprint(config_dir);
+        if let Some(cached) = self.local_events_cache.as_ref()
+            && cached.fingerprint == fingerprint
+        {
+            return Ok(cached.events.clone());
+        }
+        let config = crate::shared_content::prepare_shared_folder_roots(config_dir)
+            .await
+            .map_err(|error| format!("preparing shared folders: {error}"))?;
+        if let Some(sync) = sync_for_refresh {
+            sync.refresh_authorized_peers_from_config_dir(config_dir)
+                .await;
+        }
+        let post_fingerprint = direct_root_config_fingerprint(config_dir);
+        let Some(state) = config.profile.as_ref() else {
+            self.local_events_cache = Some(CachedLocalDirectRootEvents {
+                fingerprint: post_fingerprint,
+                root_scope_id: None,
+                events: Vec::new(),
+            });
+            return Ok(Vec::new());
+        };
+        let events = build_current_direct_root_events_async(config_dir, &config, state)
+            .await
+            .map_err(|error| format!("{error:#}"))?;
+        self.local_events_cache = Some(CachedLocalDirectRootEvents {
+            fingerprint: post_fingerprint,
+            root_scope_id: Some(state.root_scope_id()),
+            events: events.clone(),
+        });
+        Ok(events)
+    }
+
     async fn announce_state_request_reply(
         &mut self,
         config_dir: &Path,
         sync: &FsFipsBlockSync,
-        config: &AppConfig,
-        state: &ProfileState,
         reply_peer: &str,
     ) -> Result<(), String> {
-        let events = self.state_request_events_for_publish(
-            build_current_direct_root_events(config_dir, config, state)
-                .map_err(|error| format!("{error:#}"))?,
-        );
+        let local_events = self.load_or_build_local_events(config_dir, None).await?;
+        let events = self.state_request_events_for_publish(local_events);
         let now = Instant::now();
         for publish_event in events {
             self.publish_event(sync, publish_event, Some(reply_peer), now)
@@ -180,20 +239,44 @@ impl DirectRootExchange {
         config_dir: &Path,
         sync: &FsFipsBlockSync,
     ) -> Result<(), String> {
-        if !periodic_direct_root_exchange_has_peer(sync).await {
+        let authorized_peers = sync.authorized_peer_ids();
+        let connected_peers = sync.connected_peer_ids().await;
+        if !has_connected_authorized_peer(&authorized_peers, &connected_peers) {
             return Ok(());
         }
-        let config = AppConfig::load_or_default(config_path_in(config_dir))
-            .map_err(|error| format!("loading config: {error}"))?;
-        let Some(state) = config.profile.as_ref() else {
-            return Ok(());
+        self.refresh_known_root_peer_sets_with_connected(authorized_peers, connected_peers);
+        let fingerprint = direct_root_config_fingerprint(config_dir);
+        let root_scope_id = if let Some(cached) = self.local_events_cache.as_ref()
+            && cached.fingerprint == fingerprint
+        {
+            let Some(scope) = cached.root_scope_id.clone() else {
+                return Ok(());
+            };
+            scope
+        } else {
+            let config = AppConfig::load_or_default_cached_profile(config_path_in(config_dir))
+                .map_err(|error| format!("loading config: {error}"))?;
+            let Some(state) = config.profile.as_ref() else {
+                return Ok(());
+            };
+            state.root_scope_id()
         };
-        let root_scope_id = state.root_scope_id();
         let now = Instant::now();
-        if !self.should_publish_state_request(&root_scope_id, now) {
+        let has_pending_visible_peer = self
+            .pending_state_request_peers
+            .iter()
+            .any(|peer| self.known_visible_publish_peers.contains(peer));
+        let interval_secs = if has_pending_visible_peer {
+            DIRECT_ROOT_STATE_REQUEST_INTERVAL_SECS
+        } else {
+            DIRECT_ROOT_STATE_REQUEST_IDLE_INTERVAL_SECS
+        };
+        if !self.should_publish_state_request_with_interval(&root_scope_id, interval_secs, now) {
             tracing::debug!(root_scope_id, "native direct-root state request throttled");
             return Ok(());
         }
+        self.pending_state_request_peers
+            .retain(|peer| !self.known_visible_publish_peers.contains(peer));
         let bytes = encode_direct_root_state_request_frame(&root_scope_id)
             .map_err(|error| format!("encoding direct-root state request: {error}"))?;
         match sync
@@ -355,15 +438,25 @@ impl DirectRootExchange {
         if !frame.request {
             return Ok(());
         }
-        let config = AppConfig::load_or_default(config_path_in(config_dir))
-            .map_err(|error| format!("loading config: {error}"))?;
-        let Some(state) = config.profile.as_ref() else {
-            return Ok(());
-        };
-        if state.root_scope_id() != frame.root_scope_id {
+        let now = Instant::now();
+        if !self.should_reply_state_request(&frame.root_scope_id, reply_peer, now) {
             return Ok(());
         }
-        self.announce_state_request_reply(config_dir, sync, &config, state, reply_peer)
+        let fingerprint = direct_root_config_fingerprint(config_dir);
+        let root_scope_id = if let Some(cached) = self.local_events_cache.as_ref()
+            && cached.fingerprint == fingerprint
+        {
+            cached.root_scope_id.clone()
+        } else {
+            AppConfig::load_or_default_cached_profile(config_path_in(config_dir))
+                .map_err(|error| format!("loading config: {error}"))?
+                .profile
+                .map(|state| state.root_scope_id())
+        };
+        if root_scope_id.as_deref() != Some(frame.root_scope_id.as_str()) {
+            return Ok(());
+        }
+        self.announce_state_request_reply(config_dir, sync, reply_peer)
             .await
     }
 
@@ -395,8 +488,7 @@ impl DirectRootExchange {
             Ok(changed) => {
                 if changed {
                     self.cache_event(direct_event);
-                } else {
-                    self.seen_keys.remove(&frame.key);
+                    self.local_events_cache = None;
                 }
                 Ok(true)
             }
@@ -415,7 +507,11 @@ impl DirectRootExchange {
         frame: DirectRootHintFrame,
         source_peer: &str,
     ) -> Result<bool, String> {
-        if !frame.hint || !self.should_cache_event_as_latest(&frame.key) {
+        if !frame.hint
+            || !self.should_cache_event_as_latest(&frame.key)
+            || self.seen_keys.contains(&frame.key)
+            || self.seen_hint_keys.contains(&frame.key)
+        {
             return Ok(false);
         }
         let changed = apply_direct_root_hint_serialized(
@@ -427,27 +523,54 @@ impl DirectRootExchange {
         )
         .await
         .map_err(|error| format!("{error:#}"))?;
+        self.remember_seen_hint_key(frame.key);
+        if changed {
+            self.local_events_cache = None;
+        }
         Ok(changed)
     }
 
-    fn refresh_known_root_peers(&mut self, sync: &FsFipsBlockSync) -> DirectRootPeerChanges {
-        self.refresh_known_root_peer_sets(sync.authorized_peer_ids())
-    }
-
+    #[cfg(test)]
     fn refresh_known_root_peer_sets(
         &mut self,
         authorized_peers: impl IntoIterator<Item = String>,
     ) -> DirectRootPeerChanges {
+        self.refresh_known_root_peer_sets_with_connected(authorized_peers, std::iter::empty())
+    }
+
+    fn refresh_known_root_peer_sets_with_connected(
+        &mut self,
+        authorized_peers: impl IntoIterator<Item = String>,
+        connected_peers: impl IntoIterator<Item = String>,
+    ) -> DirectRootPeerChanges {
         let publish_peers = authorized_peers.into_iter().collect::<BTreeSet<_>>();
+        let connected_peers = connected_peers.into_iter().collect::<BTreeSet<_>>();
+        let visible_publish_peers = publish_peers
+            .iter()
+            .filter(|peer| connected_peers.contains(*peer))
+            .cloned()
+            .collect::<BTreeSet<_>>();
         let has_new_publish_peer = publish_peers
             .iter()
             .any(|peer| !self.known_publish_peers.contains(peer));
-        if has_new_publish_peer {
+        let has_new_visible_publish_peer = visible_publish_peers
+            .iter()
+            .any(|peer| !self.known_visible_publish_peers.contains(peer));
+        self.pending_state_request_peers.extend(
+            publish_peers
+                .difference(&self.known_publish_peers)
+                .chain(visible_publish_peers.difference(&self.known_visible_publish_peers))
+                .cloned(),
+        );
+        self.pending_state_request_peers
+            .retain(|peer| publish_peers.contains(peer));
+        if has_new_publish_peer || has_new_visible_publish_peer {
             self.published_keys.clear();
         }
         self.known_publish_peers = publish_peers;
+        self.known_visible_publish_peers = visible_publish_peers;
         DirectRootPeerChanges {
-            has_new_publish_peer,
+            has_new_publish_peer: has_new_publish_peer || has_new_visible_publish_peer,
         }
     }
 
@@ -484,14 +607,25 @@ impl DirectRootExchange {
         true
     }
 
+    #[cfg(test)]
     fn should_publish_state_request(&mut self, root_scope_id: &str, now: Instant) -> bool {
+        self.should_publish_state_request_with_interval(
+            root_scope_id,
+            DIRECT_ROOT_STATE_REQUEST_INTERVAL_SECS,
+            now,
+        )
+    }
+
+    fn should_publish_state_request_with_interval(
+        &mut self,
+        root_scope_id: &str,
+        interval_secs: u64,
+        now: Instant,
+    ) -> bool {
         if self
             .state_request_times
             .get(root_scope_id)
-            .is_some_and(|last| {
-                now.duration_since(*last)
-                    < Duration::from_secs(DIRECT_ROOT_STATE_REQUEST_INTERVAL_SECS)
-            })
+            .is_some_and(|last| now.duration_since(*last) < Duration::from_secs(interval_secs))
         {
             return false;
         }
@@ -506,6 +640,33 @@ impl DirectRootExchange {
         true
     }
 
+    fn should_reply_state_request(
+        &mut self,
+        root_scope_id: &str,
+        reply_peer: &str,
+        now: Instant,
+    ) -> bool {
+        let key = format!("reply:{reply_peer}:{root_scope_id}");
+        if self
+            .state_request_reply_times
+            .get(&key)
+            .is_some_and(|last| {
+                now.duration_since(*last)
+                    < Duration::from_secs(DIRECT_ROOT_STATE_REQUEST_REPLY_INTERVAL_SECS)
+            })
+        {
+            return false;
+        }
+        self.state_request_reply_times.insert(key, now);
+        while self.state_request_reply_times.len() > DIRECT_ROOT_EVENT_CACHE_CAP {
+            let Some(oldest) = self.state_request_reply_times.keys().next().cloned() else {
+                break;
+            };
+            self.state_request_reply_times.remove(&oldest);
+        }
+        true
+    }
+
     fn remember_seen_key(&mut self, key: String) {
         self.seen_keys.insert(key);
         while self.seen_keys.len() > DIRECT_ROOT_EVENT_CACHE_CAP {
@@ -513,6 +674,16 @@ impl DirectRootExchange {
                 break;
             };
             self.seen_keys.remove(&oldest);
+        }
+    }
+
+    fn remember_seen_hint_key(&mut self, key: String) {
+        self.seen_hint_keys.insert(key);
+        while self.seen_hint_keys.len() > DIRECT_ROOT_EVENT_CACHE_CAP {
+            let Some(oldest) = self.seen_hint_keys.iter().next().cloned() else {
+                break;
+            };
+            self.seen_hint_keys.remove(&oldest);
         }
     }
 
@@ -658,13 +829,6 @@ impl DirectRootExchange {
             self.published_keys.remove(&oldest);
         }
     }
-}
-
-async fn periodic_direct_root_exchange_has_peer(sync: &FsFipsBlockSync) -> bool {
-    has_connected_authorized_peer(
-        &sync.authorized_peer_ids(),
-        &sync.connected_peer_ids().await,
-    )
 }
 
 fn has_connected_authorized_peer(authorized: &[String], connected: &[String]) -> bool {
@@ -1008,31 +1172,76 @@ pub fn build_current_direct_root_events(
         let Some(root) = drive.app_key_roots.get(&state.app_key_pubkey) else {
             continue;
         };
-        if id == crate::private_trash::DRIVE_ID && root.local_only {
+        if root.local_only {
             continue;
         }
-        let authorized_app_keys = drive_root_key_recipient_pubkeys(state, drive);
-        if !authorized_app_keys.is_empty() {
-            let event = crate::nostr_events::build_drive_root_publish_event(
-                config_dir,
-                device.keys(),
-                &state.root_scope_id(),
+        append_drive_root_direct_event(&mut events, config_dir, &device, state, drive, root)?;
+    }
+    append_shared_and_profile_direct_root_events(&mut events, config_dir, &device, config, state)?;
+    Ok(events)
+}
+
+async fn build_current_direct_root_events_async(
+    config_dir: &Path,
+    config: &AppConfig,
+    state: &ProfileState,
+) -> Result<Vec<DirectRootEvent>> {
+    let mut events = Vec::new();
+    let device = AppKey::load(key_path_in(config_dir)).context("loading app key")?;
+    for id in [crate::private_trash::DRIVE_ID, PRIMARY_DRIVE_ID] {
+        let Some(drive) = config.drive(id).filter(|_| state.can_write_roots()) else {
+            continue;
+        };
+        let Some(root) =
+            crate::publishable_root::publishable_app_key_root(config_dir, drive, state).await?
+        else {
+            continue;
+        };
+        append_drive_root_direct_event(&mut events, config_dir, &device, state, drive, &root)?;
+    }
+    append_shared_and_profile_direct_root_events(&mut events, config_dir, &device, config, state)?;
+    Ok(events)
+}
+
+fn append_drive_root_direct_event(
+    events: &mut Vec<DirectRootEvent>,
+    config_dir: &Path,
+    device: &AppKey,
+    state: &ProfileState,
+    drive: &crate::Drive,
+    root: &AppKeyRootRef,
+) -> Result<()> {
+    let authorized_app_keys = drive_root_key_recipient_pubkeys(state, drive);
+    if !authorized_app_keys.is_empty() {
+        let event = crate::nostr_events::build_drive_root_publish_event(
+            config_dir,
+            device.keys(),
+            &state.root_scope_id(),
+            &drive.drive_id,
+            root,
+            &authorized_app_keys,
+        )
+        .context("building drive-root event")?;
+        events.push(direct_root_event(
+            drive_root_transport_key(
+                &state.app_key_pubkey,
                 &drive.drive_id,
                 root,
                 &authorized_app_keys,
-            )
-            .context("building drive-root event")?;
-            events.push(direct_root_event(
-                drive_root_transport_key(
-                    &state.app_key_pubkey,
-                    &drive.drive_id,
-                    root,
-                    &authorized_app_keys,
-                )?,
-                &event,
-            ));
-        }
+            )?,
+            &event,
+        ));
     }
+    Ok(())
+}
+
+fn append_shared_and_profile_direct_root_events(
+    events: &mut Vec<DirectRootEvent>,
+    config_dir: &Path,
+    device: &AppKey,
+    config: &AppConfig,
+    state: &ProfileState,
+) -> Result<()> {
     for folder in &config.shared_folders {
         if crate::shared_folder_app_key_can_write_roots(folder, &state.app_key_pubkey)
             && let Some(root) = folder.app_key_roots.get(&state.app_key_pubkey)
@@ -1087,7 +1296,7 @@ pub fn build_current_direct_root_events(
             &event,
         ));
     }
-    Ok(events)
+    Ok(())
 }
 
 fn direct_root_event(key: String, event: &Event) -> DirectRootEvent {
@@ -1135,9 +1344,11 @@ async fn apply_direct_root_event_serialized(
             outcome,
             crate::relay_sync::NostrIdentityRosterOpApply::Applied
         );
-        config.save(config_path_in(config_dir))?;
+        if changed {
+            config.save(config_path_in(config_dir))?;
+        }
         drop(config_mutation);
-        if let Some(sync) = sync {
+        if changed && let Some(sync) = sync {
             sync.refresh_authorized_peers_from_config_dir(config_dir)
                 .await;
         }
@@ -1150,9 +1361,11 @@ async fn apply_direct_root_event_serialized(
             outcome,
             crate::relay_sync::ShareAccessSnapshotApply::Applied
         );
-        config.save(config_path_in(config_dir))?;
+        if changed {
+            config.save(config_path_in(config_dir))?;
+        }
         drop(config_mutation);
-        if let Some(sync) = sync {
+        if changed && let Some(sync) = sync {
             sync.refresh_authorized_peers_from_config_dir(config_dir)
                 .await;
         }
@@ -1167,6 +1380,7 @@ async fn apply_direct_root_event_serialized(
             event,
             Some(device.keys()),
         )?;
+        let applies = matches!(outcome, crate::relay_sync::DriveRootApply::Applied);
         let should_download = matches!(
             outcome,
             crate::relay_sync::DriveRootApply::Applied
@@ -1179,43 +1393,52 @@ async fn apply_direct_root_event_serialized(
         let materialize_after_download = root_cid
             .as_deref()
             .is_some_and(|root_cid| root_cid_belongs_to_peer(&config, root_cid));
-        let mut changed = matches!(outcome, crate::relay_sync::DriveRootApply::Applied);
+        let mut changed = applies;
+        let mut fetched_blocks = 0usize;
         if let (Some(sync), Some(root_cid)) = (sync, root_cid.as_deref()) {
             // Only the announcing peer holds this root's blocks. Record the root
             // once they are here: a recorded root this device cannot read fails
             // every provider listing until the app runs again.
             drop(config_mutation);
-            download_direct_root(sync, root_cid).await?;
-            let _config_mutation = lock_config(config_mutation_lock);
-            let mut config = AppConfig::load_or_default(config_path_in(config_dir))?;
-            changed = matches!(
-                crate::relay_sync::apply_remote_drive_root_event(
-                    &mut config,
-                    event,
-                    Some(device.keys()),
-                )?,
-                crate::relay_sync::DriveRootApply::Applied
-            );
-            config.save(config_path_in(config_dir))?;
+            let report = download_direct_root(sync, root_cid).await?;
+            fetched_blocks = report.fetched;
+            if applies {
+                let _config_mutation = lock_config(config_mutation_lock);
+                let mut config = AppConfig::load_or_default(config_path_in(config_dir))?;
+                changed = matches!(
+                    crate::relay_sync::apply_remote_drive_root_event(
+                        &mut config,
+                        event,
+                        Some(device.keys()),
+                    )?,
+                    crate::relay_sync::DriveRootApply::Applied
+                );
+                if changed {
+                    config.save(config_path_in(config_dir))?;
+                }
+            }
         } else {
-            config.save(config_path_in(config_dir))?;
+            if applies {
+                config.save(config_path_in(config_dir))?;
+            }
             drop(config_mutation);
         }
-        if let Some(sync) = sync {
+        if changed && let Some(sync) = sync {
             sync.refresh_authorized_peers_from_config_dir(config_dir)
                 .await;
         }
-        let materialized = if sync.is_some() && materialize_after_download {
-            let mut daemon =
-                crate::Daemon::open(config_dir).context("opening daemon to materialize merge")?;
-            daemon
-                .materialize_primary_merged_root()
-                .await
-                .context("materializing merged root")?
-                .is_some()
-        } else {
-            false
-        };
+        let materialized =
+            if sync.is_some() && materialize_after_download && (changed || fetched_blocks > 0) {
+                let mut daemon = crate::Daemon::open(config_dir)
+                    .context("opening daemon to materialize merge")?;
+                daemon
+                    .materialize_primary_merged_root()
+                    .await
+                    .context("materializing merged root")?
+                    .is_some()
+            } else {
+                false
+            };
         return Ok(changed || materialized);
     }
     drop(config_mutation);
@@ -1249,10 +1472,12 @@ async fn apply_direct_root_hint_serialized(
     );
     let root_cid = report.root_cid.filter(|_| should_pull);
     let mut changed = false;
+    let mut fetched_blocks = 0usize;
     if let Some(root_cid) = root_cid.as_deref() {
         // Like a full frame: record the hinted root once its blocks are here.
         drop(config_mutation);
-        download_direct_root(sync, root_cid).await?;
+        let report = download_direct_root(sync, root_cid).await?;
+        fetched_blocks = report.fetched;
         if applies {
             let _config_mutation = lock_config(config_mutation_lock);
             let mut current = AppConfig::load_or_default(config_path_in(config_dir))?;
@@ -1274,7 +1499,9 @@ async fn apply_direct_root_hint_serialized(
         sync.refresh_authorized_peers_from_config_dir(config_dir)
             .await;
     }
-    let materialized = if let Some(root_cid) = root_cid {
+    let materialized = if let Some(root_cid) = root_cid
+        && (changed || fetched_blocks > 0)
+    {
         if root_cid_belongs_to_peer(&config, &root_cid) {
             let mut daemon =
                 crate::Daemon::open(config_dir).context("opening daemon to materialize merge")?;
@@ -1521,13 +1748,15 @@ fn direct_root_download_timeout() -> Duration {
     Duration::from_secs(DIRECT_ROOT_DOWNLOAD_TIMEOUT_SECS)
 }
 
-async fn download_direct_root(sync: &FsFipsBlockSync, root_cid: &str) -> Result<()> {
+async fn download_direct_root(
+    sync: &FsFipsBlockSync,
+    root_cid: &str,
+) -> Result<crate::blossom_sync::DownloadReport> {
     let cid = Cid::parse(root_cid).with_context(|| format!("parsing root cid {root_cid}"))?;
     tokio::time::timeout(direct_root_download_timeout(), sync.download_tree(&cid))
         .await
         .context("direct-root FIPS download timed out")?
-        .with_context(|| format!("downloading direct root {root_cid} over FIPS"))?;
-    Ok(())
+        .with_context(|| format!("downloading direct root {root_cid} over FIPS"))
 }
 
 #[cfg(test)]

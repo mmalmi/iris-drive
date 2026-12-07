@@ -38,7 +38,7 @@ const ROSTER_PUBLISH_CONCURRENCY: usize = 8;
 async fn send_event_fast(
     client: &Client,
     event: &Event,
-    empty_error: impl FnOnce(String) -> String,
+    empty_error: impl FnOnce(&str) -> String,
 ) -> Result<EventId, RelayError> {
     let relays: Vec<_> = client
         .relays()
@@ -47,7 +47,7 @@ async fn send_event_fast(
         .filter(|relay| relay.flags().has_write())
         .collect();
     if relays.is_empty() {
-        return Err(RelayError::Client(empty_error(String::new())));
+        return Err(RelayError::Client(empty_error("")));
     }
 
     let mut pending = FuturesUnordered::new();
@@ -92,11 +92,11 @@ async fn send_event_fast(
     if successes > 0 {
         Ok(event.id)
     } else {
-        Err(RelayError::Client(empty_error(failed.join("; "))))
+        Err(RelayError::Client(empty_error(&failed.join("; "))))
     }
 }
 
-fn not_accepted_message(label: &str, failed: String) -> String {
+fn not_accepted_message(label: &str, failed: &str) -> String {
     format!(
         "publishing {label} was not accepted by any relay{}",
         if failed.is_empty() {
@@ -393,7 +393,7 @@ mod tests {
                                     let id = ev["id"].as_str().unwrap_or_default().to_string();
                                     stored.lock().await.push(ev);
                                     let ok = serde_json::json!(["OK", id, true, ""]).to_string();
-                                    let _ = tx.send(Message::Text(ok.into())).await;
+                                    let _ = tx.send(Message::Text(ok)).await;
                                 }
                             }
                             "REQ" => {
@@ -401,11 +401,12 @@ mod tests {
                                 {
                                     let snapshot = stored.lock().await.clone();
                                     for ev in snapshot {
-                                        let msg = serde_json::json!(["EVENT", sub_id, ev]).to_string();
-                                        let _ = tx.send(Message::Text(msg.into())).await;
+                                        let msg =
+                                            serde_json::json!(["EVENT", sub_id, ev]).to_string();
+                                        let _ = tx.send(Message::Text(msg)).await;
                                     }
                                     let eose = serde_json::json!(["EOSE", sub_id]).to_string();
-                                    let _ = tx.send(Message::Text(eose.into())).await;
+                                    let _ = tx.send(Message::Text(eose)).await;
                                 }
                             }
                             _ => {}
@@ -440,10 +441,7 @@ mod tests {
         for idx in 0..5 {
             let device = Keys::generate();
             owner
-                .approve_app_key(
-                    &device.public_key().to_hex(),
-                    Some(format!("Device {idx}")),
-                )
+                .approve_app_key(&device.public_key().to_hex(), Some(format!("Device {idx}")))
                 .unwrap();
         }
         assert!(owner.state.profile_roster_ops.len() >= 6);
@@ -461,10 +459,13 @@ mod tests {
         );
 
         let fetch_started = Instant::now();
-        let fetched =
-            fetch_nostr_identity_roster_ops(&client, owner.state.profile_id, Duration::from_secs(5))
-                .await
-                .unwrap();
+        let fetched = fetch_nostr_identity_roster_ops(
+            &client,
+            owner.state.profile_id,
+            Duration::from_secs(5),
+        )
+        .await
+        .unwrap();
         let fetch_elapsed = fetch_started.elapsed();
         assert_eq!(fetched.len(), owner.state.profile_roster_ops.len());
         assert!(

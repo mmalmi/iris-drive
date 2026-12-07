@@ -5,9 +5,10 @@ use std::path::{Path, PathBuf};
 use nostr_sdk::{Event, JsonUtil};
 use serde::{Deserialize, Serialize};
 
+use crate::SignedNostrIdentityRosterOp;
 use crate::config::ConfigError;
 use crate::nostr_identity::NostrIdentityId;
-use crate::{SignedNostrIdentityRosterOp, parse_nostr_identity_roster_op_event};
+use crate::profile::roster_cache::parse_roster_op_event_json_cached;
 
 const PROFILE_ROSTER_EVENTS_FILE: &str = "profile-roster-events.json";
 pub(super) const PROFILE_ROSTER_EVENTS_SCHEMA_VERSION: u32 = 1;
@@ -120,10 +121,7 @@ fn known_profile_roster_ops_from_events(
         if existing_json.contains(event_json.as_str()) {
             continue;
         }
-        let Ok(event) = Event::from_json(event_json) else {
-            continue;
-        };
-        let Ok(op) = parse_nostr_identity_roster_op_event(&event) else {
+        let Some(op) = parse_roster_op_event_json_cached(event_json) else {
             continue;
         };
         if expected_profile_id.is_some_and(|profile_id| op.content.profile_id != profile_id) {

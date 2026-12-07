@@ -1,7 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use fips_core::PeerIdentity;
 use hashtree_core::Store;
 
 use super::{FipsBlockSync, FipsPeerStatus};
@@ -74,13 +73,15 @@ impl<L: Store + Send + Sync + 'static> FipsBlockSync<L> {
         // Browsers use shared Nostr pubsub without the Drive control service.
         // FSP feedback is authenticated by the destination's session. Cached
         // advertisements, past handshakes and outgoing attempts are insufficient.
-        for npub in self.authorized_peer_ids() {
+        let authorized = self
+            .peer_config_refresh
+            .applied()
+            .as_ref()
+            .map_or_else(Vec::new, |snapshot| snapshot.blob_identities.clone());
+        for (npub, identity) in authorized {
             if direct.contains(&npub) || mesh.contains(&npub) {
                 continue;
             }
-            let Ok(identity) = PeerIdentity::from_npub(&npub) else {
-                continue;
-            };
             if self
                 .endpoint
                 .source_route_quality(identity, ROUTED_PRESENCE_FEEDBACK_WINDOW)

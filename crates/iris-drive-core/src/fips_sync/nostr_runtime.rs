@@ -377,6 +377,8 @@ async fn run_drive_feed(
     deliveries: mpsc::Sender<FipsNostrPubsubEvent>,
     mut peers: watch::Receiver<Vec<PeerIdentity>>,
 ) {
+    let mut recent_order = VecDeque::new();
+    let mut recent_ids = HashSet::new();
     loop {
         loop {
             tokio::select! {
@@ -384,9 +386,20 @@ async fn run_drive_feed(
                     let Some(delivery) = delivery else {
                         break;
                     };
+                    let event = delivery.event.into_event();
+                    let event_id = event.id.to_string();
+                    if !recent_ids.insert(event_id.clone()) {
+                        continue;
+                    }
+                    recent_order.push_back(event_id);
+                    while recent_order.len() > RECENT_EVENT_IDS {
+                        if let Some(expired) = recent_order.pop_front() {
+                            recent_ids.remove(&expired);
+                        }
+                    }
                     if deliveries.send(FipsNostrPubsubEvent {
                         origin_peer_id: delivery.source.id.0,
-                        event: delivery.event.into_event(),
+                        event,
                     }).await.is_err() {
                         return;
                     }

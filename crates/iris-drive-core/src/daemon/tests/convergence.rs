@@ -236,3 +236,126 @@ async fn device_approval_handoff_materializes_complete_publishable_view_once() {
         "approval publish retries must reuse the already complete root"
     );
 }
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn materialize_primary_merged_root_is_idempotent_with_shared_folders() {
+    let cfg_dir = tempdir().unwrap();
+    let mut account = init_config_with_account(cfg_dir.path());
+    let remote = Identity::generate(cfg_dir.path().join("remote-shared.key")).pubkey_hex();
+
+    let local_dir = tempdir().unwrap();
+    std::fs::create_dir_all(local_dir.path().join("Shared/TeamNotes")).unwrap();
+    std::fs::write(
+        local_dir.path().join("Shared/TeamNotes/plan.txt"),
+        b"team plan",
+    )
+    .unwrap();
+    std::fs::write(local_dir.path().join("personal.txt"), b"from mac").unwrap();
+    {
+        let mut daemon = Daemon::open(cfg_dir.path()).unwrap();
+        daemon.import_source_dir(local_dir.path()).await.unwrap();
+    }
+
+    crate::share_actions::dispatch_share_action_with_content(
+        cfg_dir.path(),
+        crate::ShareAction::CreateShare {
+            source_path: "Shared/TeamNotes".into(),
+            display_name: None,
+        },
+        10,
+    )
+    .await
+    .unwrap();
+    crate::shared_content::prepare_shared_folder_roots(cfg_dir.path())
+        .await
+        .unwrap();
+
+    let remote_dir = tempdir().unwrap();
+    std::fs::write(remote_dir.path().join("from-iphone.txt"), b"from iphone").unwrap();
+    let remote_meta = DriveRootMeta {
+        schema: DriveRootMeta::SCHEMA,
+        drive_id: PRIMARY_DRIVE_ID.into(),
+        app_key_pubkey: remote.clone(),
+        app_key_seq: 1,
+        dck_generation: 1,
+        local_only: false,
+        parents: Vec::new(),
+        observed: BTreeMap::new(),
+        created_at: 100,
+    };
+    let remote_root = {
+        let daemon = Daemon::open(cfg_dir.path()).unwrap();
+        crate::indexer::index_dir_with_history_and_meta(
+            daemon.tree(),
+            remote_dir.path(),
+            None,
+            100,
+            Some(&remote_meta),
+        )
+        .await
+        .unwrap()
+    };
+
+    account
+        .approve_app_key(&remote, Some("iPhone".into()))
+        .unwrap();
+    let mut config = AppConfig::load_or_default(config_path_in(cfg_dir.path())).unwrap();
+    config.profile = Some(account.state.clone());
+    let mut drive = config.drive(PRIMARY_DRIVE_ID).unwrap().clone();
+    drive.app_key_roots.insert(
+        remote.clone(),
+        AppKeyRootRef::from_meta(remote_root.to_string(), 100, &remote_meta),
+    );
+    config.upsert_drive(drive);
+    config.save(config_path_in(cfg_dir.path())).unwrap();
+
+    let mut daemon = Daemon::open(cfg_dir.path()).unwrap();
+    let first = daemon
+        .materialize_primary_merged_root()
+        .await
+        .unwrap()
+        .expect("merged root with shared folder should materialize once");
+    assert_eq!(
+        first.file_count, 2,
+        "materialized personal root must keep all personal files (not empty delta)"
+    );
+    let seq_after_first = daemon
+        .config()
+        .drive(PRIMARY_DRIVE_ID)
+        .unwrap()
+        .app_key_roots
+        .get(&account.state.app_key_pubkey)
+        .unwrap()
+        .app_key_seq;
+
+    let second = daemon.materialize_primary_merged_root().await.unwrap();
+    assert!(
+        second.is_none(),
+        "second materialize_primary_merged_root with shared folders must converge and return None"
+    );
+    let seq_after_second = daemon
+        .config()
+        .drive(PRIMARY_DRIVE_ID)
+        .unwrap()
+        .app_key_roots
+        .get(&account.state.app_key_pubkey)
+        .unwrap()
+        .app_key_seq;
+    assert_eq!(seq_after_first, seq_after_second);
+
+    let approval_first = daemon
+        .materialize_primary_merged_root_for_device_approval()
+        .await
+        .unwrap()
+        .expect("approval handoff should produce publishable personal root");
+    assert_eq!(approval_first.file_count, 2);
+    let approval_second = daemon
+        .materialize_primary_merged_root_for_device_approval()
+        .await
+        .unwrap();
+    assert!(
+        approval_second.is_none(),
+        "second approval materialization with shared folders must be idempotent"
+    );
+}

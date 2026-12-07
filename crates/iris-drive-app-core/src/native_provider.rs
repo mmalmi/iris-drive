@@ -373,6 +373,9 @@ pub(crate) fn download_content_link_bytes_for_test(
     ContentLinkDownloadBytesGuard
 }
 
+#[path = "native_provider_list_cache.rs"]
+mod list_cache;
+
 pub(crate) fn run_native_provider_list(data_dir: &str) -> anyhow::Result<serde_json::Value> {
     provider_list(data_dir, false)
 }
@@ -383,14 +386,20 @@ pub(crate) fn provider_list(
 ) -> anyhow::Result<serde_json::Value> {
     #[cfg(test)]
     work_pause::wait(data_dir, "provider");
+    let config_dir = Path::new(data_dir);
+    let config = load_native_runtime_config_cached(&config_path_in(config_dir))
+        .map_err(anyhow::Error::msg)?;
+    let fingerprint = list_cache::provider_list_fingerprint(config_dir, &config);
+    if let Some(cached) =
+        list_cache::get_cached_provider_list(config_dir, fingerprint, refresh_storage)
+    {
+        return Ok(cached);
+    }
     let runtime = native_provider_runtime()?;
     runtime.block_on(async {
-        let config_dir = Path::new(data_dir);
-        let config = load_native_runtime_config_cached(&config_path_in(config_dir))
-            .map_err(anyhow::Error::msg)?;
         let daemon = iris_drive_core::Daemon::open_with_config(config_dir, config)
             .with_context(|| format!("opening daemon at {}", Path::new(data_dir).display()))?;
-        let (visible_view, visible_root, _) =
+        let (visible_view, visible_root, used_snapshot) =
             iris_drive_core::provider::projection::provider_projection(&daemon)
                 .await
                 .context("building provider view")?;
@@ -409,7 +418,7 @@ pub(crate) fn provider_list(
                 .await?;
         let anchor = visible_root.root_cid.to_string();
         let summary = provider_list_summary(&anchor, &entries);
-        Ok(json!({
+        let value = json!({
             "anchor": anchor,
             "root_cid": visible_root.root_cid.to_string(),
             "file_count": summary.file_count,
@@ -425,7 +434,16 @@ pub(crate) fn provider_list(
             "directory_paths": summary.directory_paths,
             "change_key": summary.change_key,
             "entries": entries,
-        }))
+        });
+        if !used_snapshot {
+            list_cache::store_cached_provider_list(
+                config_dir,
+                fingerprint,
+                refresh_storage,
+                &value,
+            );
+        }
+        Ok(value)
     })
 }
 

@@ -267,7 +267,7 @@ impl Daemon {
             return Ok(None);
         }
 
-        let merged = Box::pin(crate::primary_merged_root(&self.tree, &self.config)).await?;
+        let (merged, expected_visible) = self.primary_merged_and_expected_visible().await?;
         if let Some(current) = drive.app_key_roots.get(&account.app_key_pubkey) {
             let current_cid =
                 Cid::parse(&current.root_cid).map_err(|e| DaemonError::Store(e.to_string()))?;
@@ -276,7 +276,7 @@ impl Daemon {
                 &current_cid,
             ))
             .await?;
-            if current_visible == merged.root_cid
+            if current_visible == expected_visible
                 && current_root_observes_drive_roots(&self.tree, &current_cid, &account, &drive)
                     .await?
             {

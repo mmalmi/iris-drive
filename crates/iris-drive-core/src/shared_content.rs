@@ -404,79 +404,86 @@ pub(crate) async fn route_shared_edits<S: Store>(
     let config = &mut transaction;
     seed_shared_roots(tree, config).await?;
     let projection = crate::primary_merged_view(tree, config).await?;
-    let current = crate::primary_merged_root_from_view(tree, config, &projection)
-        .await?
-        .root_cid;
+    let explicit_base = base.is_some();
+    let mut base = match base {
+        Some(base) => Some(base),
+        None if local_only => None,
+        None => Some(
+            crate::primary_merged_root_from_view(tree, config, &projection)
+                .await?
+                .root_cid,
+        ),
+    };
     let app_key = config
         .profile
         .as_ref()
         .context("Profile required")?
         .app_key_pubkey
         .clone();
-    let explicit_base = base.is_some();
-    let mut base = base.unwrap_or(current);
     let mut changes = BTreeMap::new();
     let mut moved = Vec::new();
-    for mount in &projection.shared_mounts {
-        let before = tree.resolve(&base, &mount.path).await?;
-        let after = tree.resolve(&edited, &mount.path).await?;
-        if !local_only && before != after {
-            let Some(after) = after else {
-                // The mounted folder itself is gone from where it was: its
-                // place in My Drive changed, never everyone's files.
-                let to = match &before {
-                    Some(before) if explicit_base => {
-                        placement::moved_dir(tree, &base, &edited, before).await?
-                    }
-                    _ => None,
+    if !local_only && let Some(current_base) = base.as_ref() {
+        for mount in &projection.shared_mounts {
+            let before = tree.resolve(current_base, &mount.path).await?;
+            let after = tree.resolve(&edited, &mount.path).await?;
+            if before != after {
+                let Some(after) = after else {
+                    // The mounted folder itself is gone from where it was: its
+                    // place in My Drive changed, never everyone's files.
+                    let to = match &before {
+                        Some(before) if explicit_base => {
+                            placement::moved_dir(tree, current_base, &edited, before).await?
+                        }
+                        _ => None,
+                    };
+                    placement::apply(config, mount, to.as_deref(), explicit_base)?;
+                    moved.extend(to);
+                    continue;
                 };
-                placement::apply(config, mount, to.as_deref(), explicit_base)?;
-                moved.extend(to);
-                continue;
-            };
-            if tree.is_dir(&after).await? != mount.file_size.is_none() {
-                bail!("A shared folder must remain a folder");
+                if tree.is_dir(&after).await? != mount.file_size.is_none() {
+                    bail!("A shared folder must remain a folder");
+                }
+                let folder = config
+                    .shared_folder(mount.share_id)
+                    .context("Share missing")?;
+                let full = crate::projection::shared_folder_merged_root(tree, folder)
+                    .await?
+                    .root_cid;
+                let edited_root = if mount.target_path.is_empty() {
+                    after
+                } else {
+                    let parts: Vec<_> = mount.target_path.split('/').collect();
+                    let (name, parent) = parts.split_last().context("Invalid shortcut target")?;
+                    tree.set_entry(
+                        &full,
+                        parent,
+                        name,
+                        &after,
+                        if mount.file_size.is_some() {
+                            tree.get_size_cid(&after).await?
+                        } else {
+                            0
+                        },
+                        if mount.file_size.is_some() {
+                            LinkType::Blob
+                        } else {
+                            LinkType::Dir
+                        },
+                    )
+                    .await?
+                };
+                if let Some((existing, _)) = changes.get(&mount.share_id)
+                    && existing != &edited_root
+                {
+                    bail!("Conflicting edits through shared folder shortcuts");
+                }
+                let before = if mount.target_path.is_empty() {
+                    before.unwrap_or(full)
+                } else {
+                    full
+                };
+                changes.insert(mount.share_id, (edited_root, before));
             }
-            let folder = config
-                .shared_folder(mount.share_id)
-                .context("Share missing")?;
-            let full = crate::projection::shared_folder_merged_root(tree, folder)
-                .await?
-                .root_cid;
-            let edited_root = if mount.target_path.is_empty() {
-                after
-            } else {
-                let parts: Vec<_> = mount.target_path.split('/').collect();
-                let (name, parent) = parts.split_last().context("Invalid shortcut target")?;
-                tree.set_entry(
-                    &full,
-                    parent,
-                    name,
-                    &after,
-                    if mount.file_size.is_some() {
-                        tree.get_size_cid(&after).await?
-                    } else {
-                        0
-                    },
-                    if mount.file_size.is_some() {
-                        LinkType::Blob
-                    } else {
-                        LinkType::Dir
-                    },
-                )
-                .await?
-            };
-            if let Some((existing, _)) = changes.get(&mount.share_id)
-                && existing != &edited_root
-            {
-                bail!("Conflicting edits through shared folder shortcuts");
-            }
-            let before = if mount.target_path.is_empty() {
-                before.unwrap_or(full)
-            } else {
-                full
-            };
-            changes.insert(mount.share_id, (edited_root, before));
         }
     }
     // Validate every permission before committing any shared contribution.
@@ -532,10 +539,23 @@ pub(crate) async fn route_shared_edits<S: Store>(
         .chain(&moved)
     {
         edited = remove_mount(tree, edited, path).await?;
-        base = remove_mount(tree, base, path).await?;
+        if explicit_base && let Some(current_base) = base.take() {
+            base = Some(remove_mount(tree, current_base, path).await?);
+        }
     }
     *persisted = transaction;
-    Ok((edited, Some(base)))
+    Ok((edited, if explicit_base { base } else { None }))
+}
+
+pub(crate) async fn strip_shared_mounts<S: Store>(
+    tree: &HashTree<S>,
+    mut root: Cid,
+    mounts: &[crate::projection::SharedMount],
+) -> Result<Cid> {
+    for mount in mounts {
+        root = remove_mount(tree, root, &mount.path).await?;
+    }
+    Ok(root)
 }
 
 async fn remove_mount<S: Store>(tree: &HashTree<S>, root: Cid, path: &str) -> Result<Cid> {

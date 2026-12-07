@@ -10,6 +10,7 @@ fn snapshot(peer: &str) -> FipsPeerConfigSnapshot {
         application: vec![peer.clone()],
         routing: Vec::new(),
         blob: vec![peer],
+        blob_identities: Vec::new(),
     }
 }
 

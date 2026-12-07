@@ -20,13 +20,15 @@ impl FfiApp {
         );
         let prepared = self.with_runtime(|runtime| {
             runtime.state_revision = runtime.state_revision.wrapping_add(1);
-            runtime.dispatch(NativeAppAction::RefreshProfile);
             if sync {
+                runtime.dispatch(NativeAppAction::RefreshProfile);
                 if !runtime.persist_sync_intent(true) {
                     return None;
                 }
                 runtime.set_sync_running(true);
                 runtime.reconcile_app_key_link_exchange(true);
+            } else {
+                runtime.state.error.clear();
             }
             Some((runtime.data_dir.clone(), runtime.state_revision))
         });

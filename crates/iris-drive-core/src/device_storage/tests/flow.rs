@@ -193,4 +193,17 @@ async fn a_device_reports_what_it_holds_and_shows_what_the_others_hold() {
     assert!(open_device_storage_event(&event, &profile, &phone).is_ok());
     // Relays keep the later of two reports, also within one second.
     assert!(event.created_at.as_secs() > first_at);
+
+    // An unchanged idle tick must short-circuit without touching disk or reloading keys.
+    let state_mtime_before = std::fs::metadata(dir.path().join(DEVICE_STORAGE_FILE))
+        .unwrap()
+        .modified()
+        .ok();
+    assert!(reporter.due_event().await.unwrap().is_none());
+    assert!(reporter.due_event().await.unwrap().is_none());
+    let state_mtime_after = std::fs::metadata(dir.path().join(DEVICE_STORAGE_FILE))
+        .unwrap()
+        .modified()
+        .ok();
+    assert_eq!(state_mtime_before, state_mtime_after);
 }

@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use hashtree_core::{Cid, Hash, HashTree, HashTreeConfig, Store, StoreError, to_hex};
 use hashtree_network::{BlobRouteIdentity, BlobRouter};
 
-use crate::block_sync::{LIVE_SYNC_BLOCK_CONCURRENCY, collect_live_sync_hashes};
+use crate::block_sync::{LIVE_SYNC_BLOCK_CONCURRENCY, collect_live_sync_hashes_without_leaf_reads};
 use crate::blossom_sync::DownloadReport;
 
 use super::FipsSyncError;
@@ -24,7 +24,9 @@ where
 {
     let writeback = Arc::new(MeasuredRouterStore::new(local_store, router));
     let tree = HashTree::new(HashTreeConfig::new(writeback.clone()));
-    let hashes = collect_live_sync_hashes(&tree, root, LIVE_SYNC_BLOCK_CONCURRENCY).await?;
+    let hashes =
+        collect_live_sync_hashes_without_leaf_reads(&tree, root, LIVE_SYNC_BLOCK_CONCURRENCY)
+            .await?;
     if writeback.missing() > 0 {
         let detail = writeback
             .first_missing()
@@ -147,6 +149,14 @@ where
         Ok(found)
     }
 
+    async fn blob_size(&self, hash: &Hash) -> Result<Option<u64>, StoreError> {
+        let size = self.local.blob_size(hash).await?;
+        if size.is_some() {
+            self.record_found(hash, true);
+        }
+        Ok(size)
+    }
+
     async fn delete(&self, hash: &Hash) -> Result<bool, StoreError> {
         self.local.delete(hash).await
     }
@@ -186,5 +196,131 @@ mod tests {
         assert_eq!(measured.get(&hash).await.unwrap(), Some(bytes));
         assert_eq!(measured.fetched(), 1);
         assert_eq!(measured.already_local(), 0);
+    }
+
+    struct RecordingLocalStore {
+        inner: Arc<MemoryStore>,
+        gets: Mutex<Vec<Hash>>,
+    }
+
+    impl RecordingLocalStore {
+        fn new(inner: Arc<MemoryStore>) -> Self {
+            Self {
+                inner,
+                gets: Mutex::new(Vec::new()),
+            }
+        }
+
+        fn gets(&self) -> Vec<Hash> {
+            self.gets.lock().unwrap().clone()
+        }
+    }
+
+    #[async_trait]
+    impl Store for RecordingLocalStore {
+        async fn put(&self, hash: Hash, data: Vec<u8>) -> Result<bool, StoreError> {
+            self.inner.put(hash, data).await
+        }
+
+        async fn get(&self, hash: &Hash) -> Result<Option<Vec<u8>>, StoreError> {
+            self.gets.lock().unwrap().push(*hash);
+            self.inner.get(hash).await
+        }
+
+        async fn has(&self, hash: &Hash) -> Result<bool, StoreError> {
+            self.inner.has(hash).await
+        }
+
+        async fn blob_size(&self, hash: &Hash) -> Result<Option<u64>, StoreError> {
+            self.inner.blob_size(hash).await
+        }
+
+        async fn delete(&self, hash: &Hash) -> Result<bool, StoreError> {
+            self.inner.delete(hash).await
+        }
+    }
+
+    #[tokio::test]
+    async fn download_tree_with_router_skips_reading_local_leaf_blobs_and_fetches_missing_ones() {
+        use hashtree_core::{DEFAULT_CHUNK_SIZE, DirEntry, LinkType};
+
+        let source = Arc::new(MemoryStore::new());
+        let source_tree = HashTree::new(HashTreeConfig::new(source.clone()));
+        let existing_bytes = vec![0x11u8; DEFAULT_CHUNK_SIZE * 2 + 7];
+        let missing_bytes = vec![0x22u8; DEFAULT_CHUNK_SIZE + 13];
+        let (existing_cid, existing_size) = source_tree.put(&existing_bytes).await.unwrap();
+        let (missing_cid, missing_size) = source_tree.put(&missing_bytes).await.unwrap();
+        let root = source_tree
+            .put_directory(vec![
+                DirEntry::from_cid("existing.bin", &existing_cid)
+                    .with_size(existing_size)
+                    .with_link_type(LinkType::File),
+                DirEntry::from_cid("missing.bin", &missing_cid)
+                    .with_size(missing_size)
+                    .with_link_type(LinkType::File),
+            ])
+            .await
+            .unwrap();
+
+        let local_mem = Arc::new(MemoryStore::new());
+        for hash in [root.hash, existing_cid.hash] {
+            local_mem
+                .put(hash, source.get(&hash).await.unwrap().unwrap())
+                .await
+                .unwrap();
+        }
+        // Pre-populate all chunks of existing.bin locally, leave missing.bin remote-only.
+        let existing_hashes =
+            crate::block_sync::collect_live_sync_hashes(&source_tree, &existing_cid, 4)
+                .await
+                .unwrap();
+        for hash in &existing_hashes {
+            local_mem
+                .put(*hash, source.get(hash).await.unwrap().unwrap())
+                .await
+                .unwrap();
+        }
+
+        let recording = Arc::new(RecordingLocalStore::new(local_mem.clone()));
+        let cache: Arc<dyn Store> = recording.clone();
+        let router = Arc::new(
+            BlobRouter::new(
+                vec![
+                    BlobRouteEntry::new(
+                        LOCAL_ROUTE_ID,
+                        Arc::new(StoreBlobRoute::new(recording.clone())),
+                    ),
+                    BlobRouteEntry::new("test.source", Arc::new(StoreBlobRoute::new(source))),
+                ],
+                Some(cache),
+                BlobRouterConfig::default(),
+            )
+            .unwrap(),
+        );
+
+        let report = download_tree_with_router(recording.clone(), &root, router)
+            .await
+            .unwrap();
+        assert!(
+            report.fetched >= 2,
+            "missing file manifest + chunks must be fetched"
+        );
+        assert!(report.already_local > existing_hashes.len());
+        let gets = recording.gets();
+        for leaf_hash in existing_hashes
+            .into_iter()
+            .filter(|hash| *hash != existing_cid.hash)
+        {
+            assert!(
+                !gets.contains(&leaf_hash),
+                "already-local file chunk should not be read/decrypted during download_tree"
+            );
+        }
+        let reader = HashTree::new(HashTreeConfig::new(local_mem));
+        let resolved = reader.resolve(&root, "missing.bin").await.unwrap().unwrap();
+        assert_eq!(
+            reader.get(&resolved, None).await.unwrap().unwrap(),
+            missing_bytes
+        );
     }
 }

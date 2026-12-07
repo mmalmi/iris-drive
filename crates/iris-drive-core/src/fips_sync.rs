@@ -68,6 +68,35 @@ use settings_runtime::fips_endpoint_options;
 pub use settings_runtime::{FipsTransportSettings, IRIS_DRIVE_FIPS_DISCOVERY_SCOPE};
 
 const DRIVE_BLOB_SEARCH_TIMEOUT: Duration = Duration::from_secs(10);
+const VERIFIED_COMPLETE_ROOT_CACHE_CAP: usize = 128;
+
+#[derive(Default)]
+struct VerifiedRootCache {
+    entries: std::collections::HashMap<String, usize>,
+    order: std::collections::VecDeque<String>,
+}
+
+impl VerifiedRootCache {
+    fn get(&self, root_cid: &str) -> Option<usize> {
+        self.entries.get(root_cid).copied()
+    }
+
+    fn insert(&mut self, root_cid: String, total_hashes: usize) {
+        if self
+            .entries
+            .insert(root_cid.clone(), total_hashes)
+            .is_none()
+        {
+            self.order.push_back(root_cid);
+            while self.entries.len() > VERIFIED_COMPLETE_ROOT_CACHE_CAP {
+                let Some(oldest) = self.order.pop_front() else {
+                    break;
+                };
+                self.entries.remove(&oldest);
+            }
+        }
+    }
+}
 #[derive(Debug, Error)]
 pub enum FipsSyncError {
     #[error("fips endpoint: {0}")]
@@ -97,6 +126,7 @@ pub struct FipsBlockSync<L: Store + Send + Sync + 'static> {
     transport_settings: FipsTransportSettings,
     peer_config_refresh: PeerConfigRefresh,
     recent_peers: Option<Mutex<DriveRecentPeers>>,
+    verified_complete_roots: Mutex<VerifiedRootCache>,
     friend_backups: Option<crate::friend_backup::runtime::FriendBackupRuntime>,
 }
 
@@ -303,6 +333,7 @@ impl<L: Store + Send + Sync + 'static> FipsBlockSync<L> {
             transport_settings,
             peer_config_refresh: PeerConfigRefresh::new(Some(peer_snapshot)),
             recent_peers: recent_peers.map(Mutex::new),
+            verified_complete_roots: Mutex::new(VerifiedRootCache::default()),
             friend_backups: None,
         })
     }
@@ -437,7 +468,9 @@ impl<L: Store + Send + Sync + 'static> FipsBlockSync<L> {
         self.peer_config_refresh
             .applied()
             .as_ref()
-            .map_or_else(Default::default, |snapshot| peer_identities(&snapshot.blob))
+            .map_or_else(Default::default, |snapshot| {
+                snapshot.blob_identities.iter().map(|(_, id)| *id).collect()
+            })
     }
 
     pub async fn connected_peer_ids(&self) -> Vec<String> {
@@ -515,8 +548,41 @@ impl<L: Store + Send + Sync + 'static> FipsBlockSync<L> {
             .await
     }
 
+    pub async fn has_verified_complete_root(&self, root: &Cid) -> bool {
+        let key = root.to_string();
+        let cached = self
+            .verified_complete_roots
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&key)
+            .is_some();
+        cached && self.local_store.has(&root.hash).await.unwrap_or(false)
+    }
+
     pub async fn download_tree(&self, root: &Cid) -> Result<DownloadReport, FipsSyncError> {
-        download_tree_with_router(self.local_store.clone(), root, self.blob_router.clone()).await
+        let key = root.to_string();
+        let cached_total = self
+            .verified_complete_roots
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&key);
+        if let Some(total_hashes) = cached_total
+            && self.local_store.has(&root.hash).await.unwrap_or(false)
+        {
+            return Ok(DownloadReport {
+                total_hashes,
+                fetched: 0,
+                already_local: total_hashes,
+            });
+        }
+        let report =
+            download_tree_with_router(self.local_store.clone(), root, self.blob_router.clone())
+                .await?;
+        self.verified_complete_roots
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(key, report.total_hashes);
+        Ok(report)
     }
 
     pub async fn shutdown(mut self) -> Result<(), FipsSyncError> {

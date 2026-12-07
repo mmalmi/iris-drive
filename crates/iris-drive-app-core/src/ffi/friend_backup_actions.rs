@@ -39,6 +39,10 @@ impl NativeAppRuntime {
     }
 }
 
+#[cfg_attr(
+    all(not(test), any(target_os = "ios", target_os = "android")),
+    allow(dead_code)
+)]
 pub(super) fn friend_backup_ui(config_dir: &Path) -> UiFriendBackups {
     match friend_backup_status(config_dir) {
         Ok(status) => UiFriendBackups {

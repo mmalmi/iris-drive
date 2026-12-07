@@ -209,7 +209,10 @@ impl ProfileState {
         if let Some(projection) = self.profile_roster_projection.as_ref() {
             return projection.clone();
         }
-        project_nostr_identity_roster(self.profile_id, self.profile_roster_ops.clone())
+        roster_cache::project_nostr_identity_roster_cached(
+            self.profile_id,
+            &self.profile_roster_ops,
+        )
     }
 
     #[must_use]
@@ -287,8 +290,10 @@ impl ProfileState {
     }
 
     pub fn sync_app_keys_from_profile(&mut self) -> bool {
-        let profile_projection =
-            project_nostr_identity_roster(self.profile_id, self.profile_roster_ops.clone());
+        let profile_projection = roster_cache::project_nostr_identity_roster_cached(
+            self.profile_id,
+            &self.profile_roster_ops,
+        );
         // A removed device can no longer acknowledge its original invitation.
         let receipts_before = self.pending_device_approval_receipts.len();
         self.pending_device_approval_receipts.retain(|receipt| {
@@ -394,8 +399,10 @@ impl ProfileState {
 
     /// Recompute `authorization_state` from the current profile roster projection.
     pub fn recompute_authorization(&mut self) {
-        let projection =
-            project_nostr_identity_roster(self.profile_id, self.profile_roster_ops.clone());
+        let projection = roster_cache::project_nostr_identity_roster_cached(
+            self.profile_id,
+            &self.profile_roster_ops,
+        );
         let app_keys = app_keys_from_profile_projection(&projection);
         let current_app_key_has_usable_profile = app_keys
             .as_ref()
@@ -2653,6 +2660,8 @@ fn remove_file_if_present(path: &Path) -> Result<bool, std::io::Error> {
         Err(error) => Err(error),
     }
 }
+
+pub(crate) mod roster_cache;
 
 #[cfg(test)]
 mod approval_receipt_tests;

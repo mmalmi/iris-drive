@@ -29,10 +29,7 @@ use hashtree_core::{
 };
 use thiserror::Error;
 
-use crate::block_sync::{
-    LIVE_SYNC_BLOCK_CONCURRENCY, collect_live_sync_hashes,
-    collect_live_sync_hashes_without_leaf_reads,
-};
+use crate::block_sync::{LIVE_SYNC_BLOCK_CONCURRENCY, collect_live_sync_hashes_without_leaf_reads};
 
 #[derive(Debug, Error)]
 pub enum BlossomSyncError {
@@ -398,6 +395,7 @@ pub struct WriteBackBlossomStore<L: Store + Send + Sync + 'static> {
     client: BlossomClient,
     fetched: std::sync::atomic::AtomicUsize,
     already_local: std::sync::atomic::AtomicUsize,
+    classified: Mutex<HashSet<Hash>>,
     missing: std::sync::atomic::AtomicUsize,
     first_missing: Mutex<Option<String>>,
 }
@@ -409,8 +407,27 @@ impl<L: Store + Send + Sync + 'static> WriteBackBlossomStore<L> {
             client,
             fetched: std::sync::atomic::AtomicUsize::new(0),
             already_local: std::sync::atomic::AtomicUsize::new(0),
+            classified: Mutex::new(HashSet::new()),
             missing: std::sync::atomic::AtomicUsize::new(0),
             first_missing: Mutex::new(None),
+        }
+    }
+
+    fn record_found(&self, hash: &Hash, was_local: bool) {
+        let first_observation = self
+            .classified
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(*hash);
+        if !first_observation {
+            return;
+        }
+        if was_local {
+            self.already_local
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        } else {
+            self.fetched
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
     }
 
@@ -443,8 +460,7 @@ impl<L: Store + Send + Sync + 'static> Store for WriteBackBlossomStore<L> {
 
     async fn get(&self, hash: &Hash) -> Result<Option<Vec<u8>>, StoreError> {
         if let Some(bytes) = self.local.get(hash).await? {
-            self.already_local
-                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            self.record_found(hash, true);
             return Ok(Some(bytes));
         }
         let hex = to_hex(hash);
@@ -467,8 +483,7 @@ impl<L: Store + Send + Sync + 'static> Store for WriteBackBlossomStore<L> {
         // Write-back to local so subsequent ops hit cache and don't
         // re-fetch.
         self.local.put(*hash, bytes.clone()).await?;
-        self.fetched
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.record_found(hash, false);
         Ok(Some(bytes))
     }
 
@@ -477,6 +492,14 @@ impl<L: Store + Send + Sync + 'static> Store for WriteBackBlossomStore<L> {
             return Ok(true);
         }
         Ok(self.client.exists(&to_hex(hash)).await)
+    }
+
+    async fn blob_size(&self, hash: &Hash) -> Result<Option<u64>, StoreError> {
+        let size = self.local.blob_size(hash).await?;
+        if size.is_some() {
+            self.record_found(hash, true);
+        }
+        Ok(size)
     }
 
     async fn delete(&self, hash: &Hash) -> Result<bool, StoreError> {
@@ -504,7 +527,9 @@ where
     }
     let writeback = Arc::new(WriteBackBlossomStore::new(local_store, client));
     let tree = HashTree::new(HashTreeConfig::new(writeback.clone()));
-    let hashes = collect_live_sync_hashes(&tree, root, LIVE_SYNC_BLOCK_CONCURRENCY).await?;
+    let hashes =
+        collect_live_sync_hashes_without_leaf_reads(&tree, root, LIVE_SYNC_BLOCK_CONCURRENCY)
+            .await?;
     if writeback.missing() > 0 {
         let detail = writeback
             .first_missing()

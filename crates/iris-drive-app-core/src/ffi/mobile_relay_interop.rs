@@ -14,6 +14,33 @@ use super::{
 #[cfg(all(not(test), any(target_os = "ios", target_os = "android")))]
 use nostr_sdk::JsonUtil;
 
+#[cfg(all(not(test), any(target_os = "ios", target_os = "android")))]
+#[derive(Default)]
+pub(super) struct SeenDriveEventIds {
+    ids: std::collections::HashSet<String>,
+    order: std::collections::VecDeque<String>,
+}
+
+#[cfg(all(not(test), any(target_os = "ios", target_os = "android")))]
+impl SeenDriveEventIds {
+    const CAP: usize = 512;
+
+    pub(super) fn contains(&self, id: &str) -> bool {
+        self.ids.contains(id)
+    }
+
+    pub(super) fn insert(&mut self, id: String) {
+        if self.ids.insert(id.clone()) {
+            self.order.push_back(id);
+            while self.ids.len() > Self::CAP {
+                if let Some(oldest) = self.order.pop_front() {
+                    self.ids.remove(&oldest);
+                }
+            }
+        }
+    }
+}
+
 #[cfg(any(test, all(not(test), any(target_os = "ios", target_os = "android"))))]
 pub(super) struct PersistedNativeRelayEventApply {
     pub(super) outcome: NativeAppKeyLinkRelayEventApply,
@@ -71,14 +98,11 @@ pub(super) fn native_device_approval_ack_is_ready(
     }
     let device = iris_drive_core::AppKey::load(key_path_in(config_dir))
         .map_err(|error| format!("loading app key for approval readiness: {error}"))?;
-    let acknowledgements =
-        iris_drive_core::app_key_link_transport::device_approval_applied_ack_events(
-            state,
-            device.keys(),
-            super::unix_now_seconds(),
-        )
-        .map_err(|error| format!("checking device approval readiness: {error}"))?;
-    Ok(acknowledgements.len() == receipt_count)
+    iris_drive_core::app_key_link_transport::all_device_approval_applied_acks_ready(
+        state,
+        device.keys(),
+    )
+    .map_err(|error| format!("checking device approval readiness: {error}"))
 }
 
 pub(super) fn apply_native_drive_root_relay_event_to_config(
@@ -398,18 +422,24 @@ pub(super) async fn apply_and_persist_native_relay_event(
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     // The profile's shared folders as another of its devices lists them.
     // The folders it adds are let in by the next sync.
-    if iris_drive_core::share_index::is_share_index_event(event) {
+    let is_share_index = iris_drive_core::share_index::is_share_index_event(event);
+    if is_share_index {
         iris_drive_core::share_index::apply_share_index_event_locked(config_dir, event)
             .map_err(|error| format!("applying the profile's shared folders: {error:#}"))?;
     }
-    let mut config = AppConfig::load_or_default(config_path_in(config_dir))
-        .map_err(|error| format!("loading config: {error}"))?;
+    let mut config = super::load_native_runtime_config_cached(&config_path_in(config_dir))?;
+    let is_drive_root =
+        event.kind.as_u16() == iris_drive_core::nostr_events::KIND_DRIVE_ROOT && !is_share_index;
+    let is_approval_receipt = iris_drive_core::relay_sync::is_device_approval_receipt_event(event);
+    let can_affect_approval_readiness = !is_drive_root && !is_share_index;
     #[cfg(all(not(test), any(target_os = "ios", target_os = "android")))]
-    let approval_was_ready = native_device_approval_ack_is_ready(config_dir, &config)?;
+    let approval_was_ready = if can_affect_approval_readiness {
+        native_device_approval_ack_is_ready(config_dir, &config)?
+    } else {
+        false
+    };
     #[cfg(test)]
     let approval_was_ready = false;
-    let is_drive_root = event.kind.as_u16() == iris_drive_core::nostr_events::KIND_DRIVE_ROOT
-        && !iris_drive_core::share_index::is_share_index_event(event);
     let app_key = if is_drive_root {
         Some(
             iris_drive_core::AppKey::load(key_path_in(config_dir))
@@ -423,7 +453,13 @@ pub(super) async fn apply_and_persist_native_relay_event(
     } else {
         apply_native_app_key_link_relay_event_to_config(&mut config, event)?
     };
-    let approval_is_ready = native_device_approval_ack_is_ready(config_dir, &config)?;
+    let approval_is_ready = if !can_affect_approval_readiness {
+        false
+    } else if is_approval_receipt || outcome == NativeAppKeyLinkRelayEventApply::AppliedRoster {
+        native_device_approval_ack_is_ready(config_dir, &config)?
+    } else {
+        approval_was_ready
+    };
     let drive_root_to_download = if let Some(app_key) = app_key.as_ref() {
         drive_root_event_download_target(&config, event, app_key.keys(), outcome)?
     } else {
@@ -492,13 +528,37 @@ pub(super) async fn backfill_native_device_approval_roster(
     native_device_approval_ack_is_ready(config_dir, &config)
 }
 
+#[cfg(any(test, all(not(test), any(target_os = "ios", target_os = "android"))))]
+pub(super) fn should_signal_provider_after_live_drive_root_download(
+    applied_new_root: bool,
+    report: &iris_drive_core::NetworkSyncReport,
+) -> bool {
+    let available = report.fips_download.is_some() || report.blossom_download.is_some();
+    let fetched_any = report
+        .fips_download
+        .as_ref()
+        .is_some_and(|download| download.fetched > 0)
+        || report
+            .blossom_download
+            .as_ref()
+            .is_some_and(|download| download.fetched > 0);
+    available && (applied_new_root || fetched_any)
+}
+
 #[cfg(all(not(test), any(target_os = "ios", target_os = "android")))]
 pub(super) async fn download_live_native_drive_root(
     config_dir: &Path,
     sync: &iris_drive_core::FsFipsBlockSync,
     event: &Event,
     root_cid: &str,
+    applied_new_root: bool,
 ) -> Result<(), String> {
+    if !applied_new_root
+        && let Ok(cid) = hashtree_core::Cid::parse(root_cid)
+        && sync.has_verified_complete_root(&cid).await
+    {
+        return Ok(());
+    }
     let report = iris_drive_core::download_applied_drive_roots(
         config_dir,
         &[root_cid.to_owned()],
@@ -506,11 +566,13 @@ pub(super) async fn download_live_native_drive_root(
     )
     .await
     .map_err(|error| format!("downloading live Drive root: {error}"))?;
-    let downloaded = report.fips_download.is_some() || report.blossom_download.is_some();
-    if downloaded {
+    let available = report.fips_download.is_some() || report.blossom_download.is_some();
+    let should_signal =
+        should_signal_provider_after_live_drive_root_download(applied_new_root, &report);
+    if should_signal {
         iris_drive_core::paths::touch_provider_root_signal_in(config_dir)
             .map_err(|error| format!("signaling live Drive root: {error}"))?;
-    } else {
+    } else if !available {
         tracing::warn!(
             root_cid,
             fips_error = report.fips_download_error.as_deref().unwrap_or_default(),
@@ -521,8 +583,36 @@ pub(super) async fn download_live_native_drive_root(
     tracing::debug!(
         event_id = %event.id.to_hex(),
         root_cid,
-        downloaded,
+        available,
+        should_signal,
         "applied native Drive root over relay"
     );
+    Ok(())
+}
+
+#[cfg(all(not(test), any(target_os = "ios", target_os = "android")))]
+pub(super) fn record_persisted_approval_receipt_audit(
+    config_dir: &Path,
+    event_id_hex: String,
+    outcome: NativeAppKeyLinkRelayEventApply,
+    approval_is_ready: bool,
+) -> Result<(), String> {
+    let config = AppConfig::load_or_default(config_path_in(config_dir))
+        .map_err(|error| format!("loading persisted approval audit state: {error}"))?;
+    let mut audit = super::AppKeyLinkAuditEvent::new("approval_receipt_persisted");
+    audit.source = Some("relay".to_owned());
+    audit.event_id = Some(event_id_hex);
+    audit.outcome = Some(format!("{outcome:?}"));
+    audit.authorization_state = config
+        .profile
+        .as_ref()
+        .map(|state| format!("{:?}", state.authorization_state));
+    audit.receipt_count = config
+        .profile
+        .as_ref()
+        .and_then(|state| state.outbound_app_key_link_request.as_ref())
+        .map(|pending| pending.approval_receipt_event.len());
+    audit.ready = Some(approval_is_ready);
+    let _ = super::append_app_key_link_audit(config_dir, audit);
     Ok(())
 }

@@ -120,6 +120,10 @@ impl NativeAppRuntime {
     }
 }
 
+#[cfg_attr(
+    all(not(test), any(target_os = "ios", target_os = "android")),
+    allow(dead_code)
+)]
 pub(super) fn storage_leases_ui(
     config_dir: &Path,
     previous_restore_summary: &str,

@@ -572,6 +572,276 @@ async fn disallowed_malformed_and_partial_streams_are_reset_and_release_capacity
     server_bound.native_endpoint.shutdown().await.unwrap();
 }
 
+#[tokio::test]
+async fn ungraceful_peer_restart_replaces_stale_stream_without_livelock() {
+    // Exercise both lexicographic npub orderings so both stale Outbound (keeper < restarting)
+    // and stale Inbound (keeper > restarting) zombie streams are covered deterministically.
+    for keeper_prefers_outbound in [true, false] {
+        let first = AppKey::generate("stale-stream-a");
+        let second = AppKey::generate("stale-stream-b");
+        let (keeper_key, restarting_key) =
+            if (first.pubkey_bech32() < second.pubkey_bech32()) == keeper_prefers_outbound {
+                (first, second)
+            } else {
+                (second, first)
+            };
+        let rendezvous = reserve_udp_address();
+        let keeper_addr = reserve_udp_address();
+        let restarting_addr = reserve_udp_address();
+        let keeper_bound = bind_test_endpoint(
+            &keeper_key,
+            "drive-stale-stream-test",
+            rendezvous,
+            keeper_addr,
+            false,
+        )
+        .await
+        .unwrap();
+        let restarting_bound = bind_test_endpoint(
+            &restarting_key,
+            "drive-stale-stream-test",
+            rendezvous,
+            restarting_addr,
+            false,
+        )
+        .await
+        .unwrap();
+        connect_endpoint_pair(
+            &keeper_bound,
+            &keeper_key,
+            keeper_addr,
+            &restarting_bound,
+            &restarting_key,
+            restarting_addr,
+        )
+        .await;
+
+        let mut keeper = DriveControlRuntime::bind(
+            keeper_bound.native_endpoint.clone(),
+            BTreeSet::from([restarting_key.pubkey_bech32()]),
+            BTreeSet::new(),
+        )
+        .await
+        .unwrap();
+        let restarting_old = DriveControlRuntime::bind(
+            restarting_bound.native_endpoint.clone(),
+            BTreeSet::from([keeper_key.pubkey_bech32()]),
+            BTreeSet::new(),
+        )
+        .await
+        .unwrap();
+        let mut keeper_presence = keeper.subscribe_presence_changes();
+        let mut old_presence = restarting_old.subscribe_presence_changes();
+        tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                if keeper_presence
+                    .borrow()
+                    .contains(&restarting_key.pubkey_bech32())
+                    && old_presence.borrow().contains(&keeper_key.pubkey_bech32())
+                {
+                    break;
+                }
+                tokio::select! {
+                    r = keeper_presence.changed() => r.unwrap(),
+                    r = old_presence.changed() => r.unwrap(),
+                }
+            }
+        })
+        .await
+        .expect("initial control stream did not connect");
+
+        // Drop without graceful shutdown (simulates iOS process termination / crash),
+        // leaving `keeper` holding an Established zombie stream.
+        drop(old_presence);
+        drop(restarting_old);
+
+        let mut restarting_new = tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                match DriveControlRuntime::bind(
+                    restarting_bound.native_endpoint.clone(),
+                    BTreeSet::from([keeper_key.pubkey_bech32()]),
+                    BTreeSet::new(),
+                )
+                .await
+                {
+                    Ok(runtime) => break runtime,
+                    Err(_) => tokio::time::sleep(Duration::from_millis(20)).await,
+                }
+            }
+        })
+        .await
+        .expect("control service port was not released after ungraceful drop");
+
+        let mut keeper_deliveries = keeper.subscribe();
+        let mut new_deliveries = restarting_new.subscribe();
+        let mut new_presence = restarting_new.subscribe_presence_changes();
+        let flap_counter = tokio::spawn(async move {
+            let mut changes = 0usize;
+            while new_presence.changed().await.is_ok() {
+                changes += 1;
+            }
+            changes
+        });
+
+        restarting_new
+            .send(
+                keeper_key.pubkey_bech32(),
+                DIRECT_ROOT_APP_TOPIC.to_string(),
+                b"after-ungraceful-restart".to_vec(),
+            )
+            .await
+            .unwrap();
+        let delivered_to_keeper =
+            tokio::time::timeout(Duration::from_secs(6), keeper_deliveries.recv())
+                .await
+                .unwrap_or_else(|_| {
+                    panic!(
+                        "restarted peer could not deliver to keeper holding stale stream \
+                         (keeper_prefers_outbound={keeper_prefers_outbound})"
+                    )
+                })
+                .unwrap();
+        assert_eq!(delivered_to_keeper.data, b"after-ungraceful-restart");
+
+        keeper
+            .send(
+                restarting_key.pubkey_bech32(),
+                DIRECT_ROOT_APP_TOPIC.to_string(),
+                b"reply-on-replacement-stream".to_vec(),
+            )
+            .await
+            .unwrap();
+        let delivered_to_restarted =
+            tokio::time::timeout(Duration::from_secs(4), new_deliveries.recv())
+                .await
+                .expect("keeper did not deliver on replacement stream")
+                .unwrap();
+        assert_eq!(delivered_to_restarted.data, b"reply-on-replacement-stream");
+
+        // Let the link sit briefly to ensure presence does not oscillate.
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        restarting_new.shutdown().await.unwrap();
+        drop(restarting_new);
+        let presence_changes = flap_counter.await.unwrap();
+        assert!(
+            presence_changes <= 8,
+            "control presence flapped {presence_changes} times after ungraceful restart \
+             (keeper_prefers_outbound={keeper_prefers_outbound})"
+        );
+
+        keeper.shutdown().await.unwrap();
+        keeper_bound.native_endpoint.shutdown().await.unwrap();
+        restarting_bound.native_endpoint.shutdown().await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn repeated_remote_reset_backs_off_without_presence_flap_storm() {
+    let server_key = AppKey::generate("reset-storm-server");
+    let client_key = AppKey::generate("reset-storm-client");
+    let rendezvous = reserve_udp_address();
+    let server_addr = reserve_udp_address();
+    let client_addr = reserve_udp_address();
+    let server_bound = bind_test_endpoint(
+        &server_key,
+        "drive-reset-storm-test",
+        rendezvous,
+        server_addr,
+        false,
+    )
+    .await
+    .unwrap();
+    let client_bound = bind_test_endpoint(
+        &client_key,
+        "drive-reset-storm-test",
+        rendezvous,
+        client_addr,
+        false,
+    )
+    .await
+    .unwrap();
+    connect_endpoint_pair(
+        &server_bound,
+        &server_key,
+        server_addr,
+        &client_bound,
+        &client_key,
+        client_addr,
+    )
+    .await;
+
+    let mut hostile_server = FipsTcpEndpoint::bind(
+        server_bound.native_endpoint.clone(),
+        DRIVE_CONTROL_SERVICE_PORT,
+        TcpConfig {
+            max_connections: 4,
+            max_connections_per_peer: 4,
+            ..TcpConfig::default()
+        },
+        now_ms(),
+    )
+    .await
+    .unwrap();
+
+    let mut client = DriveControlRuntime::bind(
+        client_bound.native_endpoint.clone(),
+        BTreeSet::from([server_key.pubkey_bech32()]),
+        BTreeSet::new(),
+    )
+    .await
+    .unwrap();
+    let mut client_presence = client.subscribe_presence_changes();
+    let flap_counter = tokio::spawn(async move {
+        let mut changes = 0usize;
+        while client_presence.changed().await.is_ok() {
+            changes += 1;
+        }
+        changes
+    });
+
+    client
+        .send(
+            server_key.pubkey_bech32(),
+            DIRECT_ROOT_APP_TOPIC.to_string(),
+            b"queued-during-reset-storm".to_vec(),
+        )
+        .await
+        .unwrap();
+
+    // Simulate an unpatched remote peer that immediately RSTs every accepted stream.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    let mut accepted_and_aborted = 0usize;
+    while tokio::time::Instant::now() < deadline {
+        let now = now_ms();
+        let _ = tokio::time::timeout(
+            Duration::from_millis(20),
+            hostile_server.receive_report(now),
+        )
+        .await;
+        while let Some(id) = hostile_server.accept() {
+            accepted_and_aborted += 1;
+            hostile_server.abort(id).await.unwrap();
+        }
+        let _ = hostile_server.poll(now).await;
+    }
+
+    client.shutdown().await.unwrap();
+    drop(client);
+    let presence_changes = flap_counter.await.unwrap();
+    assert!(
+        accepted_and_aborted <= 5,
+        "client hammered resetting peer with {accepted_and_aborted} reconnects in 2s"
+    );
+    assert!(
+        presence_changes <= 10,
+        "client presence flapped {presence_changes} times in 2s against resetting peer"
+    );
+
+    drop(hostile_server);
+    server_bound.native_endpoint.shutdown().await.unwrap();
+    client_bound.native_endpoint.shutdown().await.unwrap();
+}
+
 pub(super) async fn connect_endpoint_pair(
     left: &BoundFipsEndpoint,
     left_key: &AppKey,

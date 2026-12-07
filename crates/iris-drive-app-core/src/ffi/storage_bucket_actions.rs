@@ -85,6 +85,10 @@ impl NativeAppRuntime {
     }
 }
 
+#[cfg_attr(
+    all(not(test), any(target_os = "ios", target_os = "android")),
+    allow(dead_code)
+)]
 pub(super) fn storage_buckets_ui(config_dir: &Path, visible_drive_bytes: u64) -> UiStorageBuckets {
     match storage_buckets_overview(config_dir, visible_drive_bytes) {
         Ok(overview) => UiStorageBuckets {

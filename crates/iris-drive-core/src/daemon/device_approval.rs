@@ -38,7 +38,7 @@ impl Daemon {
                 .map(Some);
         }
 
-        let merged = crate::primary_merged_root(&self.tree, &self.config).await?;
+        let (merged, expected_visible) = self.primary_merged_and_expected_visible().await?;
         if let Some(current) = drive.app_key_roots.get(&account.app_key_pubkey)
             && !current.local_only
         {
@@ -46,7 +46,7 @@ impl Daemon {
                 Cid::parse(&current.root_cid).map_err(|e| DaemonError::Store(e.to_string()))?;
             let current_visible =
                 crate::indexer::filter_ignored_entries_from_root(&self.tree, &current_cid).await?;
-            if current_visible == merged.root_cid
+            if current_visible == expected_visible
                 && current_root_observes_drive_roots(&self.tree, &current_cid, &account, &drive)
                     .await?
             {
@@ -57,5 +57,29 @@ impl Daemon {
         self.import_visible_root_for_drive(PRIMARY_DRIVE_ID, merged.root_cid)
             .await
             .map(Some)
+    }
+
+    pub(super) async fn primary_merged_and_expected_visible(
+        &self,
+    ) -> Result<(crate::projection::PrimaryMergedRoot, Cid), DaemonError> {
+        let view = Box::pin(crate::primary_merged_view(&self.tree, &self.config)).await?;
+        let merged = Box::pin(crate::primary_merged_root_from_view(
+            &self.tree,
+            &self.config,
+            &view,
+        ))
+        .await?;
+        let expected_visible = if view.shared_mounts.is_empty() {
+            merged.root_cid.clone()
+        } else {
+            Box::pin(crate::shared_content::strip_shared_mounts(
+                &self.tree,
+                merged.root_cid.clone(),
+                &view.shared_mounts,
+            ))
+            .await
+            .map_err(|error| DaemonError::Store(error.to_string()))?
+        };
+        Ok((merged, expected_visible))
     }
 }

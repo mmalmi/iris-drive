@@ -461,3 +461,46 @@ fn native_fips_status_test_value(
         "error": null,
     })
 }
+
+#[test]
+fn live_drive_root_download_signals_provider_only_on_new_root_or_fetched_blocks() {
+    use super::mobile_relay_interop::should_signal_provider_after_live_drive_root_download;
+    use iris_drive_core::NetworkSyncReport;
+    use iris_drive_core::blossom_sync::DownloadReport;
+
+    let already_local = NetworkSyncReport {
+        fips_download: Some(DownloadReport {
+            total_hashes: 10,
+            fetched: 0,
+            already_local: 10,
+        }),
+        ..NetworkSyncReport::default()
+    };
+    assert!(
+        !should_signal_provider_after_live_drive_root_download(false, &already_local),
+        "duplicate Current root with 0 fetched blocks must not signal provider refresh"
+    );
+    assert!(
+        should_signal_provider_after_live_drive_root_download(true, &already_local),
+        "newly applied root whose blocks are already local must still signal provider refresh"
+    );
+
+    let fetched_missing = NetworkSyncReport {
+        fips_download: Some(DownloadReport {
+            total_hashes: 10,
+            fetched: 2,
+            already_local: 8,
+        }),
+        ..NetworkSyncReport::default()
+    };
+    assert!(
+        should_signal_provider_after_live_drive_root_download(false, &fetched_missing),
+        "Current root that just fetched missing blocks must signal provider refresh"
+    );
+
+    let unavailable = NetworkSyncReport::default();
+    assert!(!should_signal_provider_after_live_drive_root_download(
+        true,
+        &unavailable
+    ));
+}

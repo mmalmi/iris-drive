@@ -1,10 +1,10 @@
 use std::collections::BTreeSet;
 
-use fips_core::FipsEndpoint;
 use fips_core::config::{ConnectPolicy, PeerAddress, PeerConfig as CoreFipsPeerConfig};
 use fips_core::discovery::nostr::{
     ADVERT_IDENTIFIER, ADVERT_KIND, ADVERT_VERSION, OverlayAdvert, OverlayTransportKind,
 };
+use fips_core::{FipsEndpoint, PeerIdentity};
 use hashtree_fips_transport::FipsPeerConfig;
 use nostr_sdk::nips::nip19::ToBech32;
 use nostr_sdk::{Event, PublicKey};
@@ -21,6 +21,7 @@ pub(super) struct FipsPeerConfigSnapshot {
     pub(super) application: Vec<FipsPeerConfig>,
     pub(super) routing: Vec<FipsPeerConfig>,
     pub(super) blob: Vec<FipsPeerConfig>,
+    pub(super) blob_identities: Vec<(String, PeerIdentity)>,
 }
 
 pub(super) fn fips_peer_config_snapshot(
@@ -32,11 +33,21 @@ pub(super) fn fips_peer_config_snapshot(
 ) -> FipsPeerConfigSnapshot {
     let mut seen = std::collections::HashSet::new();
     let mut blob_seen = std::collections::HashSet::new();
+    let blob = normalize_fips_peer_configs(local, blob_peers, &mut blob_seen);
+    let blob_identities = blob
+        .iter()
+        .filter_map(|peer| {
+            PeerIdentity::from_pubkey_str(&peer.npub)
+                .ok()
+                .map(|identity| (peer.npub.clone(), identity))
+        })
+        .collect();
     FipsPeerConfigSnapshot {
         local_inbound_capability,
         application: normalize_fips_peer_configs(local, application_peers, &mut seen),
         routing: normalize_fips_peer_configs(local, routing_peers, &mut seen),
-        blob: normalize_fips_peer_configs(local, blob_peers, &mut blob_seen),
+        blob,
+        blob_identities,
     }
 }
 

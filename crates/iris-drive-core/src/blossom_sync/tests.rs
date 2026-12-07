@@ -6,6 +6,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use crate::block_sync::collect_live_sync_hashes;
+
 use axum::body::Bytes;
 use axum::extract::{Path as AxumPath, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -358,13 +360,17 @@ async fn upload_tree_if_missing_skips_present_blocks_and_supports_sparse_local_s
     let server = MockBlossom::spawn(Duration::ZERO, true).await;
     let client = crate::blossom_sync_client(Keys::generate(), std::slice::from_ref(&server.url));
 
-    let initial = upload_tree_if_missing(&tree, &root1, &client).await.unwrap();
+    let initial = upload_tree_if_missing(&tree, &root1, &client)
+        .await
+        .unwrap();
     assert_eq!(initial.uploaded, initial.total_hashes);
     assert_eq!(initial.already_present, 0);
 
     // Second run with 1 modified file must use /upload/check and only PUT changed blocks.
     server.reset_counts();
-    let incr = upload_tree_if_missing(&tree, &root2, &client).await.unwrap();
+    let incr = upload_tree_if_missing(&tree, &root2, &client)
+        .await
+        .unwrap();
     let (checks, heads, puts, _, _) = server.counts();
     assert_eq!(checks, 1, "expected one batch /upload/check request");
     assert_eq!(heads, 0);
@@ -383,7 +389,9 @@ async fn upload_tree_if_missing_skips_present_blocks_and_supports_sparse_local_s
         .unwrap();
     assert!(store.delete(&leaf.hash).await.unwrap());
     server.reset_counts();
-    let sparse = upload_tree_if_missing(&tree, &root2, &client).await.unwrap();
+    let sparse = upload_tree_if_missing(&tree, &root2, &client)
+        .await
+        .unwrap();
     let (checks, heads, puts, _, _) = server.counts();
     assert_eq!(checks, 1);
     assert_eq!(heads, 0);
@@ -428,11 +436,15 @@ async fn upload_tree_if_missing_falls_back_to_head_checks_without_upload_check()
     let server = MockBlossom::spawn(Duration::ZERO, false).await;
     let client = crate::blossom_sync_client(Keys::generate(), std::slice::from_ref(&server.url));
 
-    let initial = upload_tree_if_missing(&tree, &root1, &client).await.unwrap();
+    let initial = upload_tree_if_missing(&tree, &root1, &client)
+        .await
+        .unwrap();
     assert_eq!(initial.uploaded, initial.total_hashes);
 
     server.reset_counts();
-    let second = upload_tree_if_missing(&tree, &root1, &client).await.unwrap();
+    let second = upload_tree_if_missing(&tree, &root1, &client)
+        .await
+        .unwrap();
     let (checks, heads, puts, _, _) = server.counts();
     assert_eq!(checks, 0);
     assert_eq!(heads, second.total_hashes);

@@ -3,22 +3,44 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
+use std::time::SystemTime;
 
-use iris_drive_core::AppConfig;
 #[cfg(any(test, target_os = "ios", target_os = "android"))]
 use iris_drive_core::paths::config_path_in;
+use iris_drive_core::paths::key_path_in;
+use iris_drive_core::{AppConfig, Profile, ProfileState};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct FileMetaStamp {
+    len: u64,
+    modified: Option<SystemTime>,
+    #[cfg(unix)]
+    ino: u64,
+    #[cfg(unix)]
+    ctime: i64,
+    #[cfg(unix)]
+    ctime_nsec: i64,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ConfigFileFingerprint {
-    len: u64,
-    modified: Option<std::time::SystemTime>,
+    config: Option<FileMetaStamp>,
+    roster_sidecar: Option<FileMetaStamp>,
+    guest_rooms: Option<FileMetaStamp>,
     content_hash: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ProfileKeyStamp {
+    key: Option<FileMetaStamp>,
 }
 
 #[derive(Clone)]
 pub(super) struct RuntimeConfigCacheEntry {
     fingerprint: ConfigFileFingerprint,
     pub(super) config: AppConfig,
+    loaded_profile_stamp: Option<ProfileKeyStamp>,
+    loaded_profile: Option<Result<ProfileState, String>>,
 }
 
 pub(super) static NATIVE_RUNTIME_CONFIG_CACHE: LazyLock<
@@ -73,10 +95,45 @@ pub(crate) fn load_native_runtime_config_cached(config_path: &Path) -> Result<Ap
             RuntimeConfigCacheEntry {
                 fingerprint,
                 config: config.clone(),
+                loaded_profile_stamp: None,
+                loaded_profile: None,
             },
         );
     }
     Ok(config)
+}
+
+/// Load `Profile` using the cached config entry so idle refreshes do not
+/// re-verify every Schnorr roster signature or re-decrypt NIP-44 device labels
+/// when `config.toml`, `profile-roster-events.json`, and `device.key` have not changed.
+pub(super) fn load_native_runtime_profile_cached(
+    config_dir: &Path,
+    raw_account: &ProfileState,
+) -> Result<ProfileState, String> {
+    let config_path = iris_drive_core::paths::config_path_in(config_dir);
+    let key_stamp = ProfileKeyStamp {
+        key: file_meta_stamp(&key_path_in(config_dir)).ok().flatten(),
+    };
+    if let Ok(cache) = NATIVE_RUNTIME_CONFIG_CACHE.lock()
+        && let Some(entry) = cache.get(&config_path)
+        && entry.loaded_profile_stamp.as_ref() == Some(&key_stamp)
+        && entry.config.profile.as_ref() == Some(raw_account)
+        && let Some(result) = entry.loaded_profile.as_ref()
+    {
+        return result.clone();
+    }
+
+    let loaded = Profile::load(raw_account.clone(), config_dir)
+        .map(|profile| profile.state)
+        .map_err(|error| error.to_string());
+    if let Ok(mut cache) = NATIVE_RUNTIME_CONFIG_CACHE.lock()
+        && let Some(entry) = cache.get_mut(&config_path)
+        && entry.config.profile.as_ref() == Some(raw_account)
+    {
+        entry.loaded_profile_stamp = Some(key_stamp);
+        entry.loaded_profile = Some(loaded.clone());
+    }
+    loaded
 }
 
 #[cfg(all(not(test), target_os = "android"))]
@@ -86,20 +143,44 @@ pub(crate) fn invalidate_native_runtime_config_cache(config_path: &Path) {
     }
 }
 
-fn config_file_fingerprint(path: &Path) -> std::io::Result<ConfigFileFingerprint> {
+fn file_meta_stamp(path: &Path) -> std::io::Result<Option<FileMetaStamp>> {
     match std::fs::metadata(path) {
-        Ok(metadata) => Ok(ConfigFileFingerprint {
-            len: metadata.len(),
-            modified: metadata.modified().ok(),
-            content_hash: Some(config_file_content_hash(path)?),
-        }),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(ConfigFileFingerprint {
-            len: 0,
-            modified: None,
-            content_hash: None,
-        }),
+        Ok(metadata) => {
+            #[cfg(unix)]
+            use std::os::unix::fs::MetadataExt;
+            Ok(Some(FileMetaStamp {
+                len: metadata.len(),
+                modified: metadata.modified().ok(),
+                #[cfg(unix)]
+                ino: metadata.ino(),
+                #[cfg(unix)]
+                ctime: metadata.ctime(),
+                #[cfg(unix)]
+                ctime_nsec: metadata.ctime_nsec(),
+            }))
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error),
     }
+}
+
+fn config_file_fingerprint(path: &Path) -> std::io::Result<ConfigFileFingerprint> {
+    let config = file_meta_stamp(path)?;
+    let parent = path.parent().unwrap_or_else(|| Path::new("."));
+    let sidecar_path = parent.join("profile-roster-events.json");
+    let roster_sidecar = file_meta_stamp(&sidecar_path)?;
+    let guest_rooms = file_meta_stamp(&parent.join("guest-rooms"))?;
+    let content_hash = if config.is_some() {
+        Some(config_file_content_hash(path)?)
+    } else {
+        None
+    };
+    Ok(ConfigFileFingerprint {
+        config,
+        roster_sidecar,
+        guest_rooms,
+        content_hash,
+    })
 }
 
 fn config_file_content_hash(path: &Path) -> std::io::Result<u64> {
