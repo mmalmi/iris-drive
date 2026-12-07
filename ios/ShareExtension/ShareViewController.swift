@@ -144,15 +144,9 @@ final class ShareViewController: UIViewController {
                 }
             }
         }, sync: {
-            switch upload.publish(in: FileProviderStorage.baseDirectory.path) {
-            case .complete: return nil
-            case .paused: return "Saved on this iPhone. Sync is paused."
-            case .waitingForWiFi where backgroundScheduled: return "Saved on this iPhone. Waiting for Wi-Fi."
-            default: break
-            }
-            return backgroundScheduled
-                ? "Saved on this iPhone. Waiting to sync."
-                : "Saved on this iPhone. Open Iris Drive to finish syncing."
+            let status = upload.publish(in: FileProviderStorage.baseDirectory.path)
+            let canSyncInBackground = backgroundScheduled || IrisDriveShareUpload.backgroundSyncScheduled
+            return IrisDriveShareUpload.pendingStatusMessage(for: status, backgroundScheduled: canSyncInBackground)
         }, done: { [weak self] in
             self?.complete()
         })

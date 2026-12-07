@@ -806,14 +806,17 @@ final class IrisDriveMobileModel: ObservableObject {
         let request = BGAppRefreshTaskRequest(identifier: IrisDriveBackgroundSyncTask.identifier)
         request.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: IrisDriveBackgroundSyncTask.identifier)
-        do { try BGTaskScheduler.shared.submit(request) }
-        catch { NSLog("Iris Drive background sync scheduling failed: \(error)") }
+        do { try BGTaskScheduler.shared.submit(request); IrisDriveShareUpload.backgroundSyncScheduled = true }
+        catch { IrisDriveShareUpload.backgroundSyncScheduled = false; NSLog("Iris Drive background sync scheduling failed: \(error)") }
     }
 
-    func cancelBackgroundSync() { BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: IrisDriveBackgroundSyncTask.identifier) }
+    func cancelBackgroundSync() {
+        BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: IrisDriveBackgroundSyncTask.identifier); IrisDriveShareUpload.backgroundSyncScheduled = false
+    }
 
     func performBackgroundSyncTask() async {
         await syncOnceIfRunning()
+        if !Task.isCancelled { await IrisDriveShareUpload.drainInBackground(directory: sharedContainerPath) }
         if !Task.isCancelled { await photoBackup.backgroundRefresh() }
         scheduleBackgroundSyncIfNeeded()
     }

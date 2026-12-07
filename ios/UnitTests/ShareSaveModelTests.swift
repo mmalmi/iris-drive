@@ -228,6 +228,30 @@ final class ShareSaveModelTests: XCTestCase {
         await fulfillment(of: [closed], timeout: 1.1)
         XCTAssertEqual(model.phase, .saved(pending))
     }
+
+    func testPendingStatusMessageUsesBackgroundSyncAvailability() {
+        XCTAssertNil(IrisDriveShareUpload.pendingStatusMessage(for: .complete, backgroundScheduled: false))
+        XCTAssertEqual(
+            IrisDriveShareUpload.pendingStatusMessage(for: .paused, backgroundScheduled: false),
+            "Saved on this iPhone. Sync is paused."
+        )
+        XCTAssertEqual(
+            IrisDriveShareUpload.pendingStatusMessage(for: .waitingForWiFi, backgroundScheduled: true),
+            "Saved on this iPhone. Waiting for Wi-Fi."
+        )
+        XCTAssertEqual(
+            IrisDriveShareUpload.pendingStatusMessage(for: .pending, backgroundScheduled: true),
+            "Saved on this iPhone. Waiting to sync."
+        )
+        XCTAssertEqual(
+            IrisDriveShareUpload.pendingStatusMessage(for: .waitingForWiFi, backgroundScheduled: false),
+            "Saved on this iPhone. Open Iris Drive to finish syncing."
+        )
+        XCTAssertEqual(
+            IrisDriveShareUpload.pendingStatusMessage(for: .pending, backgroundScheduled: false),
+            "Saved on this iPhone. Open Iris Drive to finish syncing."
+        )
+    }
 }
 
 private final class Recorder: @unchecked Sendable {

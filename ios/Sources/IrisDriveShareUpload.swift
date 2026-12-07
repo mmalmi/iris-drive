@@ -36,6 +36,47 @@ final class IrisDriveShareUpload: @unchecked Sendable {
         set { groupDefaults?.set(newValue, forKey: "syncOverCellular") }
     }
 
+    static var backgroundSyncScheduled: Bool {
+        get { groupDefaults?.bool(forKey: "backgroundSyncScheduled") ?? false }
+        set { groupDefaults?.set(newValue, forKey: "backgroundSyncScheduled") }
+    }
+
+    static func drainInBackground(directory: String) async {
+        let upload = IrisDriveShareUpload()
+        let status = await withTaskCancellationHandler {
+            await Task.detached(priority: .utility) {
+                if upload.publish(in: directory, allowNetwork: false) == .pending {
+                    do { try IrisDriveShareUpload.schedule() }
+                    catch { NSLog("Iris Drive could not schedule shared upload: %@", error.localizedDescription) }
+                }
+                return upload.publish(in: directory)
+            }.value
+        } onCancel: {
+            upload.cancel()
+        }
+        if status == .pending || status == .waitingForWiFi {
+            do { try IrisDriveShareUpload.schedule() }
+            catch { NSLog("Iris Drive could not reschedule shared upload: %@", error.localizedDescription) }
+        }
+    }
+
+    static func pendingStatusMessage(for status: Status, backgroundScheduled: Bool) -> String? {
+        switch status {
+        case .complete:
+            return nil
+        case .paused:
+            return "Saved on this iPhone. Sync is paused."
+        case .waitingForWiFi:
+            return backgroundScheduled
+                ? "Saved on this iPhone. Waiting for Wi-Fi."
+                : "Saved on this iPhone. Open Iris Drive to finish syncing."
+        case .pending:
+            return backgroundScheduled
+                ? "Saved on this iPhone. Waiting to sync."
+                : "Saved on this iPhone. Open Iris Drive to finish syncing."
+        }
+    }
+
     private static var groupDefaults: UserDefaults? {
         guard let group = Bundle.main.object(forInfoDictionaryKey: "IrisDriveAppGroupIdentifier") as? String else { return nil }
         return UserDefaults(suiteName: group)
