@@ -2151,6 +2151,7 @@ async fn run_connected_app_key_exchange(
         config_dir,
         &relay_client,
         sync,
+        &mut direct_roots,
         &mut sent_requests,
         &mut sent_rosters,
         &mut published_roster_op_ids,
@@ -2194,6 +2195,7 @@ async fn run_connected_app_key_exchange(
                     config_dir,
                     &relay_client,
                     sync,
+                    &mut direct_roots,
                     &mut sent_requests,
                     &mut sent_rosters,
                     &mut published_roster_op_ids,
@@ -2362,6 +2364,7 @@ async fn drive_app_key_link_exchange_tick(
     config_dir: &Path,
     relay_client: &nostr_sdk::Client,
     sync: &iris_drive_core::FsFipsBlockSync,
+    direct_roots: &mut iris_drive_core::DirectRootExchange,
     sent_requests: &mut BTreeMap<String, SentAppKeyLinkRequest>,
     sent_rosters: &mut BTreeMap<String, std::time::Instant>,
     published_roster_op_ids: &mut BTreeSet<String>,
@@ -2389,10 +2392,8 @@ async fn drive_app_key_link_exchange_tick(
                 .await;
         }
         send_native_pending_app_key_link_request(sync, state, sent_requests).await?;
-        // Publish the uploaded, newly wrapped root before any relay or FIPS approval receipt.
-        publish_native_profile_roster_ops(config_dir, relay_client, state, published_roster_op_ids)
-            .await?;
-        let roster_result = send_native_authorized_app_key_link_rosters(
+        // Deliver direct FIPS approval + roots first so online peers never wait on Blossom/relay I/O.
+        let roster_result = mobile_relay_interop::send_native_authorized_app_key_link_rosters(
             config_dir,
             sync,
             state,
@@ -2400,9 +2401,22 @@ async fn drive_app_key_link_exchange_tick(
             acked_rosters,
         )
         .await;
+        if matches!(roster_result, Ok(true))
+            && let Err(error) = direct_roots.announce_current_state(config_dir, sync).await
+        {
+            tracing::warn!(error = %error, "native direct-root FIPS announce after approval failed");
+        }
+        let relay_result = publish_native_profile_roster_ops(
+            config_dir,
+            relay_client,
+            state,
+            published_roster_op_ids,
+        )
+        .await;
         let approval_ack_result =
             send_native_device_approval_applied_ack(config_dir, relay_client, sync).await;
         roster_result?;
+        relay_result?;
         let approval_ack_delivered = approval_ack_result?;
         Ok(approval_ack_delivered)
     }
@@ -2489,89 +2503,6 @@ async fn send_native_pending_app_key_link_request(
             requested_at = pending.requested_at,
             "native app-key-link request is available as a request link"
         ),
-    }
-    Ok(())
-}
-
-#[cfg(all(not(test), any(target_os = "ios", target_os = "android")))]
-async fn send_native_authorized_app_key_link_rosters(
-    _config_dir: &Path,
-    sync: &iris_drive_core::FsFipsBlockSync,
-    state: &iris_drive_core::ProfileState,
-    sent_rosters: &mut BTreeMap<String, std::time::Instant>,
-    acked_rosters: &BTreeSet<String>,
-) -> Result<(), String> {
-    if !state.can_admin_profile() {
-        return Ok(());
-    }
-    let Some(app_keys) = state.current_app_keys_projection() else {
-        return Ok(());
-    };
-    if !app_keys.contains(&state.app_key_pubkey) {
-        return Ok(());
-    }
-
-    let now = std::time::Instant::now();
-    let due_devices = app_key_link_roster_recipients(state)
-        .into_iter()
-        .filter(|recipient| {
-            if acked_rosters.contains(&recipient.roster_fingerprint) {
-                return false;
-            }
-            !sent_rosters
-                .get(&recipient.roster_fingerprint)
-                .is_some_and(|last_sent| {
-                    now.duration_since(*last_sent)
-                        < std::time::Duration::from_secs(APP_KEY_LINK_ROSTER_RETRY_SECS)
-                })
-        })
-        .collect::<Vec<_>>();
-    if due_devices.is_empty() {
-        return Ok(());
-    }
-
-    let Some(frame) = app_key_link_roster_frame(state, unix_now_seconds()) else {
-        return Ok(());
-    };
-    let bytes = serde_json::to_vec(&frame)
-        .map_err(|error| format!("encoding app-key link roster: {error}"))?;
-    for recipient in due_devices {
-        let recipient_npub = pubkey_npub(&recipient.app_key_pubkey);
-        for receipt in state
-            .pending_device_approval_receipts
-            .iter()
-            .filter(|receipt| receipt.device_app_key_pubkey == recipient.app_key_pubkey)
-        {
-            sync.send_app_message(
-                &recipient_npub,
-                APP_KEY_APPROVAL_RECEIPT_APP_TOPIC,
-                receipt.event_json.as_bytes().to_vec(),
-            )
-            .await
-            .map_err(|error| format!("sending device approval receipt over FIPS: {error}"))?;
-        }
-        match sync
-            .send_app_message(
-                &recipient_npub,
-                APP_KEY_LINK_ROSTER_APP_TOPIC,
-                bytes.clone(),
-            )
-            .await
-        {
-            Ok(()) => {
-                sent_rosters.insert(recipient.roster_fingerprint, now);
-                tracing::debug!(
-                    recipient_npub,
-                    dck_generation = app_keys.dck_generation,
-                    "sent native app-key-link roster over FIPS"
-                );
-            }
-            Err(error) => tracing::warn!(
-                recipient_npub,
-                error = %error,
-                "sending native app-key-link roster over FIPS failed"
-            ),
-        }
     }
     Ok(())
 }

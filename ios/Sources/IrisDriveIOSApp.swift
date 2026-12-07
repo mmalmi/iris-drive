@@ -56,6 +56,11 @@ struct IrisDriveIOSApp: App {
                 .onOpenURL { url in
                     model.handle(url: url)
                 }
+                .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+                    if let url = activity.webpageURL {
+                        model.handle(url: url)
+                    }
+                }
         }
         .backgroundTask(.appRefresh(IrisDriveBackgroundSyncTask.identifier)) {
             await model.performBackgroundSyncTask()

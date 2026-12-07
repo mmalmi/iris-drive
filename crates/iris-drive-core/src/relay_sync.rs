@@ -28,23 +28,20 @@ use crate::app_keys::{AppKeysProjection, ApplyDecision};
 use crate::calendar::CALENDAR_TREE_NAME;
 use crate::config::{AppConfig, AppKeyRootRef, Drive, DriveRole};
 use crate::nostr_events::{
-    KIND_DRIVE_ROOT, KIND_HASHTREE_ROOT, build_drive_root_publish_event,
-    build_private_hashtree_root_event, drive_root_d_tag, parse_drive_root_event_preview,
+    KIND_DRIVE_ROOT, KIND_HASHTREE_ROOT, drive_root_d_tag, parse_drive_root_event_preview,
 };
 use crate::nostr_identity::{
     NOSTR_IDENTITY_DEVICE_APPROVAL_APPLIED_ACK_TYPE, NOSTR_IDENTITY_DEVICE_APPROVAL_RECEIPT_TYPE,
-    parse_nostr_identity_device_approval_applied_ack_event,
     parse_nostr_identity_device_approval_receipt_roster_op,
 };
-use crate::profile::{PendingDeviceApprovalReceipt, app_keys_from_profile_projection};
+use crate::profile::app_keys_from_profile_projection;
 pub use crate::relay_filters::{
     device_approval_receipt_filter, subscription_filters, subscription_filters_for_shared_roots,
 };
 use crate::relay_filters::{nostr_identity_roster_op_filter, share_access_snapshot_filter};
 use crate::{
-    NostrIdentityId, SignedNostrIdentityRosterOp, SignedShareAccessSnapshot,
-    parse_nostr_identity_roster_op_event, parse_share_access_snapshot_event,
-    project_nostr_identity_roster,
+    NostrIdentityId, SignedNostrIdentityRosterOp, parse_nostr_identity_roster_op_event,
+    parse_share_access_snapshot_event, project_nostr_identity_roster,
 };
 
 pub const RELAY_SYNC_EVENT_CACHE_LIMIT: usize = 4096;
@@ -186,6 +183,15 @@ mod approval_roster_backfill;
 pub use approval_roster_backfill::{
     DEVICE_APPROVAL_ROSTER_BACKFILL_TIMEOUT, apply_device_approval_roster_backfill_events,
     backfill_device_approval_roster,
+};
+
+#[path = "relay_sync/publish.rs"]
+mod publish;
+pub use publish::{
+    fetch_nostr_identity_roster_ops, publish_device_approval_applied_ack,
+    publish_device_approval_receipt, publish_drive_root, publish_files_root,
+    publish_nostr_identity_roster_ops, publish_pending_device_approval_receipt,
+    publish_prebuilt_drive_root, publish_share_access_snapshot,
 };
 
 #[path = "relay_sync/restore_candidates.rs"]
@@ -750,225 +756,6 @@ pub async fn shutdown_client_for_process_exit(client: Client) {
     std::mem::forget(client);
 }
 
-/// Publish the signed `NostrIdentity` roster op log.
-pub async fn publish_nostr_identity_roster_ops(
-    client: &Client,
-    ops: &[SignedNostrIdentityRosterOp],
-) -> Result<Vec<nostr_sdk::EventId>, RelayError> {
-    let mut event_ids = Vec::with_capacity(ops.len());
-    for op in ops {
-        let event = Event::from_json(&op.event_json)
-            .map_err(|e| RelayError::Client(format!("profile roster op JSON: {e}")))?;
-        let parsed = parse_nostr_identity_roster_op_event(&event)?;
-        if parsed.op_id != op.op_id {
-            return Err(RelayError::Client(format!(
-                "profile roster op id mismatch: stored {}, parsed {}",
-                op.op_id, parsed.op_id
-            )));
-        }
-        let output = client
-            .send_event(&event)
-            .await
-            .map_err(|e| RelayError::Client(e.to_string()))?;
-        if output.success.is_empty() {
-            let failed = output
-                .failed
-                .values()
-                .cloned()
-                .collect::<Vec<_>>()
-                .join("; ");
-            return Err(RelayError::Client(format!(
-                "publishing profile roster op was not accepted by any relay{}",
-                if failed.is_empty() {
-                    String::new()
-                } else {
-                    format!(": {failed}")
-                }
-            )));
-        }
-        event_ids.push(*output.id());
-    }
-    Ok(event_ids)
-}
-
-pub async fn publish_device_approval_receipt(
-    client: &Client,
-    state: &crate::ProfileState,
-    pending: &PendingDeviceApprovalReceipt,
-) -> Result<Vec<nostr_sdk::EventId>, RelayError> {
-    let mut event_ids =
-        publish_nostr_identity_roster_ops(client, &state.profile_roster_ops).await?;
-    event_ids.push(publish_pending_device_approval_receipt(client, pending).await?);
-    Ok(event_ids)
-}
-
-/// Publish only the encrypted approval receipt event.
-///
-/// Callers using this lower-level operation must first publish the roster op
-/// that authorizes the device and any current Drive-root envelope the newly
-/// approved `AppKey` needs. [`publish_device_approval_receipt`] remains the
-/// convenient roster-plus-receipt operation for flows without a root handoff.
-pub async fn publish_pending_device_approval_receipt(
-    client: &Client,
-    pending: &PendingDeviceApprovalReceipt,
-) -> Result<nostr_sdk::EventId, RelayError> {
-    let receipt = Event::from_json(&pending.event_json)
-        .map_err(|error| RelayError::Client(format!("device approval receipt JSON: {error}")))?;
-    if !is_device_approval_receipt_event(&receipt) {
-        return Err(RelayError::Client(
-            "pending device approval receipt has the wrong event coordinate".to_string(),
-        ));
-    }
-    let output = client
-        .send_event(&receipt)
-        .await
-        .map_err(|error| RelayError::Client(error.to_string()))?;
-    if output.success.is_empty() {
-        let failed = output
-            .failed
-            .values()
-            .cloned()
-            .collect::<Vec<_>>()
-            .join("; ");
-        return Err(RelayError::Client(format!(
-            "publishing device approval receipt was not accepted by any relay{}",
-            if failed.is_empty() {
-                String::new()
-            } else {
-                format!(": {failed}")
-            }
-        )));
-    }
-    Ok(*output.id())
-}
-
-pub async fn publish_device_approval_applied_ack(
-    client: &Client,
-    event: &Event,
-) -> Result<nostr_sdk::EventId, RelayError> {
-    parse_nostr_identity_device_approval_applied_ack_event(event)?;
-    let output = client
-        .send_event(event)
-        .await
-        .map_err(|error| RelayError::Client(error.to_string()))?;
-    if output.success.is_empty() {
-        let failed = output
-            .failed
-            .values()
-            .cloned()
-            .collect::<Vec<_>>()
-            .join("; ");
-        return Err(RelayError::Client(format!(
-            "publishing device approval applied ACK was not accepted by any relay{}",
-            if failed.is_empty() {
-                String::new()
-            } else {
-                format!(": {failed}")
-            }
-        )));
-    }
-    Ok(*output.id())
-}
-
-/// Publish a signed canonical share access snapshot.
-pub async fn publish_share_access_snapshot(
-    client: &Client,
-    snapshot: &SignedShareAccessSnapshot,
-) -> Result<nostr_sdk::EventId, RelayError> {
-    let event = Event::from_json(&snapshot.event_json)
-        .map_err(|e| RelayError::Client(format!("share access snapshot JSON: {e}")))?;
-    let parsed = parse_share_access_snapshot_event(&event)?;
-    if parsed.snapshot_id != snapshot.snapshot_id {
-        return Err(RelayError::Client(format!(
-            "share access snapshot id mismatch: stored {}, parsed {}",
-            snapshot.snapshot_id, parsed.snapshot_id
-        )));
-    }
-    let output = client
-        .send_event(&event)
-        .await
-        .map_err(|e| RelayError::Client(e.to_string()))?;
-    if output.success.is_empty() {
-        return Err(RelayError::Client(
-            "No relay accepted the sharing permissions".into(),
-        ));
-    }
-    Ok(*output.id())
-}
-
-/// Publish a signed drive-root event for this device's current root.
-pub async fn publish_drive_root(
-    config_dir: &std::path::Path,
-    client: &Client,
-    device_keys: &Keys,
-    root_scope_id: &str,
-    drive_id: &str,
-    root: &AppKeyRootRef,
-    authorized_app_key_pubkeys: &[String],
-) -> Result<nostr_sdk::EventId, RelayError> {
-    let event = build_drive_root_publish_event(
-        config_dir,
-        device_keys,
-        root_scope_id,
-        drive_id,
-        root,
-        authorized_app_key_pubkeys,
-    )?;
-    publish_prebuilt_drive_root(client, &event).await
-}
-
-/// Publish an already signed Drive-root event.
-///
-/// Preparing the event separately lets a local config transaction serialize
-/// replaceable-event timestamps without holding its lock across relay I/O.
-pub async fn publish_prebuilt_drive_root(
-    client: &Client,
-    event: &Event,
-) -> Result<nostr_sdk::EventId, RelayError> {
-    parse_drive_root_event_preview(event)?;
-    let output = client
-        .send_event(event)
-        .await
-        .map_err(|e| RelayError::Client(e.to_string()))?;
-    if output.success.is_empty() {
-        let failed = output
-            .failed
-            .values()
-            .cloned()
-            .collect::<Vec<_>>()
-            .join("; ");
-        return Err(RelayError::Client(format!(
-            "publishing Drive root was not accepted by any relay{}",
-            if failed.is_empty() {
-                String::new()
-            } else {
-                format!(": {failed}")
-            }
-        )));
-    }
-    Ok(*output.id())
-}
-
-/// Publish the current-AppKey private drive.iris.to-compatible mutable tree root.
-pub async fn publish_files_root(
-    client: &Client,
-    app_key: &Keys,
-    tree_name: &str,
-    root: &AppKeyRootRef,
-) -> Result<nostr_sdk::EventId, RelayError> {
-    let event = build_private_hashtree_root_event(app_key, tree_name, root)?;
-    let output = client
-        .send_event(&event)
-        .await
-        .map_err(|e| RelayError::Client(e.to_string()))?;
-    if crate::calendar::replica_writer(tree_name).is_some() && output.success.is_empty() {
-        return Err(RelayError::Client(
-            "no relay accepted the Calendar replica root".into(),
-        ));
-    }
-    Ok(*output.id())
-}
-
 pub(crate) async fn fetch_events(
     client: &Client,
     filters: Vec<Filter>,
@@ -1040,27 +827,6 @@ pub(crate) async fn fetch_calendar_roots(
             .then_with(|| left.id.cmp(&right.id))
     });
     Ok(roots)
-}
-
-/// Fetch all visible `NostrIdentity` roster ops for a profile.
-pub async fn fetch_nostr_identity_roster_ops(
-    client: &Client,
-    profile_id: NostrIdentityId,
-    timeout: Duration,
-) -> Result<Vec<Event>, RelayError> {
-    let events = fetch_events(
-        client,
-        vec![nostr_identity_roster_op_filter(profile_id)],
-        timeout,
-    )
-    .await?;
-    Ok(events
-        .into_iter()
-        .filter(|event| {
-            parse_nostr_identity_roster_op_event(event)
-                .is_ok_and(|op| op.content.profile_id == profile_id)
-        })
-        .collect())
 }
 
 #[derive(Debug, Default)]

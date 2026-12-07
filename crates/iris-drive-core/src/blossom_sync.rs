@@ -151,6 +151,119 @@ where
     Ok(report)
 }
 
+/// Walk the local tree rooted at `root` and upload only live-sync blocks not
+/// already present on a configured Blossom write server.
+///
+/// Unlike [`upload_tree`], which re-submits every block to claim retention
+/// under a backup identity, this avoids re-uploading unchanged blobs during
+/// device-approval handoffs and allows sparse devices to hand off trees whose
+/// uncached leaf blobs are already hosted on Blossom.
+pub async fn upload_tree_if_missing<S>(
+    tree: &HashTree<S>,
+    root: &Cid,
+    client: &BlossomClient,
+) -> Result<UploadReport, BlossomSyncError>
+where
+    S: Store + Send + Sync + 'static,
+{
+    let write_servers = client.write_servers();
+    if write_servers.is_empty() {
+        return Err(BlossomSyncError::NoServers);
+    }
+    let hashes: HashSet<Hash> =
+        collect_live_sync_hashes_without_leaf_reads(tree, root, LIVE_SYNC_BLOCK_CONCURRENCY)
+            .await?;
+    let mut report = UploadReport {
+        total_hashes: hashes.len(),
+        ..Default::default()
+    };
+    if hashes.is_empty() {
+        return Ok(report);
+    }
+
+    let mut missing: Vec<(Hash, String)> = hashes
+        .into_iter()
+        .map(|hash| (hash, to_hex(&hash)))
+        .collect();
+    let mut head_fallback_servers = Vec::new();
+    for server in write_servers {
+        if missing.is_empty() {
+            break;
+        }
+        let query: Vec<String> = missing.iter().map(|(_, hex)| hex.clone()).collect();
+        if let Some(present) = client.check_uploads_on_server(&query, server).await {
+            let before = missing.len();
+            missing.retain(|(_, hex)| !present.contains(hex));
+            report.already_present += before - missing.len();
+        } else {
+            head_fallback_servers.push(server);
+        }
+    }
+
+    if !missing.is_empty() && !head_fallback_servers.is_empty() {
+        let mut to_upload = Vec::new();
+        let mut probes = stream::iter(missing)
+            .map(|(hash, hex)| {
+                let servers = &head_fallback_servers;
+                async move {
+                    for server in servers {
+                        if client.check_on_server(&hex, server).await == BlobAvailability::Present {
+                            return (hash, true);
+                        }
+                    }
+                    (hash, false)
+                }
+            })
+            .buffer_unordered(LIVE_SYNC_BLOCK_CONCURRENCY * 2);
+        while let Some((hash, present)) = probes.next().await {
+            if present {
+                report.already_present += 1;
+            } else {
+                to_upload.push(hash);
+            }
+        }
+        missing = to_upload
+            .into_iter()
+            .map(|hash| (hash, String::new()))
+            .collect();
+    }
+
+    if missing.is_empty() {
+        return Ok(report);
+    }
+
+    let store = &tree.get_store();
+    let mut uploads = stream::iter(missing.into_iter().map(|(hash, _)| hash))
+        .map(|hash| async move {
+            let bytes = store
+                .get(&hash)
+                .await
+                .map_err(|e| BlossomSyncError::LocalStore(e.to_string()))?
+                .ok_or_else(|| BlossomSyncError::MissingLocally(to_hex(&hash)))?;
+            let mut failure = BlossomSyncError::NoServers;
+            for server in write_servers {
+                match client
+                    .upload_to_any_selected_server(&bytes, std::slice::from_ref(server))
+                    .await
+                {
+                    Ok((_, uploaded)) => return Ok(uploaded),
+                    Err(error) => failure = BlossomSyncError::Blossom(error.to_string()),
+                }
+            }
+            Err(failure)
+        })
+        .buffer_unordered(LIVE_SYNC_BLOCK_CONCURRENCY);
+
+    while let Some(uploaded) = uploads.try_next().await? {
+        if uploaded {
+            report.uploaded += 1;
+        } else {
+            report.already_present += 1;
+        }
+    }
+    Ok(report)
+}
+
 /// Check one Blossom server for a deterministic sample of live-sync blocks.
 ///
 /// The storage check uses sampled `HEAD` requests for coverage. If a sampled

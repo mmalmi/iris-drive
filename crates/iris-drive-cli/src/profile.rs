@@ -848,38 +848,58 @@ pub(crate) async fn send_authorized_app_key_link_rosters(
         sync.refresh_authorized_peers_from_config_dir(config_dir)
             .await;
         let mut recipients = Vec::with_capacity(due_devices.len());
+        let mut last_error: Option<anyhow::Error> = None;
         for recipient in due_devices {
             let recipient_npub = pubkey_npub(&recipient.app_key_pubkey);
+            let mut recipient_failed = false;
             for (_, receipt) in fips_receipts
                 .iter()
                 .filter(|(_, receipt)| receipt.device_app_key_pubkey == recipient.app_key_pubkey)
             {
-                sync.send_app_message(
+                if let Err(error) = sync
+                    .send_app_message(
+                        &recipient_npub,
+                        APP_KEY_APPROVAL_RECEIPT_APP_TOPIC,
+                        receipt.event_json.as_bytes().to_vec(),
+                    )
+                    .await
+                    .context("sending approval receipt over FIPS")
+                {
+                    recipient_failed = true;
+                    last_error = Some(error);
+                }
+            }
+            match sync
+                .send_app_message(
                     &recipient_npub,
-                    APP_KEY_APPROVAL_RECEIPT_APP_TOPIC,
-                    receipt.event_json.as_bytes().to_vec(),
+                    APP_KEY_LINK_ROSTER_APP_TOPIC,
+                    frame_bytes.clone(),
                 )
                 .await
-                .context("sending approval receipt over FIPS")?;
+                .context("sending approval roster over FIPS")
+            {
+                Ok(()) => {
+                    if !recipient_failed {
+                        let attempts = sent_cache
+                            .get(&recipient.roster_fingerprint)
+                            .map_or(1, |sent| sent.attempts.saturating_add(1));
+                        sent_cache.insert(
+                            recipient.roster_fingerprint.clone(),
+                            SentAppKeyLinkRoster {
+                                last_sent: now,
+                                attempts,
+                            },
+                        );
+                    }
+                    recipients.push(recipient_npub);
+                }
+                Err(error) => last_error = Some(error),
             }
-            sync.send_app_message(
-                &recipient_npub,
-                APP_KEY_LINK_ROSTER_APP_TOPIC,
-                frame_bytes.clone(),
-            )
-            .await
-            .context("sending approval roster over FIPS")?;
-            let attempts = sent_cache
-                .get(&recipient.roster_fingerprint)
-                .map_or(1, |sent| sent.attempts.saturating_add(1));
-            sent_cache.insert(
-                recipient.roster_fingerprint.clone(),
-                SentAppKeyLinkRoster {
-                    last_sent: now,
-                    attempts,
-                },
-            );
-            recipients.push(recipient_npub);
+        }
+        if recipients.is_empty()
+            && let Some(error) = last_error
+        {
+            return Err(error);
         }
         Ok::<_, anyhow::Error>(recipients)
     });
@@ -1201,17 +1221,16 @@ async fn handle_app_key_link_roster_app_message(
     if changed {
         let authorization_state = authorization_state_label(state);
         config.save(config_path_in(config_dir))?;
-        println!(
-            "{}",
-            json!({
-                "event": "app_key_link_roster_received",
-                "topic": APP_KEY_LINK_ROSTER_APP_TOPIC,
-                "peer": message.peer_id,
-                "admin_app_key_npub": pubkey_npub(&admin_app_key_hex),
-                "authorization_state": authorization_state,
-                "apply_decision": format!("{outcome:?}").to_ascii_lowercase(),
-            })
-        );
+        let payload = json!({
+            "event": "app_key_link_roster_received",
+            "topic": APP_KEY_LINK_ROSTER_APP_TOPIC,
+            "peer": message.peer_id,
+            "admin_app_key_npub": pubkey_npub(&admin_app_key_hex),
+            "authorization_state": authorization_state,
+            "apply_decision": format!("{outcome:?}").to_ascii_lowercase(),
+        });
+        crate::status::write_daemon_status(config_dir, payload.clone());
+        println!("{payload}");
     }
     drop(config_lock);
     if changed && let Some(sync) = fips_blocks {

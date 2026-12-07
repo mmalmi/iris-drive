@@ -36,22 +36,13 @@ private func currentFileProviderRegistrationIdentity() -> String {
 
 private func currentFileProviderProfileRegistrationIdentity() -> String {
     let status = IrisDriveStatus.shared
-    guard status.setupComplete else {
-        return ""
-    }
-
-    let appKey = (status.currentAppKeyNpub ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-    let device = (status.deviceNpub ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-    if !appKey.isEmpty && !device.isEmpty {
-        return "\(appKey):\(device)"
-    }
-
-    let configDirectory = (status.configDirectory ?? "")
-        .trimmingCharacters(in: .whitespacesAndNewlines)
-    if !configDirectory.isEmpty {
-        return "config:\(configDirectory)"
-    }
-    return ""
+    return IrisDriveFileProviderLifecycle.registrationProfileIdentity(
+        setupComplete: status.setupComplete,
+        profileId: status.profileId,
+        appKeyNpub: status.currentAppKeyNpub,
+        deviceNpub: status.deviceNpub,
+        configDirectory: status.configDirectory
+    )
 }
 
 private func currentFileProviderAppRegistrationIdentity() -> String {
@@ -68,14 +59,16 @@ private func currentFileProviderAppRegistrationIdentity() -> String {
     return "app:\(bundleIdentifier):\(version):\(build):\(appURL.path):provider:\(providerPath)"
 }
 
+func storedFileProviderRegistrationIdentity() -> String? {
+    UserDefaults.standard.string(forKey: irisDriveFileProviderRegistrationIdentityKey)
+}
+
 func fileProviderRegistrationIdentityIsCurrent() -> Bool {
     let identity = currentFileProviderRegistrationIdentity()
     guard !identity.isEmpty else {
         return false
     }
-    return UserDefaults.standard.string(
-        forKey: irisDriveFileProviderRegistrationIdentityKey
-    ) == identity
+    return storedFileProviderRegistrationIdentity() == identity
 }
 
 private func markFileProviderRegistrationCurrent(_ identity: String) {
@@ -88,6 +81,16 @@ private func markFileProviderRegistrationCurrent(_ identity: String) {
 
 private func clearFileProviderRegistrationIdentity() {
     UserDefaults.standard.removeObject(forKey: irisDriveFileProviderRegistrationIdentityKey)
+}
+
+private func clearLocalFileProviderState() {
+    let support = IrisDriveAppGroup.applicationSupportDirectory(
+        teamIdentifier: IrisDriveCodeSigning.currentTeamIdentifier()
+    )
+    IrisDriveFileProviderLifecycle.clearLocalState(
+        for: irisDriveFileProviderProfile,
+        in: support
+    )
 }
 
 func ensureFileProviderDomainRegistered(
@@ -124,6 +127,8 @@ func resetFileProviderDomain(
     _ completion: @escaping (FileProviderDomainState) -> Void
 ) {
     let domain = irisDriveFileProviderDomain(runtime: runtime)
+    clearFileProviderRegistrationIdentity()
+    clearLocalFileProviderState()
     irisDriveDebugLog("Iris Drive FileProvider domain reset: \(reason)")
     let finish: (Error?) -> Void = { error in
         if let error {
@@ -133,6 +138,7 @@ func resetFileProviderDomain(
         } else {
             irisDriveDebugLog("Iris Drive FileProvider domain removed during reset")
         }
+        clearLocalFileProviderState()
         ensureFileProviderDomainRegistered(runtime: runtime, completion)
     }
     removeFileProviderDomain(domain, reason: reason, finish)
@@ -144,8 +150,10 @@ func removeFileProviderDomainRegistration(
 ) {
     let domain = irisDriveFileProviderDomain(runtime: runtime)
     clearFileProviderRegistrationIdentity()
+    clearLocalFileProviderState()
     irisDriveDebugLog("Iris Drive FileProvider domain remove requested: \(reason)")
     let finish: (Error?) -> Void = { error in
+        clearLocalFileProviderState()
         if let error {
             irisDriveDebugLog("Iris Drive FileProvider domain remove without re-add failed: \(error)")
         } else {
@@ -190,7 +198,45 @@ private func addFileProviderDomain(
     )
     let domain = irisDriveFileProviderDomain(runtime: runtime)
     let registrationIdentity = currentFileProviderRegistrationIdentity()
+    let storedIdentity = storedFileProviderRegistrationIdentity()
 
+    NSFileProviderManager.getDomainsWithCompletionHandler { existingDomains, _ in
+        if let existingDomain = existingDomains.first(where: {
+            $0.identifier == irisDriveDomainIdentifier
+        }), IrisDriveFileProviderLifecycle.shouldResetExistingDomain(
+            domainExists: true,
+            storedIdentity: storedIdentity,
+            currentIdentity: registrationIdentity
+        ) {
+            irisDriveDebugLog(
+                "Iris Drive FileProvider domain already exists for a different registration identity; resetting"
+            )
+            repairFileProviderRegistration(
+                existingDomain: existingDomain,
+                runtime: runtime,
+                currentIdentity: registrationIdentity,
+                completion
+            )
+            return
+        }
+
+        performAddFileProviderDomain(
+            domain,
+            attempt: attempt,
+            runtime: runtime,
+            registrationIdentity: registrationIdentity,
+            completion
+        )
+    }
+}
+
+private func performAddFileProviderDomain(
+    _ domain: NSFileProviderDomain,
+    attempt: Int,
+    runtime: FileProviderRuntimeConfig,
+    registrationIdentity: String,
+    _ completion: @escaping (FileProviderDomainState) -> Void
+) {
     NSFileProviderManager.add(domain) { error in
         if let error {
             NSFileProviderManager.getDomainsWithCompletionHandler { domains, queryError in
@@ -279,12 +325,11 @@ private func shouldRepairFileProviderRegistration(
     currentIdentity: String
 ) -> Bool {
     _ = existingDomain
-    guard !currentIdentity.isEmpty else {
-        return true
-    }
-    return UserDefaults.standard.string(
-        forKey: irisDriveFileProviderRegistrationIdentityKey
-    ) != currentIdentity
+    return IrisDriveFileProviderLifecycle.shouldResetExistingDomain(
+        domainExists: true,
+        storedIdentity: storedFileProviderRegistrationIdentity(),
+        currentIdentity: currentIdentity
+    )
 }
 
 private func repairFileProviderRegistration(
@@ -295,6 +340,7 @@ private func repairFileProviderRegistration(
 ) {
     let freshDomain = irisDriveFileProviderDomain(runtime: runtime)
     clearFileProviderRegistrationIdentity()
+    clearLocalFileProviderState()
     irisDriveDebugLog("Iris Drive repairing stale FileProvider domain registration")
     let addFreshDomain: (Error?) -> Void = { removeError in
         if let removeError {
@@ -304,6 +350,7 @@ private func repairFileProviderRegistration(
             completion(.unavailable)
             return
         }
+        clearLocalFileProviderState()
         addFreshFileProviderDomain(
             freshDomain,
             currentIdentity: currentIdentity,

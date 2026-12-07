@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-pub const RELEASES_URL: &str = "https://github.com/mmalmi/iris-drive/releases/latest";
+pub const RELEASES_URL: &str = "https://irisdrive.org";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DesktopPlatform {

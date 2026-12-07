@@ -154,6 +154,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                         self.fileProviderRegistrationInFlight = false
                         self.fileProviderDomainState = state
                         if state == .registered {
+                            self.signalFileProviderDomain()
                             self.scheduleFileProviderReimport(
                                 reason: "domain registered",
                                 key: "domain-registered"
@@ -775,10 +776,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
+    private func unmountFileProviderDomain(reason: String) {
+        fileProviderDomainState = .unavailable
+        lastExternalFileProviderSignalKey = nil
+        lastProviderSignalProbeKey = nil
+        lastFileProviderReimportKey = nil
+        fileProviderSignalWorkItem?.cancel()
+        fileProviderSignalWorkItem = nil
+        pendingFileProviderDirectoryPaths = nil
+        guard fileProviderIntegrationEnabled else {
+            return
+        }
+        removeFileProviderDomainRegistration(
+            reason: reason,
+            runtime: currentFileProviderRuntimeConfig()
+        )
+    }
+
     @objc func logout() {
         let paths = runtimePathsForMenu ?? runtimePaths()
         runtimePathsForMenu = paths
         stopSync()
+        unmountFileProviderDomain(reason: "logout")
         dispatchNativeAction(
             ["type": "logout"],
             progress: "Logging out",
@@ -2144,6 +2163,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             if status.setupComplete, let paths = self.runtimePathsForMenu {
                 self.prepareFileProviderRuntime(paths: paths, idrive: self.idriveExecutableURL())
                 self.ensureFileProviderDomainAfterStatusIfNeeded()
+            } else if !status.setupComplete,
+                      !status.awaitingApproval,
+                      let paths = self.runtimePathsForMenu,
+                      !self.localProfileExists(paths: paths),
+                      self.fileProviderDomainState != .unavailable
+                          || storedFileProviderRegistrationIdentity() != nil {
+                self.unmountFileProviderDomain(reason: "profile cleared")
             }
             if status.revoked {
                 self.userRequestedSyncStop = true
@@ -2153,6 +2179,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     self.stopSync()
                 } else {
                     self.setDaemonRunning(false)
+                }
+                if self.fileProviderDomainState != .unavailable
+                    || storedFileProviderRegistrationIdentity() != nil {
+                    self.unmountFileProviderDomain(reason: "device revoked")
                 }
                 self.updateStatus("Device removed")
             }
@@ -2336,6 +2366,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             if status.setupComplete, let paths = self.runtimePathsForMenu {
                 self.prepareFileProviderRuntime(paths: paths, idrive: self.idriveExecutableURL())
                 self.ensureFileProviderDomainAfterStatusIfNeeded()
+            } else if !status.setupComplete,
+                      !status.awaitingApproval,
+                      let paths = self.runtimePathsForMenu,
+                      !self.localProfileExists(paths: paths),
+                      self.fileProviderDomainState != .unavailable
+                          || storedFileProviderRegistrationIdentity() != nil {
+                self.unmountFileProviderDomain(reason: "profile cleared")
             }
             if status.revoked {
                 self.userRequestedSyncStop = true
@@ -2345,6 +2382,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     self.stopSync()
                 } else {
                     self.setDaemonRunning(false)
+                }
+                if self.fileProviderDomainState != .unavailable
+                    || storedFileProviderRegistrationIdentity() != nil {
+                    self.unmountFileProviderDomain(reason: "device revoked")
                 }
                 self.updateStatus("Device removed")
             }

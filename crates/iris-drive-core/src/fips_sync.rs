@@ -736,10 +736,10 @@ fn routing_fips_peers(config: &AppConfig, settings: &FipsTransportSettings) -> V
 fn should_use_bootstrap_fips_peers(config: &AppConfig, has_pending_link_peer: bool) -> bool {
     has_remote_authorized_app_key(config)
         || has_pending_link_peer
-        || config
-            .profile
-            .as_ref()
-            .is_some_and(|account| !account.inbound_app_key_link_requests.is_empty())
+        || config.profile.as_ref().is_some_and(|account| {
+            !account.inbound_app_key_link_requests.is_empty()
+                || account.authorization_state == crate::AppKeyAuthorizationState::AwaitingApproval
+        })
 }
 
 fn has_remote_authorized_app_key(config: &AppConfig) -> bool {

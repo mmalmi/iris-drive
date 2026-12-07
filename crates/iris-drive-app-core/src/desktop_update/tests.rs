@@ -523,6 +523,11 @@ fn c_abi_desktop_update_decodes_requests_and_previews() {
     assert!(!marker.exists());
 }
 
+#[test]
+fn download_page_url_points_to_irisdrive_org() {
+    assert_eq!(super::view::RELEASES_URL, "https://irisdrive.org");
+}
+
 #[cfg(target_os = "macos")]
 mod macos_install_checks {
     use std::fs;

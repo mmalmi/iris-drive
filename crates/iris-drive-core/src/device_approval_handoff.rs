@@ -88,13 +88,14 @@ pub async fn prepare_device_approval_root_handoff(
         .context("loading AppKey for device approval")?;
     let blossom = crate::blossom_sync_client(app_key.keys().clone(), &snapshot.blossom_servers);
     let daemon = Daemon::open(config_dir).context("opening approval block store")?;
-    let blossom_upload = crate::blossom_sync::upload_tree(daemon.tree(), &root_cid, &blossom)
-        .await
-        .context("uploading device approval Drive root to Blossom")?;
+    let blossom_upload =
+        crate::blossom_sync::upload_tree_if_missing(daemon.tree(), &root_cid, &blossom)
+            .await
+            .context("uploading device approval Drive root to Blossom")?;
 
     if let Some(trash) = &snapshot.trash {
         let cid = Cid::parse(&trash.root.root_cid).context("parsing approval Trash root")?;
-        crate::blossom_sync::upload_tree(daemon.tree(), &cid, &blossom)
+        crate::blossom_sync::upload_tree_if_missing(daemon.tree(), &cid, &blossom)
             .await
             .context("uploading device approval Trash root to Blossom")?;
     }

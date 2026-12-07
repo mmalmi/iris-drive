@@ -595,3 +595,32 @@ fn request_frame_rejects_legacy_fields_instead_of_falling_back() {
     value["url"] = local.url.into();
     assert!(serde_json::from_value::<AppKeyLinkRequestFrame>(value).is_err());
 }
+
+#[test]
+fn app_key_link_roster_recipients_prioritizes_pending_approval_receipts() {
+    let owner_dir = tempdir().unwrap();
+    let mut owner = Profile::create(owner_dir.path(), Some("Phone".into())).unwrap();
+    let older_device = Keys::generate();
+    owner
+        .approve_app_key(&older_device.public_key().to_hex(), Some("Old Mac".into()))
+        .unwrap();
+
+    let joining_keys = Keys::generate();
+    let joining_bootstrap =
+        create_app_key_approval_bootstrap(&joining_keys, Some("New Mac")).unwrap();
+    owner
+        .approve_device_bootstrap(&joining_bootstrap.bootstrap, Some("New Mac".into()))
+        .unwrap();
+
+    let recipients = app_key_link_roster_recipients(&owner.state);
+    assert_eq!(recipients.len(), 2);
+    assert_eq!(
+        recipients[0].app_key_pubkey,
+        joining_keys.public_key().to_hex(),
+        "newly approved device with pending receipt must be prioritized before older peers"
+    );
+    assert_eq!(
+        recipients[1].app_key_pubkey,
+        older_device.public_key().to_hex()
+    );
+}

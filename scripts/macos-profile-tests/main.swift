@@ -183,7 +183,88 @@ func offersShare(_ items: [FileProviderItem]) -> Bool { shareRule.evaluate(with:
 check(offersShare([shareFolder]), "Share is not offered on a folder that can be shared")
 check(!offersShare([plainFolder]), "Share is offered on a folder inside or around a share")
 check(!offersShare([shareFolder, folder("Other", canShare: true)]), "Share is offered on several folders at once")
-print("macOS profile isolation passed: stable domains, scoped ownership, runtime mappings, concurrent storage, snapshots, and fail-closed custom configuration")
+
+// Logout and relogin into another Drive profile must invalidate the previous
+// FileProvider domain registration and remove stale local snapshot/cache state.
+let accountAIdentity = IrisDriveFileProviderLifecycle.registrationProfileIdentity(
+    setupComplete: true,
+    profileId: "11111111-1111-4111-8111-111111111111",
+    appKeyNpub: "npub1accounta",
+    deviceNpub: "npub1devicea",
+    configDirectory: firstBase.appendingPathComponent("Config").path
+)
+let accountBIdentity = IrisDriveFileProviderLifecycle.registrationProfileIdentity(
+    setupComplete: true,
+    profileId: "22222222-2222-4222-8222-222222222222",
+    appKeyNpub: "npub1accountb",
+    deviceNpub: "npub1deviceb",
+    configDirectory: firstBase.appendingPathComponent("Config").path
+)
+check(!accountAIdentity.isEmpty && accountAIdentity != accountBIdentity,
+      "different accounts produced identical FileProvider registration identities")
+check(IrisDriveFileProviderLifecycle.registrationProfileIdentity(
+    setupComplete: false,
+    profileId: "22222222-2222-4222-8222-222222222222",
+    appKeyNpub: "npub1accountb",
+    deviceNpub: "npub1deviceb",
+    configDirectory: firstBase.appendingPathComponent("Config").path
+).isEmpty, "incomplete setup produced a FileProvider registration identity")
+check(IrisDriveFileProviderLifecycle.shouldResetExistingDomain(
+    domainExists: true,
+    storedIdentity: accountAIdentity,
+    currentIdentity: accountBIdentity
+), "existing FileProvider domain for a different account must be reset instead of reused")
+check(IrisDriveFileProviderLifecycle.shouldResetExistingDomain(
+    domainExists: true,
+    storedIdentity: nil,
+    currentIdentity: accountBIdentity
+), "existing FileProvider domain with cleared registration identity must be reset")
+check(!IrisDriveFileProviderLifecycle.shouldResetExistingDomain(
+    domainExists: true,
+    storedIdentity: accountBIdentity,
+    currentIdentity: accountBIdentity
+), "current FileProvider domain identity should not reset unnecessarily")
+check(!IrisDriveFileProviderLifecycle.shouldResetExistingDomain(
+    domainExists: false,
+    storedIdentity: accountAIdentity,
+    currentIdentity: accountBIdentity
+), "absent domain should not request a reset")
+
+_ = try writeRuntime(first, base: firstBase)
+_ = try writeRuntime(second, base: secondBase)
+let firstCacheDir = first.storageDirectory(in: shared).appendingPathComponent(
+    IrisDriveFileProviderLifecycle.contentCacheDirectoryName, isDirectory: true
+)
+let firstTmpDir = first.storageDirectory(in: shared).appendingPathComponent(
+    IrisDriveFileProviderLifecycle.tempDirectoryName, isDirectory: true
+)
+try files.createDirectory(at: firstCacheDir, withIntermediateDirectories: true)
+try files.createDirectory(at: firstTmpDir, withIntermediateDirectories: true)
+try Data("old-login-file".utf8).write(to: firstCacheDir.appendingPathComponent("stale.bin"))
+try Data("old-tmp".utf8).write(to: firstTmpDir.appendingPathComponent("tmp.bin"))
+firstStorage.recordSnapshot(
+    items: [.root(), folder("OldLoginFile", canShare: false)],
+    anchor: firstAnchor
+)
+secondStorage.recordSnapshot(items: [.root()], anchor: NSFileProviderSyncAnchor(Data("second-keep".utf8)))
+check(firstStorage.hasStoredSnapshot(), "expected pre-logout snapshot to exist")
+
+IrisDriveFileProviderLifecycle.clearLocalState(for: first, in: shared)
+check(!firstStorage.hasStoredSnapshot(), "logout/reset left stale fileprovider-snapshot.json behind")
+check(!files.fileExists(atPath: firstCacheDir.path), "logout/reset left stale FileProviderContentCache behind")
+check(!files.fileExists(atPath: firstTmpDir.path), "logout/reset left stale FileProviderTmp behind")
+check(files.fileExists(atPath: first.storageDirectory(in: shared).appendingPathComponent("fileprovider-runtime.json").path),
+      "clearing local FileProvider state removed fileprovider-runtime.json")
+check(secondStorage.hasStoredSnapshot(), "clearing one profile's FileProvider state touched another profile")
+do {
+    _ = try firstStorage.snapshotIdentifiers(from: firstAnchor, current: nextAnchor)
+    fatalError("stale pre-logout sync anchor was accepted after clearLocalState")
+} catch let error as NSError {
+    check(error.domain == NSFileProviderErrorDomain && error.code == NSFileProviderError.syncAnchorExpired.rawValue,
+          "post-logout enumeration must expire the old sync anchor so Finder re-enumerates the new Drive")
+}
+
+print("macOS profile isolation passed: stable domains, scoped ownership, runtime mappings, concurrent storage, snapshots, logout reset, and fail-closed custom configuration")
 
 #if PACKAGED_DRIVE_RUNTIME
 if CommandLine.arguments.count > 2 {

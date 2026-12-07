@@ -87,3 +87,69 @@ extension IrisDriveFileProviderProfile {
         }
     }
 }
+
+/// Pure lifecycle rules for resetting and cleaning macOS FileProvider state
+/// across logout, revocation, and switching to a different Drive profile.
+enum IrisDriveFileProviderLifecycle {
+    static let snapshotFileName = "fileprovider-snapshot.json"
+    static let contentCacheDirectoryName = "FileProviderContentCache"
+    static let tempDirectoryName = "FileProviderTmp"
+
+    static func registrationProfileIdentity(
+        setupComplete: Bool,
+        profileId: String?,
+        appKeyNpub: String?,
+        deviceNpub: String?,
+        configDirectory: String?
+    ) -> String {
+        guard setupComplete else {
+            return ""
+        }
+        let profile = (profileId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let appKey = (appKeyNpub ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let device = (deviceNpub ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !appKey.isEmpty && !device.isEmpty {
+            return profile.isEmpty ? "\(appKey):\(device)" : "\(profile):\(appKey):\(device)"
+        }
+        let config = (configDirectory ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !config.isEmpty {
+            return profile.isEmpty ? "config:\(config)" : "\(profile):config:\(config)"
+        }
+        return ""
+    }
+
+    /// macOS `NSFileProviderManager.add(domain)` succeeds silently when a domain
+    /// already exists, keeping the previous account's FPFS database intact.
+    /// Any existing domain whose stored registration identity differs from the
+    /// active profile must be removed (`.removeAll`) and re-added cleanly.
+    static func shouldResetExistingDomain(
+        domainExists: Bool,
+        storedIdentity: String?,
+        currentIdentity: String
+    ) -> Bool {
+        guard domainExists else {
+            return false
+        }
+        guard !currentIdentity.isEmpty else {
+            return true
+        }
+        return storedIdentity != currentIdentity
+    }
+
+    /// Remove cached FileProvider snapshots and materialized temp/content files
+    /// belonging to `profile` without touching `fileprovider-runtime.json` or
+    /// any other profile's storage directory.
+    static func clearLocalState(
+        for profile: IrisDriveFileProviderProfile,
+        in applicationSupport: URL,
+        fileManager: FileManager = .default
+    ) {
+        let storageDirectory = profile.storageDirectory(in: applicationSupport)
+        for name in [snapshotFileName, contentCacheDirectoryName, tempDirectoryName] {
+            let url = storageDirectory.appendingPathComponent(name)
+            if fileManager.fileExists(atPath: url.path) {
+                try? fileManager.removeItem(at: url)
+            }
+        }
+    }
+}

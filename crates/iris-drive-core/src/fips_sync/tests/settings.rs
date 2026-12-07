@@ -889,3 +889,42 @@ fn bool_env_parser_accepts_common_spellings() {
     }
     assert_eq!(parse_bool_env_value("maybe"), None);
 }
+
+#[test]
+fn awaiting_approval_unbound_joiner_uses_configured_bootstrap_fips_peers() {
+    let settings = FipsTransportSettings {
+        bootstrap_peer_hints: default_fips_bootstrap_peer_hints(),
+        ..Default::default()
+    };
+    let config = AppConfig {
+        profile: Some(crate::ProfileState {
+            profile_id: crate::NostrIdentityId::new_v4(),
+            app_key_pubkey: "cc".repeat(32),
+            profile_roster_ops: Vec::new(),
+            app_key_link_secret: "link-secret".into(),
+            authorization_state: crate::AppKeyAuthorizationState::AwaitingApproval,
+            app_key_label: None,
+            app_keys: None,
+            profile_roster_projection: None,
+            outbound_app_key_link_request: Some(crate::profile::PendingAppKeyLinkRequest {
+                admin_app_key_pubkey: String::new(),
+                invite_pubkey: String::new(),
+                request_url: "https://drive.iris.to/approve-device/test".into(),
+                request_key_secret: "ff".repeat(32),
+                approval_receipt_event: crate::profile::PersistedDeviceApprovalReceipts::default(),
+                requested_at: 42,
+            }),
+            inbound_app_key_link_requests: Vec::new(),
+            handled_app_key_link_requests: Vec::new(),
+            pending_device_approval_receipts: Vec::new(),
+        }),
+        ..Default::default()
+    };
+
+    let routing = routing_fips_peers(&config, &settings);
+    assert_eq!(
+        routing.len(),
+        settings.bootstrap_peer_hints.len(),
+        "unbound joiner awaiting approval should route through configured bootstrap peers"
+    );
+}

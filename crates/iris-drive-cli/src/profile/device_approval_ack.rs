@@ -93,6 +93,14 @@ pub(super) async fn handle_device_approval_receipt_app_message(
     }
     config.save(config_path_in(config_dir))?;
     drop(config_lock);
+    crate::status::write_daemon_status(
+        config_dir,
+        serde_json::json!({
+            "event": "fips_device_approval_receipt",
+            "event_id": event.id.to_hex(),
+            "outcome": format!("{outcome:?}"),
+        }),
+    );
     if let Some(sync) = fips_blocks {
         sync.refresh_authorized_peers_from_config_dir(config_dir)
             .await;

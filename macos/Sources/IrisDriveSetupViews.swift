@@ -75,58 +75,91 @@ struct AwaitingApprovalSetupView: View {
     let openSecretKey: () -> Void
     let openSigner: () -> Void
 
-    var body: some View {
-        VStack(alignment: .center, spacing: 12) {
-            Button {
-                showingCancelRequest = true
-            } label: {
-                Label("Back", systemImage: "chevron.left")
-            }
-            .buttonStyle(.borderless)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityIdentifier("awaitingApprovalBack")
-            .confirmationDialog("Cancel this sign-in request?", isPresented: $showingCancelRequest, titleVisibility: .visible) {
-                Button("Cancel request", role: .destructive) { controller.logout() }
-                Button("Keep waiting", role: .cancel) {}
-            }
-            Text("Waiting for approval")
-                .font(.title2.weight(.semibold))
-            if let request = status.appKeyLinkRequestURL, !request.isEmpty {
-                IrisDriveQRCodeView(value: request)
-                    .frame(width: 220, height: 220)
-                    .frame(maxWidth: .infinity, alignment: .center)
-                IrisDriveCopyButton(
-                    title: "Copy Request Link",
-                    systemImage: "link",
-                    fillsWidth: true
-                ) {
-                    controller.copyAppKeyLinkRequest()
-                }
-                .buttonStyle(.borderedProminent)
-            }
-            IrisDriveCopyButton(
-                title: "Restore from recovery phrase",
-                systemImage: "text.badge.checkmark",
-                fillsWidth: true
-            ) {
-                openRecoveryPhrase()
-            }
-            .buttonStyle(.bordered)
-            IrisDriveCopyButton(title: "Sign in with remote signer", systemImage: "signature", fillsWidth: true) {
-                openSigner()
-            }
-            .accessibilityIdentifier("openRemoteSigner")
-            .buttonStyle(.bordered)
-            IrisDriveCopyButton(
-                title: "Restore from secret key",
-                systemImage: "key",
-                fillsWidth: true
-            ) {
-                openSecretKey()
-            }
-            .buttonStyle(.bordered)
+    private var requestURL: String? {
+        guard let request = status.appKeyLinkRequestURL?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+              !request.isEmpty
+        else {
+            return nil
         }
-        .multilineTextAlignment(.center)
+        return request
+    }
+
+    var body: some View {
+        VStack(alignment: .center, spacing: 16) {
+            ZStack {
+                HStack {
+                    Button {
+                        showingCancelRequest = true
+                    } label: {
+                        Label("Back", systemImage: "chevron.left")
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityIdentifier("awaitingApprovalBack")
+                    .confirmationDialog(
+                        "Cancel this sign-in request?",
+                        isPresented: $showingCancelRequest,
+                        titleVisibility: .visible
+                    ) {
+                        Button("Cancel request", role: .destructive) { controller.logout() }
+                        Button("Keep waiting", role: .cancel) {}
+                    }
+                    Spacer()
+                }
+                Text("Waiting for approval")
+                    .font(.title2.weight(.semibold))
+            }
+            Text("Scan with a signed-in device, or sign in another way.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+
+            HStack(alignment: .center, spacing: 28) {
+                if let requestURL {
+                    IrisDriveQRCodeView(value: requestURL)
+                        .frame(width: 216, height: 216)
+                }
+                VStack(spacing: 10) {
+                    if requestURL != nil {
+                        IrisDriveCopyButton(
+                            title: "Copy Request Link",
+                            systemImage: "link",
+                            fillsWidth: true
+                        ) {
+                            controller.copyAppKeyLinkRequest()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        Divider()
+                            .padding(.vertical, 2)
+                    }
+                    Button(action: openRecoveryPhrase) {
+                        actionLabel("Restore from recovery phrase", systemImage: "text.badge.checkmark")
+                    }
+                    .buttonStyle(.bordered)
+                    Button(action: openSigner) {
+                        actionLabel("Sign in with remote signer", systemImage: "signature")
+                    }
+                    .accessibilityIdentifier("openRemoteSigner")
+                    .buttonStyle(.bordered)
+                    Button(action: openSecretKey) {
+                        actionLabel("Restore from secret key", systemImage: "key")
+                    }
+                    .buttonStyle(.bordered)
+                }
+                .frame(width: 268)
+            }
+            .frame(maxWidth: .infinity, alignment: .center)
+        }
+    }
+
+    private func actionLabel(_ title: String, systemImage: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: systemImage)
+                .frame(width: 18)
+            Text(title)
+        }
+        .frame(maxWidth: .infinity, minHeight: setupButtonMinHeight)
+        .contentShape(Rectangle())
     }
 }
 

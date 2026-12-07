@@ -1,7 +1,12 @@
 use super::{AppConfig, Event, NativeAppKeyLinkRelayEventApply};
 
 #[cfg(all(not(test), any(target_os = "ios", target_os = "android")))]
-use super::{BTreeSet, NATIVE_SYNC_RELAY_TIMEOUT_SECS, native_profile_roster_ops_pending_publish};
+use super::{
+    APP_KEY_APPROVAL_RECEIPT_APP_TOPIC, APP_KEY_LINK_ROSTER_APP_TOPIC,
+    APP_KEY_LINK_ROSTER_RETRY_SECS, BTreeMap, BTreeSet, NATIVE_SYNC_RELAY_TIMEOUT_SECS,
+    app_key_link_roster_frame, app_key_link_roster_recipients,
+    native_profile_roster_ops_pending_publish, pubkey_npub, unix_now_seconds,
+};
 #[cfg(any(test, all(not(test), any(target_os = "ios", target_os = "android"))))]
 use super::{
     Mutex, Path, apply_native_app_key_link_relay_event_to_config, config_path_in, key_path_in,
@@ -147,6 +152,101 @@ pub(super) fn drive_root_event_download_target(
 }
 
 #[cfg(all(not(test), any(target_os = "ios", target_os = "android")))]
+pub(super) async fn send_native_authorized_app_key_link_rosters(
+    _config_dir: &Path,
+    sync: &iris_drive_core::FsFipsBlockSync,
+    state: &iris_drive_core::ProfileState,
+    sent_rosters: &mut BTreeMap<String, std::time::Instant>,
+    acked_rosters: &BTreeSet<String>,
+) -> Result<bool, String> {
+    if !state.can_admin_profile() {
+        return Ok(false);
+    }
+    let Some(app_keys) = state.current_app_keys_projection() else {
+        return Ok(false);
+    };
+    if !app_keys.contains(&state.app_key_pubkey) {
+        return Ok(false);
+    }
+
+    let now = std::time::Instant::now();
+    let due_devices = app_key_link_roster_recipients(state)
+        .into_iter()
+        .filter(|recipient| {
+            if acked_rosters.contains(&recipient.roster_fingerprint) {
+                return false;
+            }
+            !sent_rosters
+                .get(&recipient.roster_fingerprint)
+                .is_some_and(|last_sent| {
+                    now.duration_since(*last_sent)
+                        < std::time::Duration::from_secs(APP_KEY_LINK_ROSTER_RETRY_SECS)
+                })
+        })
+        .collect::<Vec<_>>();
+    if due_devices.is_empty() {
+        return Ok(false);
+    }
+
+    let Some(frame) = app_key_link_roster_frame(state, unix_now_seconds()) else {
+        return Ok(false);
+    };
+    let bytes = serde_json::to_vec(&frame)
+        .map_err(|error| format!("encoding app-key link roster: {error}"))?;
+    let mut sent_any = false;
+    for recipient in due_devices {
+        let recipient_npub = pubkey_npub(&recipient.app_key_pubkey);
+        let mut receipt_failed = false;
+        for receipt in state
+            .pending_device_approval_receipts
+            .iter()
+            .filter(|receipt| receipt.device_app_key_pubkey == recipient.app_key_pubkey)
+        {
+            if let Err(error) = sync
+                .send_app_message(
+                    &recipient_npub,
+                    APP_KEY_APPROVAL_RECEIPT_APP_TOPIC,
+                    receipt.event_json.as_bytes().to_vec(),
+                )
+                .await
+            {
+                receipt_failed = true;
+                tracing::warn!(recipient_npub, error = %error, "sending native device approval receipt over FIPS failed");
+            }
+        }
+        match sync
+            .send_app_message(
+                &recipient_npub,
+                APP_KEY_LINK_ROSTER_APP_TOPIC,
+                bytes.clone(),
+            )
+            .await
+        {
+            Ok(()) => {
+                if !receipt_failed {
+                    sent_rosters.insert(recipient.roster_fingerprint, now);
+                }
+                sent_any = true;
+                tracing::debug!(
+                    recipient_npub,
+                    dck_generation = app_keys.dck_generation,
+                    "sent native app-key-link roster over FIPS"
+                );
+            }
+            Err(error) => tracing::warn!(
+                recipient_npub,
+                error = %error,
+                "sending native app-key-link roster over FIPS failed"
+            ),
+        }
+    }
+    Ok(sent_any)
+}
+
+#[cfg(all(not(test), any(target_os = "ios", target_os = "android")))]
+const NATIVE_APPROVAL_BLOSSOM_TIMEOUT_SECS: u64 = 120;
+
+#[cfg(all(not(test), any(target_os = "ios", target_os = "android")))]
 pub(super) async fn publish_native_profile_roster_ops(
     config_dir: &Path,
     relay_client: &nostr_sdk::Client,
@@ -172,7 +272,7 @@ pub(super) async fn publish_native_profile_roster_ops(
     } else {
         Some(
             tokio::time::timeout(
-                std::time::Duration::from_secs(NATIVE_SYNC_RELAY_TIMEOUT_SECS),
+                std::time::Duration::from_secs(NATIVE_APPROVAL_BLOSSOM_TIMEOUT_SECS),
                 iris_drive_core::prepare_device_approval_root_handoff(config_dir),
             )
             .await

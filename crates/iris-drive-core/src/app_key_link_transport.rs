@@ -153,7 +153,7 @@ pub fn app_key_link_roster_recipients(state: &ProfileState) -> Vec<AppKeyLinkRos
     let Some(app_keys) = state.current_app_keys_projection() else {
         return Vec::new();
     };
-    app_keys
+    let mut recipients: Vec<AppKeyLinkRosterRecipient> = app_keys
         .app_actors
         .iter()
         .filter(|actor| actor.pubkey != state.app_key_pubkey)
@@ -165,7 +165,15 @@ pub fn app_key_link_roster_recipients(state: &ProfileState) -> Vec<AppKeyLinkRos
                 &state.profile_roster_ops,
             ),
         })
-        .collect()
+        .collect();
+    // Deliver newly approved devices before older (potentially offline) peers.
+    recipients.sort_by_key(|recipient| {
+        !state
+            .pending_device_approval_receipts
+            .iter()
+            .any(|receipt| receipt.device_app_key_pubkey == recipient.app_key_pubkey)
+    });
+    recipients
 }
 
 #[must_use]

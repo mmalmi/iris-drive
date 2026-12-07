@@ -166,6 +166,13 @@ private struct DriveFolderView: View {
                 Task { await loadFolder() }
             }
         }
+        .onChange(of: model.pendingDeviceApprovalRequest != nil) { _, hasApproval in
+            guard hasApproval else { return }
+            showingFolderPrompt = false
+            showingPicker = false
+            preview = nil
+            shareTarget = nil
+        }
     }
 
     @ViewBuilder private func gridItems(_ entries: ArraySlice<DriveBrowserListing.Entry>) -> some View {

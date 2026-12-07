@@ -24,6 +24,38 @@ final class IrisDriveDeviceApprovalUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts[linkedDeviceLabel].exists)
     }
 
+    func testDeviceApprovalUniversalLinkColdLaunchShowsAlert() throws {
+        let request = try requiredEnvironment("IRIS_DRIVE_UI_TEST_DEEP_LINK_REQUEST")
+        let linkedDeviceLabel = try requiredEnvironment("IRIS_DRIVE_UI_TEST_LINKED_DEVICE_LABEL")
+        let app = configuredApp()
+        app.terminate()
+
+        app.open(try XCTUnwrap(URL(string: request)))
+        let alert = app.alerts["Approve this device?"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertFalse(app.staticTexts[linkedDeviceLabel].exists)
+
+        alert.buttons["Cancel"].tap()
+        XCTAssertTrue(tabButton("My Drive", in: app).waitForExistence(timeout: 10))
+    }
+
+    func testDeviceApprovalUniversalLinkFromBackgroundShowsAlert() throws {
+        let request = try requiredEnvironment("IRIS_DRIVE_UI_TEST_DEEP_LINK_REQUEST")
+        let linkedDeviceLabel = try requiredEnvironment("IRIS_DRIVE_UI_TEST_LINKED_DEVICE_LABEL")
+        let app = launchApp()
+        XCTAssertTrue(tabButton("My Drive", in: app).waitForExistence(timeout: 15))
+
+        XCUIDevice.shared.press(.home)
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+
+        app.open(try XCTUnwrap(URL(string: request)))
+        let alert = app.alerts["Approve this device?"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertFalse(app.staticTexts[linkedDeviceLabel].exists)
+
+        alert.buttons["Cancel"].tap()
+    }
+
     func testDeviceApprovalUniversalLinkApprovesOnlyAfterTap() throws {
         let request = try requiredEnvironment("IRIS_DRIVE_UI_TEST_DEEP_LINK_REQUEST")
         let linkedDeviceLabel = try requiredEnvironment("IRIS_DRIVE_UI_TEST_LINKED_DEVICE_LABEL")
@@ -42,11 +74,16 @@ final class IrisDriveDeviceApprovalUITests: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(approvedAt), 15)
     }
 
-    private func launchApp() -> XCUIApplication {
+    private func configuredApp() -> XCUIApplication {
         let app = XCUIApplication()
         for (key, value) in ProcessInfo.processInfo.environment where key.hasPrefix("IRIS_DRIVE_UI_TEST_") {
             app.launchEnvironment[key] = value
         }
+        return app
+    }
+
+    private func launchApp() -> XCUIApplication {
+        let app = configuredApp()
         app.launch()
         return app
     }

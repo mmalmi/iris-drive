@@ -167,15 +167,6 @@ pub(crate) async fn apply_one_event(
         });
     } else if relay_sync::is_device_approval_receipt_event(event) {
         let outcome = relay_sync::apply_remote_device_approval_receipt_event(&mut config, event)?;
-        emit_daemon_status_event(
-            config_dir,
-            json!({
-                "event": "nostr_identity_device_approval_receipt",
-                "event_id": event.id.to_hex(),
-                "author": pubkey_npub(&event.pubkey.to_hex()),
-                "outcome": format!("{outcome:?}"),
-            }),
-        );
         let should_ack = matches!(
             outcome,
             relay_sync::NostrIdentityRosterOpApply::Applied
@@ -186,6 +177,7 @@ pub(crate) async fn apply_one_event(
             config.save(config_path_in(config_dir))?;
         }
         drop(config_lock);
+        let mut backfilled = false;
         if should_ack {
             let roster_events = relay_sync::fetch_nostr_identity_roster_ops(
                 client,
@@ -195,7 +187,6 @@ pub(crate) async fn apply_one_event(
             .await?;
             let config_lock = ConfigMutationLock::acquire(config_dir).await?;
             config = AppConfig::load_or_default(config_path_in(config_dir))?;
-            let mut backfilled = false;
             for roster_event in &roster_events {
                 backfilled |= matches!(
                     relay_sync::apply_remote_nostr_identity_roster_op_event(
@@ -215,6 +206,16 @@ pub(crate) async fn apply_one_event(
             }
             publish_ready_device_approval_acks(client, config_dir, fips_blocks.as_deref()).await?;
         }
+        emit_daemon_status_event(
+            config_dir,
+            json!({
+                "event": "nostr_identity_device_approval_receipt",
+                "event_id": event.id.to_hex(),
+                "author": pubkey_npub(&event.pubkey.to_hex()),
+                "outcome": format!("{outcome:?}"),
+                "backfilled": backfilled,
+            }),
+        );
         return Ok(
             if matches!(outcome, relay_sync::NostrIdentityRosterOpApply::Applied) {
                 EventApplyOutcome::Changed

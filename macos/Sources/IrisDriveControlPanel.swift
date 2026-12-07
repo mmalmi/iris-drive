@@ -365,30 +365,57 @@ struct IrisDriveControlPanel: View {
         }
     }
 
+    private var showingAwaitingApprovalOverview: Bool {
+        guard !status.revoked, status.awaitingApproval else { return false }
+        switch setupMode {
+        case .restorePhrase, .restoreSecretKey, .remoteSigner:
+            return false
+        default:
+            return true
+        }
+    }
+
     @ViewBuilder
     private var setup: some View {
-        VStack(spacing: 18) {
-            Spacer()
-            Image("BrandIcon")
-                .resizable()
-                .interpolation(.high)
-                .frame(width: 96, height: 96)
-            Text("Iris Drive")
-                .font(.title.weight(.semibold))
-            setupContent
-                .frame(width: setupControlWidth)
-                .controlSize(.large)
-                .buttonBorderShape(.roundedRectangle(radius: 5))
-            if let setupStatusMessage {
-                Text(setupStatusMessage)
-                    .font(.callout)
-                    .foregroundStyle(setupStatusColor)
-                    .frame(width: setupControlWidth)
-                    .multilineTextAlignment(.center)
+        GeometryReader { proxy in
+            ScrollView {
+                VStack(spacing: showingAwaitingApprovalOverview ? 12 : 18) {
+                    Spacer(minLength: 0)
+                    if showingAwaitingApprovalOverview {
+                        HStack(spacing: 10) {
+                            Image("BrandIcon")
+                                .resizable()
+                                .interpolation(.high)
+                                .frame(width: 40, height: 40)
+                            Text("Iris Drive")
+                                .font(.title2.weight(.semibold))
+                        }
+                    } else {
+                        Image("BrandIcon")
+                            .resizable()
+                            .interpolation(.high)
+                            .frame(width: 96, height: 96)
+                        Text("Iris Drive")
+                            .font(.title.weight(.semibold))
+                    }
+                    setupContent
+                        .frame(maxWidth: showingAwaitingApprovalOverview ? 512 : setupControlWidth)
+                        .controlSize(.large)
+                        .buttonBorderShape(.roundedRectangle(radius: 5))
+                    if let setupStatusMessage {
+                        Text(setupStatusMessage)
+                            .font(.callout)
+                            .foregroundStyle(setupStatusColor)
+                            .frame(maxWidth: showingAwaitingApprovalOverview ? 512 : setupControlWidth)
+                            .multilineTextAlignment(.center)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 28)
+                .padding(.vertical, showingAwaitingApprovalOverview ? 18 : 28)
+                .frame(maxWidth: .infinity, minHeight: proxy.size.height)
             }
-            Spacer()
         }
-        .padding(32)
         .frame(minWidth: 520, minHeight: 420)
     }
 

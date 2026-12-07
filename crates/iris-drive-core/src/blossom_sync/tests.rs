@@ -335,6 +335,113 @@ async fn upload_tree_renews_existing_blocks_and_reports_new_content() {
 }
 
 #[tokio::test]
+async fn upload_tree_if_missing_skips_present_blocks_and_supports_sparse_local_store() {
+    let store = Arc::new(MemoryStore::new());
+    let tree = HashTree::new(HashTreeConfig::new(store.clone()));
+
+    let src = tempfile::tempdir().unwrap();
+    for i in 0..10 {
+        std::fs::write(
+            src.path().join(format!("note_{i:02}.txt")),
+            format!("content-{i:02}"),
+        )
+        .unwrap();
+    }
+    let root1 = index_dir_with_history_and_meta(&tree, src.path(), None, 10, None)
+        .await
+        .unwrap();
+    std::fs::write(src.path().join("note_00.txt"), b"updated-content").unwrap();
+    let root2 = index_dir_with_history_and_meta(&tree, src.path(), Some(&root1), 11, None)
+        .await
+        .unwrap();
+
+    let server = MockBlossom::spawn(Duration::ZERO, true).await;
+    let client = crate::blossom_sync_client(Keys::generate(), std::slice::from_ref(&server.url));
+
+    let initial = upload_tree_if_missing(&tree, &root1, &client).await.unwrap();
+    assert_eq!(initial.uploaded, initial.total_hashes);
+    assert_eq!(initial.already_present, 0);
+
+    // Second run with 1 modified file must use /upload/check and only PUT changed blocks.
+    server.reset_counts();
+    let incr = upload_tree_if_missing(&tree, &root2, &client).await.unwrap();
+    let (checks, heads, puts, _, _) = server.counts();
+    assert_eq!(checks, 1, "expected one batch /upload/check request");
+    assert_eq!(heads, 0);
+    assert!(
+        puts > 0 && puts < 6,
+        "expected only changed blocks to be PUT, got {puts}"
+    );
+    assert_eq!(incr.uploaded, puts);
+    assert!(incr.already_present >= 9);
+
+    // A sparse device missing a leaf blob locally can still hand off when Blossom already has it.
+    let entries = tree.list_directory(&root2).await.unwrap();
+    let leaf = entries
+        .iter()
+        .find(|entry| entry.name == "note_01.txt")
+        .unwrap();
+    assert!(store.delete(&leaf.hash).await.unwrap());
+    server.reset_counts();
+    let sparse = upload_tree_if_missing(&tree, &root2, &client).await.unwrap();
+    let (checks, heads, puts, _, _) = server.counts();
+    assert_eq!(checks, 1);
+    assert_eq!(heads, 0);
+    assert_eq!(puts, 0, "all blocks are already on Blossom");
+    assert_eq!(sparse.already_present, sparse.total_hashes);
+    assert_eq!(sparse.uploaded, 0);
+
+    // If a block is absent from BOTH Blossom and the local store, report MissingLocally.
+    server
+        .state
+        .blobs
+        .lock()
+        .await
+        .remove(&to_hex(&leaf.hash))
+        .unwrap();
+    let err = upload_tree_if_missing(&tree, &root2, &client)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, BlossomSyncError::MissingLocally(_)),
+        "expected MissingLocally, got {err:?}"
+    );
+}
+
+#[tokio::test]
+async fn upload_tree_if_missing_falls_back_to_head_checks_without_upload_check() {
+    let store = Arc::new(MemoryStore::new());
+    let tree = HashTree::new(HashTreeConfig::new(store));
+
+    let src = tempfile::tempdir().unwrap();
+    for i in 0..8 {
+        std::fs::write(
+            src.path().join(format!("item_{i:02}.txt")),
+            format!("payload-{i:02}"),
+        )
+        .unwrap();
+    }
+    let root1 = index_dir_with_history_and_meta(&tree, src.path(), None, 10, None)
+        .await
+        .unwrap();
+
+    let server = MockBlossom::spawn(Duration::ZERO, false).await;
+    let client = crate::blossom_sync_client(Keys::generate(), std::slice::from_ref(&server.url));
+
+    let initial = upload_tree_if_missing(&tree, &root1, &client).await.unwrap();
+    assert_eq!(initial.uploaded, initial.total_hashes);
+
+    server.reset_counts();
+    let second = upload_tree_if_missing(&tree, &root1, &client).await.unwrap();
+    let (checks, heads, puts, _, _) = server.counts();
+    assert_eq!(checks, 0);
+    assert_eq!(heads, second.total_hashes);
+    assert_eq!(puts, 0, "HEAD-confirmed blocks must not be re-uploaded");
+    assert_eq!(second.already_present, second.total_hashes);
+    assert_eq!(second.uploaded, 0);
+}
+
+#[tokio::test]
 async fn upload_and_download_tree_round_trips_fanout_directory() {
     let store = Arc::new(MemoryStore::new());
     let tree = HashTree::new(HashTreeConfig::new(store));

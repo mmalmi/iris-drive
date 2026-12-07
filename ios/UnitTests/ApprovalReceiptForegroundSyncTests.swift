@@ -53,4 +53,52 @@ final class ApprovalReceiptForegroundSyncTests: XCTestCase {
             irisDriveShouldAuditPendingReceiptTransition(from: 0, to: 0)
         )
     }
+
+    func testIncomingDeepLinkDefersUntilInitialStateLoads() {
+        XCTAssertTrue(irisDriveShouldDeferIncomingURL(stateLoaded: false))
+        XCTAssertFalse(irisDriveShouldDeferIncomingURL(stateLoaded: true))
+    }
+
+    func testDeviceApprovalAlertRequiresActiveSceneLoadedStateAndEnabledHost() {
+        XCTAssertFalse(
+            irisDriveShouldPresentDeviceApprovalAlert(
+                enabled: true,
+                sceneActive: false,
+                stateLoaded: true,
+                hasPendingRequest: true
+            )
+        )
+        XCTAssertFalse(
+            irisDriveShouldPresentDeviceApprovalAlert(
+                enabled: true,
+                sceneActive: true,
+                stateLoaded: false,
+                hasPendingRequest: true
+            )
+        )
+        XCTAssertFalse(
+            irisDriveShouldPresentDeviceApprovalAlert(
+                enabled: false,
+                sceneActive: true,
+                stateLoaded: true,
+                hasPendingRequest: true
+            )
+        )
+        XCTAssertFalse(
+            irisDriveShouldPresentDeviceApprovalAlert(
+                enabled: true,
+                sceneActive: true,
+                stateLoaded: true,
+                hasPendingRequest: false
+            )
+        )
+        XCTAssertTrue(
+            irisDriveShouldPresentDeviceApprovalAlert(
+                enabled: true,
+                sceneActive: true,
+                stateLoaded: true,
+                hasPendingRequest: true
+            )
+        )
+    }
 }

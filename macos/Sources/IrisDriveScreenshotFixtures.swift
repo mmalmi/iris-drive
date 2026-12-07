@@ -258,6 +258,20 @@ enum IrisDriveScreenshotFixtures {
         ])
         status.lastEvent = "Fixture state"
         status.copyStatus = nil
+        if tabArgument == "awaiting-approval" {
+            status.setupComplete = false
+            status.awaitingApproval = true
+            status.revoked = false
+            status.setupState = "awaiting_approval"
+            status.setupLabel = "Waiting for approval"
+            status.appKeyLinkRequestURL =
+                "https://drive.iris.to/approve-device/"
+                + Data("{\"deviceAppKeyNpub\":\"\(fakeNpub("mac"))\",\"label\":\"MacBook Pro\",\"requestNpub\":\"\(fakeNpub("req"))\",\"requestSecret\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}".utf8)
+                .base64EncodedString()
+                .replacingOccurrences(of: "+", with: "-")
+                .replacingOccurrences(of: "/", with: "_")
+                .replacingOccurrences(of: "=", with: "")
+        }
         applyUpdateStep(to: status)
     }
 

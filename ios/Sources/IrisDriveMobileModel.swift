@@ -92,6 +92,8 @@ final class IrisDriveMobileModel: ObservableObject {
     @Published var authorizationState = "Not linked"
     @Published var pendingContentLink: PendingContentLink?
     @Published var pendingDeviceApprovalRequest: String?
+    @Published var deviceApprovalNotice: DeviceApprovalNotice?
+    var deferredIncomingURL: URL?
     @Published var authorizedDeviceCount = 0
     @Published var onlineDeviceCount = 0
     @Published var fileCount = 0
@@ -1909,6 +1911,10 @@ final class IrisDriveMobileModel: ObservableObject {
     }
 
     func handle(url: URL) {
+        if irisDriveShouldDeferIncomingURL(stateLoaded: stateLoaded) {
+            deferredIncomingURL = url
+            return
+        }
         let linkInput = IrisDriveNativeLinkInput.classify(url.absoluteString)
         if handleShareLink(linkInput, url: url) { return }
         if linkInput.kind == "share_dialog" {
@@ -1943,15 +1949,7 @@ final class IrisDriveMobileModel: ObservableObject {
             return
         }
 
-        if canAdminProfile, linkInput.isComplete {
-            requestDeviceApprovalConfirmation(url.absoluteString)
-            return
-        }
-
-        statusTitle = canAdminProfile ? "Invalid device invite" : "Open on a profile admin"
-        statusDetail = canAdminProfile
-            ? (linkInput.error.isEmpty ? url.absoluteString : linkInput.error)
-            : "Open this request on a profile admin device, or scan an invite link to join."
+        handleIncomingDeviceApproval(url: url, linkInput: linkInput)
     }
 
     func handleDebugLaunchEnvironment() {
@@ -2344,6 +2342,7 @@ final class IrisDriveMobileModel: ObservableObject {
             statusDetail = json
             writeDebugState(json)
             reconcileForegroundWorkIfAppActive()
+            processDeferredIncomingURLIfNeeded()
             return
         }
         if json == lastAppliedStateJson && stateLoaded {
@@ -2368,6 +2367,7 @@ final class IrisDriveMobileModel: ObservableObject {
         rebuildDerivedState()
         writeDebugState(json)
         reconcileForegroundWorkIfAppActive()
+        processDeferredIncomingURLIfNeeded()
     }
 
     private func reconcileForegroundWorkIfAppActive() {
