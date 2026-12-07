@@ -88,6 +88,7 @@ Options:
   --allow-partial        With --build, continue after unavailable platform builders
   --skip-zapstore        With --final, skip publishing the Android APK to Zapstore
   --skip-umbrel          With --final, skip publishing the multi-arch Umbrel image and bundle
+  --skip-app-store       With --final, skip submitting the iOS build for App Store Review
   --dry-run              Print actions without copying or publishing
   --help                 Show this help
 
@@ -115,6 +116,7 @@ function parseArgs(argv) {
     allowPartial: false,
     skipZapstore: false,
     skipUmbrel: false,
+    skipAppStore: false,
     dryRun: false,
   }
   for (let index = 0; index < argv.length; index += 1) {
@@ -169,6 +171,9 @@ function parseArgs(argv) {
         break
       case '--skip-umbrel':
         options.skipUmbrel = true
+        break
+      case '--skip-app-store':
+        options.skipAppStore = true
         break
       case '--dry-run':
         options.dryRun = true
@@ -840,7 +845,14 @@ function readProjectReleasePolicy() {
   return policy
 }
 
-function validateFinalPublishInputs({ env, skipZapstore, skipUmbrel, dryRun }) {
+function resolveAppStoreNotesPath(env, tag) {
+  const explicit = String(env.IRIS_DRIVE_APP_STORE_NOTES_PATH ?? '').trim()
+  if (explicit) return resolve(repoRoot, explicit)
+  const { version } = releaseVersionInfo(tag)
+  return join(repoRoot, 'artifacts', `release-${version}`, 'notes', 'store-notes.json')
+}
+
+function validateFinalPublishInputs({ env, tag, skipZapstore, skipUmbrel, skipAppStore, dryRun }) {
   const missing = []
   if (!skipZapstore) {
     if (!resolveZapstoreSignWith(env)) missing.push('Missing Zapstore signing key; set SIGN_WITH or NOSTR_KEY_PATH in .env.zapstore.local')
@@ -852,6 +864,17 @@ function validateFinalPublishInputs({ env, skipZapstore, skipUmbrel, dryRun }) {
       preflightUmbrelPublication({ dryRun, imageRepo: env.IRIS_DRIVE_UMBREL_IMAGE_REPO || 'ghcr.io/mmalmi/iris-drive-umbrel' })
     } catch (error) {
       missing.push(error instanceof Error ? error.message : String(error))
+    }
+  }
+  if (!skipAppStore) {
+    const asc = resolveIosAscAuth(env)
+    missing.push(...asc.problems.map(problem => `App Store Connect for App Store submission: ${problem}`))
+    if (asc.keyPath && !existsSync(asc.keyPath)) {
+      missing.push(`App Store Connect API key file not found: ${asc.keyPath}`)
+    }
+    const notesPath = resolveAppStoreNotesPath(env, tag)
+    if (!existsSync(notesPath)) {
+      missing.push(`Missing App Store release notes: ${notesPath} (set IRIS_DRIVE_APP_STORE_NOTES_PATH or pass --skip-app-store)`)
     }
   }
   if (missing.length > 0) throw new Error(`Missing final publish input(s): ${missing.join('; ')}`)
@@ -980,14 +1003,19 @@ function buildIosTestFlight({ env, tag, dryRun }) {
   const releaseVersion = releaseVersionInfo(tag)
   const publicTestFlight = channels.includes('public')
   const command = publicTestFlight ? 'ios-testflight-public' : 'ios-testflight'
+  const betaNotesPath = join(repoRoot, 'artifacts', `release-${releaseVersion.version}`, 'notes', 'beta-notes.txt')
+  const whatsNew = String(env.IRIS_DRIVE_TESTFLIGHT_WHATS_NEW ?? '').trim()
+    || (existsSync(betaNotesPath) ? readFileSync(betaNotesPath, 'utf8').trim() : '')
   console.log(`iOS TestFlight version: ${releaseVersion.version} (${releaseVersion.build})`)
   run('bash', [join(repoRoot, 'scripts', 'ios-build'), command], {
     dryRun,
     env: {
       ...env,
+      IRIS_DRIVE_IOS_INTERNAL_ONLY: env.IRIS_DRIVE_IOS_INTERNAL_ONLY ?? 'false',
       IRIS_DRIVE_IOS_TESTFLIGHT_CHANNELS: channels.join(','),
       IRIS_DRIVE_IOS_MARKETING_VERSION: releaseVersion.version,
       IRIS_DRIVE_IOS_BUILD_NUMBER: releaseVersion.build,
+      ...(whatsNew ? { IRIS_DRIVE_TESTFLIGHT_WHATS_NEW: whatsNew } : {}),
       IRIS_DRIVE_RELEASE_TAG: tag,
     },
   })
@@ -1006,8 +1034,8 @@ function resolveIosTestFlightChannels(env) {
     }
     return channels
   }
-  const publicTestFlight = String(env.IRIS_DRIVE_IOS_PUBLIC_TESTFLIGHT ?? '').trim() === '1'
-  return publicTestFlight ? ['public'] : ['internal']
+  const internalOnly = ['0', 'false', 'no', 'off'].includes(String(env.IRIS_DRIVE_IOS_PUBLIC_TESTFLIGHT ?? '').trim().toLowerCase())
+  return internalOnly ? ['internal'] : ['internal', 'public']
 }
 
 function buildReleaseArtifacts({ env, tag, options }) {
@@ -1280,6 +1308,26 @@ async function publishZapstore({ env, tag, assetDir, dryRun, plannedAssetNames =
   )
 }
 
+async function publishAppStore({ env, tag, dryRun }) {
+  const { version, build } = releaseVersionInfo(tag)
+  const buildNumber = String(env.IRIS_DRIVE_IOS_BUILD_NUMBER ?? '').trim() || build
+  const notesPath = resolveAppStoreNotesPath(env, tag)
+  if (dryRun) {
+    console.log(`Would submit Iris Drive ${version} (${buildNumber}) to App Store Review (${notesPath})`)
+    return
+  }
+  await runCommandAsync('bash', [join(repoRoot, 'scripts', 'app-store'), 'submit'], {
+    cwd: repoRoot,
+    dryRun,
+    env: {
+      ...env,
+      IRIS_DRIVE_IOS_MARKETING_VERSION: version,
+      IRIS_DRIVE_IOS_BUILD_NUMBER: buildNumber,
+      IRIS_DRIVE_APP_STORE_NOTES_PATH: notesPath,
+    },
+  })
+}
+
 async function main() {
   const options = parseArgs(process.argv.slice(2))
   const env = loadReleaseEnv({
@@ -1308,7 +1356,14 @@ async function main() {
 
   if (options.publish && !options.draft) {
     if (options.build) validateFinalReleaseBuildInputs({ env, steps: buildSteps })
-    validateFinalPublishInputs({ env, skipZapstore: options.skipZapstore, skipUmbrel: options.skipUmbrel, dryRun: options.dryRun })
+    validateFinalPublishInputs({
+      env,
+      tag,
+      skipZapstore: options.skipZapstore,
+      skipUmbrel: options.skipUmbrel,
+      skipAppStore: options.skipAppStore,
+      dryRun: options.dryRun,
+    })
     if (!options.dryRun) {
       requireMeshRelease(meshGate)
       catalogReceipt = readNativeCatalogReceipt(env.IRIS_DRIVE_CATALOG_GATE_RECEIPT, commit)
@@ -1374,6 +1429,7 @@ async function main() {
         () => runCommandAsync('haps', [...hapsArgs, '--publish'], { cwd: repoRoot, env: toolEnv, dryRun: options.dryRun }),
         ...(!options.skipZapstore ? [() => publishZapstore({ env, tag, assetDir, dryRun: options.dryRun, plannedAssetNames })] : []),
         ...(!options.skipUmbrel ? [() => publishUmbrelFromReleaseEnv({ env, tag, assetDir, dryRun: options.dryRun })] : []),
+        ...(!options.skipAppStore ? [() => publishAppStore({ env, tag, dryRun: options.dryRun })] : []),
       ]
       if (options.dryRun) { for (const publish of publishers) await publish() }
       else await Promise.all(publishers.map((publish) => publish()))

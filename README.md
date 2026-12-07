@@ -483,8 +483,11 @@ node scripts/release-ios-hosted.mjs testflight-internal put
    (`IRIS_DRIVE_MACOS_RELEASE_SMOKE_HOST=local` or `vm` decides explicitly).
    iOS export records the IPA hash and upload refuses any other IPA. Notes come
    from `artifacts/release-<version>/notes/beta-notes.txt` and
-   `store-notes.json`. Public TestFlight (`testflight-public put`) and App Store
-   review (`app-store submit`) are separate decisions; `app-store submit`
+   `store-notes.json`. Local iOS builds (`local-release.mjs --build --only ios`)
+   default to `APP_STORE_ELIGIBLE` internal + public TestFlight uploads, and
+   `local-release.mjs --final` submits the exact version for App Store review via
+   `scripts/app-store submit` alongside Hashtree, Haps, Zapstore, and Umbrel
+   (pass `--skip-app-store` to opt out); `app-store submit`
    creates or resumes the exact version's review and stops on missing metadata
    or a different attached build.
 4. Gate: `node scripts/release-gate-env.mjs -- just release-gate`. The wrapper

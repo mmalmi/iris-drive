@@ -33,6 +33,7 @@ test('final release dry-run builds required Windows artifacts without signing in
       '--final',
       '--dry-run',
       '--skip-zapstore',
+      '--skip-app-store',
       '--tag',
       'v9.9.9',
       '--only',

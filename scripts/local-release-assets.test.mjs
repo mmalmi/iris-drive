@@ -35,6 +35,7 @@ function finalDryRun(root, assetDir) {
       '--final',
       '--dry-run',
       '--skip-zapstore',
+      '--skip-app-store',
       '--tag',
       tag,
       '--asset-dir',

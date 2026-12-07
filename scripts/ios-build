@@ -68,7 +68,7 @@ TARGET_DIR="${CARGO_TARGET_DIR:-$(cargo metadata --format-version 1 --no-deps | 
 RUST_LIB_DIR="$TARGET_DIR/$RUST_IOS_TARGET/release"
 RUST_STATIC_LIB="$RUST_LIB_DIR/libiris_drive_app_core.a"
 IOS_UPLOAD_TRANSPORT="${IRIS_DRIVE_IOS_UPLOAD_TRANSPORT:-HTTP}"
-IOS_INTERNAL_ONLY="${IRIS_DRIVE_IOS_INTERNAL_ONLY:-true}"
+IOS_INTERNAL_ONLY="${IRIS_DRIVE_IOS_INTERNAL_ONLY:-false}"
 IOS_SIGNING_STYLE="${IRIS_DRIVE_IOS_SIGNING_STYLE:-manual}"
 IOS_ARCHIVE_PRIVACY_VERIFIED=false
 IOS_HOSTED_STAGE=""
@@ -104,7 +104,7 @@ env:
     App IDs, capabilities, and profiles with the App Store Connect API key
   IRIS_DRIVE_IOS_TESTFLIGHT_CHANNELS=internal,public for both channels
   IRIS_DRIVE_IOS_HOSTED_PRODUCT_DIR optional exact hosted receipt and ios-release-products.tar.gz for export/upload
-  IRIS_DRIVE_IOS_INTERNAL_ONLY=false for public-TestFlight capable exports
+  IRIS_DRIVE_IOS_INTERNAL_ONLY=true for internal-only TestFlight exports (default false / APP_STORE_ELIGIBLE)
   IRIS_DRIVE_IOS_AFTER_UPLOAD_COMMAND optional shell command after upload
   IRIS_DRIVE_IOS_SKIP_TESTFLIGHT_PUBLISH=1 to upload without attaching/submitting
 EOF
@@ -650,7 +650,7 @@ ensure_app_store_record() {
 }
 
 run_ios_testflight() {
-  IOS_INTERNAL_ONLY="${IRIS_DRIVE_IOS_INTERNAL_ONLY:-true}"
+  IOS_INTERNAL_ONLY="${IRIS_DRIVE_IOS_INTERNAL_ONLY:-false}"
   ensure_app_store_record
   run_ios_archive
   run_ios_export

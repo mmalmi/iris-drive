@@ -199,15 +199,16 @@ async function runWindowsLane({ host, tag, commit, distDir, env, dryRun }) {
     { env, dryRun, label: 'windows:push' })
 
   const ps = [
-    '$ErrorActionPreference = "Stop"',
-    `$work = Join-Path $HOME "src\\iris-drive-local-release-${tag}"`,
+    "$ErrorActionPreference = 'Stop'",
+    `$work = Join-Path $HOME 'src\\iris-drive-local-release-${tag}'`,
     'if (Test-Path $work) { Remove-Item -Recurse -Force $work }',
-    'git clone (Join-Path $HOME "git\\iris-drive.git") $work',
+    "git clone (Join-Path $HOME 'git\\iris-drive.git') $work",
     'Set-Location $work',
     `git checkout --detach ${commit}`,
     `node scripts/local-release.mjs --tag ${tag} --build --only windows`,
   ].join('; ')
-  await runAsync('ssh', [host, `powershell -NoProfile -ExecutionPolicy Bypass -Command '${ps.replace(/'/g, "''")}'`],
+  const encodedPs = Buffer.from(ps, 'utf16le').toString('base64')
+  await runAsync('ssh', [host, `powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand ${encodedPs}`],
     { env, dryRun, label: 'windows:build' })
 
   if (!dryRun) mkdirSync(distDir, { recursive: true })

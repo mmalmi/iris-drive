@@ -63,7 +63,7 @@ test('final dry-run plans the head through the provider and its read-back', t =>
     writeFileSync(join(assetDir, name), name)
   }
   const result = spawnSync(process.execPath, [fileURLToPath(new URL('./local-release.mjs', import.meta.url)),
-    '--final', '--dry-run', '--skip-zapstore', '--tag', 'v9.9.9', '--asset-dir', assetDir,
+    '--final', '--dry-run', '--skip-zapstore', '--skip-app-store', '--tag', 'v9.9.9', '--asset-dir', assetDir,
     '--stage-dir', join(root, 'stage')], {
     encoding: 'utf8',
     env: { ...process.env, IRIS_DRIVE_RELEASE_NPUB: 'npub1example', [providerConfigEnv]: '/provider/config',

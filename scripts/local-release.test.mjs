@@ -245,6 +245,7 @@ test('local-release dry-run validates planned build assets over partial existing
       '--final',
       '--dry-run',
       '--skip-zapstore',
+      '--skip-app-store',
       '--tag',
       'v9.9.9',
       '--only',
@@ -296,6 +297,7 @@ test('local-release final dry-run refreshes public release resolver after htree 
       '--final',
       '--dry-run',
       '--skip-zapstore',
+      '--skip-app-store',
       '--tag',
       'v9.9.9',
       '--asset-dir',
@@ -334,6 +336,7 @@ test('local-release final dry-run rejects a missing Android keystore file', () =
       '--final',
       '--dry-run',
       '--skip-zapstore',
+      '--skip-app-store',
       '--tag',
       'v9.9.9',
       '--only',
@@ -369,6 +372,7 @@ test('local-release final dry-run rejects unnamed App Store Connect auth for iOS
       '--final',
       '--dry-run',
       '--skip-zapstore',
+      '--skip-app-store',
       '--tag',
       'v9.9.9',
       '--only',
@@ -403,6 +407,7 @@ test('local-release final dry-run rejects missing macOS notarization auth', () =
       '--final',
       '--dry-run',
       '--skip-zapstore',
+      '--skip-app-store',
       '--tag',
       'v9.9.9',
       '--only',
@@ -445,6 +450,7 @@ test('local-release final dry-run preflights Zapstore signing before publishing'
       '--build',
       '--final',
       '--dry-run',
+      '--skip-app-store',
       '--tag',
       'v9.9.9',
       '--only',
@@ -486,6 +492,7 @@ test('local-release final dry-run can plan Zapstore publish from signed Android 
       '--build',
       '--final',
       '--dry-run',
+      '--skip-app-store',
       '--tag',
       'v9.9.9',
       '--only',
@@ -779,8 +786,8 @@ test('local-release build-only mode does not stage existing unsigned artifacts',
   assert.match(result.stdout, /Release build steps: \(none\)/)
 })
 
-test('local-release dry-run routes iOS builds through the TestFlight script', () => {
-  const result = spawnSync(
+test('local-release dry-run defaults iOS builds to APP_STORE_ELIGIBLE public TestFlight and supports internal-only override', () => {
+  const defaultResult = spawnSync(
     process.execPath,
     [
       fileURLToPath(new URL('./local-release.mjs', import.meta.url)),
@@ -794,9 +801,106 @@ test('local-release dry-run routes iOS builds through the TestFlight script', ()
     { encoding: 'utf8' },
   )
 
-  assert.equal(result.status, 0, result.stderr)
-  assert.match(result.stdout, /scripts\/ios-build ios-testflight/)
-  assert.doesNotMatch(result.stdout, /Would archive\/export\/upload/)
+  assert.equal(defaultResult.status, 0, defaultResult.stderr)
+  assert.match(defaultResult.stdout, /scripts\/ios-build ios-testflight-public/)
+  assert.doesNotMatch(defaultResult.stdout, /Would archive\/export\/upload/)
+
+  const internalResult = spawnSync(
+    process.execPath,
+    [
+      fileURLToPath(new URL('./local-release.mjs', import.meta.url)),
+      '--build',
+      '--dry-run',
+      '--only',
+      'ios',
+      '--tag',
+      'v9.9.9',
+    ],
+    {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        IRIS_DRIVE_IOS_TESTFLIGHT_CHANNELS: 'internal',
+      },
+    },
+  )
+
+  assert.equal(internalResult.status, 0, internalResult.stderr)
+  assert.match(internalResult.stdout, /scripts\/ios-build ios-testflight(\s|$)/)
+  assert.doesNotMatch(internalResult.stdout, /scripts\/ios-build ios-testflight-public/)
+})
+
+test('local-release final dry-run plans App Store Review submission by default and validates notes', () => {
+  const root = mkdtempSync(join(tmpdir(), 'iris-drive-app-store-plan-test-'))
+  const assetDir = join(root, 'dist')
+  const stageDir = join(root, 'stage')
+  const keyPath = join(root, 'AuthKey_TEST123456.p8')
+  const notesPath = join(root, 'store-notes.json')
+  mkdirSync(assetDir)
+  for (const name of plannedReleaseAssetNames('v9.9.9', ['macos', 'linux', 'windows', 'android'])) {
+    writeFileSync(join(assetDir, name), name)
+  }
+  writeFileSync(keyPath, 'test key placeholder')
+
+  const missingNotes = spawnSync(
+    process.execPath,
+    [
+      fileURLToPath(new URL('./local-release.mjs', import.meta.url)),
+      '--final',
+      '--dry-run',
+      '--skip-zapstore',
+      '--skip-umbrel',
+      '--tag',
+      'v9.9.9',
+      '--asset-dir',
+      assetDir,
+      '--stage-dir',
+      stageDir,
+    ],
+    {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        IRIS_DRIVE_ASC_AUTH_KEY_PATH: keyPath,
+        IRIS_DRIVE_ASC_AUTH_KEY_ID: 'TEST123456',
+        IRIS_DRIVE_ASC_AUTH_KEY_ISSUER_ID: '11111111-1111-1111-1111-111111111111',
+        IRIS_DRIVE_APP_STORE_NOTES_PATH: notesPath,
+      },
+    },
+  )
+  assert.equal(missingNotes.status, 1)
+  assert.match(missingNotes.stderr, /Missing App Store release notes/)
+
+  writeFileSync(notesPath, JSON.stringify({ 'en-US': 'Release notes' }))
+  const planned = spawnSync(
+    process.execPath,
+    [
+      fileURLToPath(new URL('./local-release.mjs', import.meta.url)),
+      '--final',
+      '--dry-run',
+      '--skip-zapstore',
+      '--skip-umbrel',
+      '--tag',
+      'v9.9.9',
+      '--asset-dir',
+      assetDir,
+      '--stage-dir',
+      stageDir,
+    ],
+    {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        IRIS_DRIVE_RELEASE_NPUB: 'npub1example',
+        IRIS_DRIVE_ASC_AUTH_KEY_PATH: keyPath,
+        IRIS_DRIVE_ASC_AUTH_KEY_ID: 'TEST123456',
+        IRIS_DRIVE_ASC_AUTH_KEY_ISSUER_ID: '11111111-1111-1111-1111-111111111111',
+        IRIS_DRIVE_APP_STORE_NOTES_PATH: notesPath,
+      },
+    },
+  )
+  assert.equal(planned.status, 0, planned.stderr)
+  assert.match(planned.stdout, /Would submit Iris Drive 9\.9\.9 \(9009015\) to App Store Review/)
 })
 
 test('local-release dry-run passes release versions to the iOS TestFlight builder', () => {
