@@ -13,7 +13,7 @@ export function requirePassingCatalog(results) {
 }
 
 export function readNativeCatalogReceipt(path, commit) {
-  assert.ok(path, 'Set IRIS_DRIVE_CATALOG_GATE_RECEIPT to the successful hosted catalog receipt')
+  assert.ok(path, 'Set IRIS_DRIVE_CATALOG_GATE_RECEIPT to the successful native catalog receipt')
   const receipt = JSON.parse(readFileSync(path, 'utf8'))
   assert.ok(receipt?.schema === 1 && receipt.status === 'passed'
     && /^[a-f0-9]{40}$/.test(commit) && receipt.commit === commit

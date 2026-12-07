@@ -10,13 +10,20 @@ export function validateMeshReceipt(receipt, commit) {
     throw new Error('Mesh gate receipt must come from the pinned clean release lab')
   }
   const expected = {
-    drive: { source: 'htree://npub1xdhnr9mrv47kkrn95k6cwecearydeh8e895990n3acntwvmgk2dsdeeycm/iris-drive', rev: commit },
-    chat: { source: 'https://github.com/irislib/iris-chat-rs', rev: 'f3ec6dff066508cb891dfdda7b21b088b1898076' },
-    hashtree: { source: 'crates.io', version: '0.3.0' },
+    drive: { sources: ['htree://npub1xdhnr9mrv47kkrn95k6cwecearydeh8e895990n3acntwvmgk2dsdeeycm/iris-drive'], rev: commit },
+    chat: {
+      sources: [
+        'htree://npub1xdhnr9mrv47kkrn95k6cwecearydeh8e895990n3acntwvmgk2dsdeeycm/iris-chat-rs',
+        'https://github.com/irislib/iris-chat-rs',
+      ],
+      rev: 'f3ec6dff066508cb891dfdda7b21b088b1898076',
+    },
+    hashtree: { sources: ['crates.io'], version: '0.3.0' },
   }
-  for (const [name, source] of Object.entries(expected)) {
+  for (const [name, { sources, ...fields }] of Object.entries(expected)) {
     const product = receipt.products?.[name]
-    if (!product || Object.entries(source).some(([key, value]) => product[key] !== value)
+    if (!product || !sources.includes(product.source)
+        || Object.entries(fields).some(([key, value]) => product[key] !== value)
         || !/^[0-9a-f]{64}$/.test(product.sha256)) {
       throw new Error(`Mesh gate receipt does not match the ${name} release source`)
     }

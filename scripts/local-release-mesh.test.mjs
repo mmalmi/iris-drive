@@ -30,6 +30,9 @@ function receipt(revision = sha) {
 
 test('mesh receipt binds candidate, lab, companions and measured budgets', () => {
   validateMeshReceipt(receipt(), sha)
+  const htreeChat = receipt()
+  htreeChat.products.chat.source = 'htree://npub1xdhnr9mrv47kkrn95k6cwecearydeh8e895990n3acntwvmgk2dsdeeycm/iris-chat-rs'
+  validateMeshReceipt(htreeChat, sha)
   const mutations = [
     value => { value.lab_revision = sha },
     value => { value.release_gate = false },

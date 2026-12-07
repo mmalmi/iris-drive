@@ -81,8 +81,8 @@ test('the hosted web check uses the pinned Git helper independently of the journ
 
 test('the release route keeps local machine details out of the repository', () => {
   const files = ['README.md', 'scripts/release-gate-env.mjs', 'scripts/release-hosted-stage.mjs',
-    'scripts/release-ios-hosted.mjs', 'scripts/release-tools.mjs', 'scripts/macos-vm-release-smoke.sh',
-    'scripts/release-android-signing.mjs', 'scripts/zapstore-readback.mjs']
+    'scripts/release-ios-hosted.mjs', 'scripts/release-tools.mjs', 'scripts/local-release-all.mjs',
+    'scripts/macos-vm-release-smoke.sh', 'scripts/release-android-signing.mjs', 'scripts/zapstore-readback.mjs']
   for (const file of files) {
     const text = read(file)
     assert.doesNotMatch(text, /\/Users\/|\/private\/tmp|\.codex_all|~\/src\/iris-drive\b/, `${file} has no local paths`)

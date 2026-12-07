@@ -32,13 +32,21 @@ export function defaultCacheDir(env = process.env, platform = process.platform) 
   return join(base, 'iris-drive', 'release-tools')
 }
 
+function assetUrls(tool, name) {
+  const bases = [tool.url, ...(Array.isArray(tool.fallbackUrls) ? tool.fallbackUrls : [])].filter(Boolean)
+  return bases.map(base => base + name)
+}
+
 function pinnedArchives(lock, target) {
   const haps = lock.haps.assets[target]
   const hashtree = lock.hashtree.assets[target]
   if (!haps || !hashtree) {
     throw new Error(`No pinned release tools for ${target}; add its archives to scripts/release-tools.lock.json`)
   }
-  return [{ ...haps, url: lock.haps.url + haps.name }, { ...hashtree, url: lock.hashtree.url + hashtree.name }]
+  return [
+    { ...haps, url: lock.haps.url + haps.name, urls: assetUrls(lock.haps, haps.name) },
+    { ...hashtree, url: lock.hashtree.url + hashtree.name, urls: assetUrls(lock.hashtree, hashtree.name) },
+  ]
 }
 
 const archivePath = (cacheDir, asset) => join(cacheDir, 'archives', `${asset.sha256}-${asset.name}`)
@@ -133,6 +141,23 @@ function curlDownload(url, dest) {
   if (result.status !== 0) throw new Error(`Could not download ${url}`)
 }
 
+function downloadFromCandidates(asset, partial, download) {
+  const urls = Array.isArray(asset.urls) && asset.urls.length > 0 ? asset.urls : [asset.url]
+  let lastError
+  for (const url of urls) {
+    rmSync(partial, { force: true })
+    try {
+      download(url, partial)
+    } catch (error) {
+      lastError = error
+      continue
+    }
+    verifiedArchive(partial, asset)
+    return
+  }
+  throw lastError ?? new Error(`Could not download ${asset.name}`)
+}
+
 export function installReleaseTools({
   lock = releaseToolsLock, cacheDir = defaultCacheDir(), target = hostTarget(),
   download = curlDownload, log = console.log,
@@ -143,8 +168,7 @@ export function installReleaseTools({
       mkdirSync(dirname(dest), { recursive: true })
       const partial = `${dest}.partial-${process.pid}`
       try {
-        download(asset.url, partial)
-        verifiedArchive(partial, asset)
+        downloadFromCandidates(asset, partial, download)
         renameSync(partial, dest)
       } finally {
         rmSync(partial, { force: true })

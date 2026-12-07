@@ -92,9 +92,12 @@ test('committed lock pins exact releases, commits and archive hashes for this Ma
   for (const tool of [haps, hashtree]) {
     assert.match(tool.version, /^\d+\.\d+\.\d+$/)
     assert.match(tool.commit, /^[0-9a-f]{40}$/)
-    assert.ok(tool.url.startsWith('https://github.com/mmalmi/'), tool.url)
-    assert.ok(tool.url.endsWith(`/releases/download/v${tool.version}/`), tool.url)
+    assert.ok(tool.url.startsWith('https://upload.iris.to/'), tool.url)
+    assert.ok(tool.url.endsWith(`/v${tool.version}/assets/`), tool.url)
     assert.ok(!/latest/i.test(tool.url))
+    assert.ok(Array.isArray(tool.fallbackUrls) && tool.fallbackUrls.length >= 1)
+    assert.ok(tool.fallbackUrls[0].startsWith('https://github.com/mmalmi/'), tool.fallbackUrls[0])
+    assert.ok(tool.fallbackUrls[0].endsWith(`/releases/download/v${tool.version}/`), tool.fallbackUrls[0])
     assert.ok(tool.assets[target], 'release Mac target is pinned')
     for (const asset of Object.values(tool.assets)) {
       assert.match(asset.sha256, /^[0-9a-f]{64}$/)
@@ -104,6 +107,24 @@ test('committed lock pins exact releases, commits and archive hashes for this Ma
   }
   for (const asset of Object.values(hashtree.assets)) assert.match(asset.gitRemoteHtreeSha256, /^[0-9a-f]{64}$/)
   assert.deepEqual(Object.keys(haps.assets).sort(), Object.keys(hashtree.assets).sort())
+})
+
+test('install prefers primary Hashtree URL and falls back to mirror only on transport error', () => {
+  const { lock, cacheDir, source } = fixture()
+  lock.haps.fallbackUrls = ['https://mirror.invalid/haps/v0.1.27/']
+  lock.hashtree.fallbackUrls = ['https://mirror.invalid/hashtree/v0.4.5/']
+  const seen = []
+  const download = (url, dest) => {
+    seen.push(url)
+    if (url.startsWith('https://example.invalid/hashtree/')) throw new Error('404 on primary')
+    writeFileSync(dest, readFileSync(join(source, url.split('/').pop())))
+  }
+  installReleaseTools({ lock, cacheDir, target, download, log() {} })
+  assert.deepEqual(seen, [
+    'https://example.invalid/haps/v0.1.27/haps.tar.gz',
+    'https://example.invalid/hashtree/v0.4.5/hashtree.tar.gz',
+    'https://mirror.invalid/hashtree/v0.4.5/hashtree.tar.gz',
+  ])
 })
 
 test('install downloads, verifies and then runs the pinned tools from the cache', () => {

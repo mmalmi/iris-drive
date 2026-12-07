@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process'
-import { accessSync, constants, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { accessSync, constants, lstatSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { archiveDigest } from './hosted-product-receipt.mjs'
 import { irisAppsCommit, irisAppsSource, requirePassingCatalog } from './native-catalog-release.mjs'
@@ -9,7 +9,8 @@ import { releaseToolsEnv } from './release-tools.mjs'
 import { stageHostedProduct } from './stage-hosted-product.mjs'
 
 const root = resolve(process.env.SOURCE_ROOT)
-const inputs = resolve(process.env.PRODUCT_INPUTS)
+const localArchiveEnv = String(process.env.LOCAL_LINUX_CLI_ARCHIVE ?? '').trim()
+const inputs = localArchiveEnv ? '' : resolve(process.env.PRODUCT_INPUTS)
 const output = resolve(process.env.CHECK_OUTPUT)
 const scripts = dirname(fileURLToPath(import.meta.url))
 const env = { ...process.env, CI: 'true' }
@@ -20,12 +21,30 @@ const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' 
 const commit = git(root, 'rev-parse', 'HEAD')
 if (commit !== env.SOURCE_COMMIT) throw new Error('Native source candidate mismatch')
 
-const product = stageHostedProduct({ repoRoot: root, productDirectory: inputs, platform: 'linux',
-  run, env, destinationParent: output })
-const archives = readdirSync(product).filter(name => name.endsWith('-x86_64-unknown-linux-gnu.tar.gz'))
-if (archives.length !== 1) throw new Error('Expected exactly one packaged Linux CLI archive')
-const [name] = archives
-const archive = join(product, name)
+let name
+let archive
+if (localArchiveEnv) {
+  if (git(root, 'status', '--porcelain', '--untracked-files=all')) {
+    throw new Error('Local catalog gate requires a clean source checkout')
+  }
+  archive = resolve(localArchiveEnv)
+  name = basename(archive)
+  if (!name.endsWith('-x86_64-unknown-linux-gnu.tar.gz')) {
+    throw new Error('LOCAL_LINUX_CLI_ARCHIVE must be a packaged Linux CLI archive (*-x86_64-unknown-linux-gnu.tar.gz)')
+  }
+  const meta = lstatSync(archive)
+  if (meta.isSymbolicLink() || !meta.isFile()) {
+    throw new Error('LOCAL_LINUX_CLI_ARCHIVE must be a regular non-symlink file')
+  }
+  mkdirSync(output, { recursive: true })
+} else {
+  const product = stageHostedProduct({ repoRoot: root, productDirectory: inputs, platform: 'linux',
+    run, env, destinationParent: output })
+  const archives = readdirSync(product).filter(entry => entry.endsWith('-x86_64-unknown-linux-gnu.tar.gz'))
+  if (archives.length !== 1) throw new Error('Expected exactly one packaged Linux CLI archive')
+  ;[name] = archives
+  archive = join(product, name)
+}
 const cliPayload = join(output, 'cli-payload')
 mkdirSync(cliPayload)
 run('python3', [join(scripts, 'unpack-hosted-product.py'), archive, cliPayload])

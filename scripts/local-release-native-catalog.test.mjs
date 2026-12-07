@@ -50,4 +50,6 @@ test('hosted source checkouts include durable public Nostr relays', async () => 
     assert.match(source, /wss:\/\/relay\.primal\.net/)
     assert.match(source, /wss:\/\/relay\.damus\.io/)
   }
+  const catalogCheck = await readFile(new URL('./check-hosted-catalog.mjs', import.meta.url), 'utf8')
+  assert.match(catalogCheck, /LOCAL_LINUX_CLI_ARCHIVE/)
 })

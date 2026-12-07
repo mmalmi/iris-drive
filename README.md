@@ -413,16 +413,30 @@ boundaries, not every edit. Dedicated simulator/device reset is opt-in through
 
 ### Release
 
-Releases ship binaries built by GitHub Actions from an exact commit. They are
-verified, signed and published from a clean checkout of that commit; every step
-below refuses another commit, a changed tree or a product whose receipt does
-not match.
+Releases are built, verified, signed and published locally from an exact clean
+commit (GitHub Actions workflows remain optional mirrors only; never require
+GitHub Actions builds). Every step below refuses another commit, a changed tree
+or a product whose receipt does not match.
 
 1. Version: `node scripts/local-release.mjs --tag vX.Y.Z --build --only platform-versions`,
    then `cargo update --workspace --offline` for the root and for
    `--manifest-path linux/Cargo.toml`, retitle "Unreleased" in `CHANGELOG.md`,
    run `just verify-fast`, commit and push.
-2. Hosted builds and the Iris Stack gate:
+2. Local multi-platform build and gates (primary path):
+
+```bash
+node scripts/local-release-all.mjs --tag vX.Y.Z
+```
+
+   This builds macOS (signed, notarized, stapled, launch-smoked), Android
+   (signed APK + AAB), and iOS (TestFlight upload) locally on macOS in parallel
+   with Linux (`.deb` + CLI tarball + local `scripts/check-hosted-catalog.mjs`
+   via `LOCAL_LINUX_CLI_ARCHIVE`) and Windows (`.exe` + `.zip` + CLI `.zip`) on
+   the configured local lab hosts (`scripts/release-gate-env.mjs`). Run the
+   pinned Iris Stack gate (`scripts/mesh-release-gate.mjs`) locally to produce
+   `IRIS_STACK_GATE_RECEIPT`.
+
+   Optional hosted mirror fallback (GitHub Actions):
 
 ```bash
 gh workflow run release-products.yml --ref master -f commit=<sha> -f platform=release
