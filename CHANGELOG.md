@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.59 - 2026-12-08
+
+- Optimized iOS foreground CPU and resource usage across multi-device sync and
+  drained pending shared uploads during iOS background refresh.
+- Sped up device approval and fixed iOS QR deep-link handling, macOS layout,
+  FileProvider reset, and download URL handling.
+- Retried daemon browser gateway bind cleanly on startup.
+- Switched release builds and pinned tool fetches to local-first and
+  Hashtree-first paths (GitHub workflows optional only).
+
 ## 0.1.58 - 2026-12-07
 
 - Converged shared folder links on offline-capable v2 links and removed legacy
