@@ -241,6 +241,30 @@ impl ProfileState {
     }
 
     #[must_use]
+    pub fn active_social_profile_facets(&self) -> Vec<NostrIdentityFacet> {
+        let mut facets = self
+            .profile_projection()
+            .active_facets
+            .into_values()
+            .filter(|facet| facet.has_purpose(NostrIdentityKeyPurpose::SocialProfile))
+            .collect::<Vec<_>>();
+        facets.sort_by(|left, right| {
+            left.added_at
+                .cmp(&right.added_at)
+                .then_with(|| left.pubkey.cmp(&right.pubkey))
+        });
+        facets
+    }
+
+    #[must_use]
+    pub fn active_social_profile_pubkeys(&self) -> Vec<String> {
+        self.active_social_profile_facets()
+            .into_iter()
+            .map(|facet| facet.pubkey)
+            .collect()
+    }
+
+    #[must_use]
     pub fn active_root_writer_app_key_pubkeys(&self) -> Vec<String> {
         let mut app_keys = if self.has_profile_roster_evidence() {
             let projection = self.profile_projection();
@@ -1754,6 +1778,101 @@ impl Profile {
         self.rotate_profile_dck_epoch(&dck, now + 1)?;
         self.sync_app_keys_from_profile_with_device_labels();
         Ok(recovery_pubkey)
+    }
+
+    /// Link an existing Nostr public key as a zero-authority `social_profile`
+    /// facet (`can_write_roots = false`, `can_admin_profile = false`,
+    /// `can_recover_app_keys = false`, no secret wraps).
+    ///
+    /// Returns the `add_facet` op so the Nostr key can sign its matching kind
+    /// `7368` facet acceptance. Re-linking a previously unlinked `social_profile`
+    /// key is allowed; keys previously used as device/recovery authorities
+    /// cannot be added here.
+    pub fn add_social_profile(
+        &mut self,
+        social_pubkey_or_npub: &str,
+        label: Option<String>,
+    ) -> Result<SignedNostrIdentityRosterOp, ProfileError> {
+        if !self.state.can_admin_profile() {
+            return Err(ProfileError::NoAdminAuthority);
+        }
+        let social_pubkey = crate::link_input::normalize_app_key_pubkey(social_pubkey_or_npub)
+            .map_err(|e| ProfileError::InvalidAppKeyPubkey(e.to_string()))?;
+        let projection = self.state.profile_projection();
+        if let Some(facet) = projection.active_facets.get(&social_pubkey) {
+            if facet.has_purpose(NostrIdentityKeyPurpose::SocialProfile)
+                && !facet.is_app_key()
+                && !facet.capabilities.can_write_roots
+                && !facet.capabilities.can_admin_profile
+                && !facet.capabilities.can_recover_app_keys
+                && !facet.capabilities.can_receive_secret_wraps
+                && !facet.capabilities.can_decrypt_secret_epochs
+                && let Some(existing_op) =
+                    crate::social_profile::social_profile_add_op(&self.state, &social_pubkey)
+            {
+                return Ok(existing_op.clone());
+            }
+            return Err(ProfileError::AppKeyAlreadyAuthorized);
+        }
+        let previously_privileged = self.state.profile_roster_ops.iter().any(|op| {
+            matches!(
+                &op.content.op,
+                NostrIdentityRosterOp::AddFacet { facet }
+                    if facet.pubkey == social_pubkey
+                        && (facet.is_app_key()
+                            || facet.has_purpose(NostrIdentityKeyPurpose::RecoveryPhrase)
+                            || facet.has_purpose(NostrIdentityKeyPurpose::Nip46Signer))
+            )
+        });
+        if previously_privileged {
+            return Err(ProfileError::CurrentAppKeyTombstoned);
+        }
+
+        let now = next_profile_timestamp(&self.state);
+        let clean_label = label
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty());
+        self.append_profile_roster_op(
+            NostrIdentityRosterOp::AddFacet {
+                facet: NostrIdentityFacet::social_profile(social_pubkey.clone(), now, clean_label),
+            },
+            now,
+        )?;
+        self.sync_app_keys_from_profile_with_device_labels();
+        crate::social_profile::social_profile_add_op(&self.state, &social_pubkey)
+            .cloned()
+            .ok_or(ProfileError::AppKeyNotInRoster)
+    }
+
+    /// Unlink an active zero-authority `social_profile` facet from this Drive
+    /// profile's roster via `tombstone_facet`. Does not rotate the DCK because
+    /// `social_profile` facets never hold secret wraps.
+    pub fn remove_social_profile(
+        &mut self,
+        social_pubkey_or_npub: &str,
+    ) -> Result<(), ProfileError> {
+        if !self.state.can_admin_profile() {
+            return Err(ProfileError::NoAdminAuthority);
+        }
+        let social_pubkey = crate::link_input::normalize_app_key_pubkey(social_pubkey_or_npub)
+            .map_err(|e| ProfileError::InvalidAppKeyPubkey(e.to_string()))?;
+        let projection = self.state.profile_projection();
+        let Some(facet) = projection.active_facets.get(&social_pubkey) else {
+            return Err(ProfileError::AppKeyNotInRoster);
+        };
+        if !facet.has_purpose(NostrIdentityKeyPurpose::SocialProfile) || facet.is_app_key() {
+            return Err(ProfileError::AppKeyNotInRoster);
+        }
+        let now = next_profile_timestamp(&self.state);
+        self.append_profile_roster_op(
+            NostrIdentityRosterOp::TombstoneFacet {
+                pubkey: social_pubkey,
+                reason: Some("social_profile_unlinked".to_owned()),
+            },
+            now,
+        )?;
+        self.sync_app_keys_from_profile_with_device_labels();
+        Ok(())
     }
 
     /// Use the profile's recovery phrase authority to admit this install's

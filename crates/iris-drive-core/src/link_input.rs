@@ -168,7 +168,12 @@ pub fn resolve_app_key_link_target(
 }
 
 pub fn normalize_app_key_pubkey(input: &str) -> Result<String> {
-    let trimmed = input.trim();
+    let trimmed = input
+        .trim()
+        .strip_prefix("nostr:")
+        .or_else(|| input.trim().strip_prefix("NOSTR:"))
+        .unwrap_or_else(|| input.trim())
+        .trim();
     if trimmed.is_empty() {
         return Err(anyhow!("public key is required"));
     }
@@ -176,11 +181,19 @@ pub fn normalize_app_key_pubkey(input: &str) -> Result<String> {
         let pubkey = PublicKey::from_bech32(trimmed).context("parsing npub")?;
         return Ok(pubkey.to_hex());
     }
+    if trimmed.starts_with("nprofile1") {
+        let decoded =
+            nostr_sdk::nips::nip19::Nip19::from_bech32(trimmed).context("parsing nprofile")?;
+        if let nostr_sdk::nips::nip19::Nip19::Profile(profile) = decoded {
+            return Ok(profile.public_key.to_hex());
+        }
+        return Err(anyhow!("expected nprofile1... public key, got {trimmed}"));
+    }
     if trimmed.len() == 64 && trimmed.chars().all(|ch| ch.is_ascii_hexdigit()) {
         return Ok(trimmed.to_ascii_lowercase());
     }
     Err(anyhow!(
-        "expected npub1... or 64-char hex pubkey, got {trimmed}"
+        "expected npub1..., nprofile1..., or 64-char hex pubkey, got {trimmed}"
     ))
 }
 

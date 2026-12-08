@@ -1138,11 +1138,51 @@ pub fn resolve_share_recipient_from_profile_evidence(
     acceptances: &[SignedNostrIdentityFacetAcceptance],
     display_name: Option<String>,
 ) -> Result<ResolvedShareRecipient, SharingError> {
+    resolve_share_recipient_from_profile_evidence_with_revocations(
+        profile_id,
+        representative_pubkey,
+        roster_ops,
+        acceptances,
+        &[],
+        display_name,
+    )
+}
+
+pub fn resolve_share_recipient_from_profile_evidence_with_revocations(
+    profile_id: NostrIdentityId,
+    representative_pubkey: &str,
+    roster_ops: &[SignedNostrIdentityRosterOp],
+    acceptances: &[SignedNostrIdentityFacetAcceptance],
+    revocations: &[crate::social_profile::SignedNostrIdentityKeyRevocation],
+    display_name: Option<String>,
+) -> Result<ResolvedShareRecipient, SharingError> {
     let projection = project_nostr_identity_roster(profile_id, roster_ops.to_vec());
-    resolve_share_recipient_from_roster(
+    let roster_ops_by_id: BTreeMap<&str, &SignedNostrIdentityRosterOp> = roster_ops
+        .iter()
+        .map(|op| (op.op_id.as_str(), op))
+        .collect();
+    let matching_acceptances: Vec<SignedNostrIdentityFacetAcceptance> = acceptances
+        .iter()
+        .filter(|acceptance| {
+            let Some(ref_id) = acceptance.content.roster_op_id.as_deref() else {
+                return true;
+            };
+            roster_ops_by_id.get(ref_id).is_some_and(|op| {
+                op.content.profile_id == profile_id
+                    && matches!(
+                        &op.content.op,
+                        NostrIdentityRosterOp::AddFacet { facet }
+                            if facet.pubkey == acceptance.content.facet_pubkey
+                    )
+            })
+        })
+        .cloned()
+        .collect();
+    resolve_share_recipient_from_roster_with_revocations(
         &projection,
         representative_pubkey,
-        acceptances,
+        &matching_acceptances,
+        revocations,
         display_name,
     )
 }
@@ -1151,6 +1191,22 @@ pub(crate) fn resolve_share_recipient_from_roster(
     projection: &NostrIdentityRosterProjection,
     representative_pubkey: &str,
     acceptances: &[SignedNostrIdentityFacetAcceptance],
+    display_name: Option<String>,
+) -> Result<ResolvedShareRecipient, SharingError> {
+    resolve_share_recipient_from_roster_with_revocations(
+        projection,
+        representative_pubkey,
+        acceptances,
+        &[],
+        display_name,
+    )
+}
+
+pub(crate) fn resolve_share_recipient_from_roster_with_revocations(
+    projection: &NostrIdentityRosterProjection,
+    representative_pubkey: &str,
+    acceptances: &[SignedNostrIdentityFacetAcceptance],
+    revocations: &[crate::social_profile::SignedNostrIdentityKeyRevocation],
     display_name: Option<String>,
 ) -> Result<ResolvedShareRecipient, SharingError> {
     PublicKey::from_hex(representative_pubkey)
@@ -1169,13 +1225,14 @@ pub(crate) fn resolve_share_recipient_from_roster(
         representative_pubkey,
         representative_facet,
         acceptances,
+        revocations,
     ) {
         return Err(SharingError::RecipientResolution(
             "representative pubkey has no active self-signed profile link".to_string(),
         ));
     }
 
-    let app_pubkeys = accepted_share_app_pubkeys(projection, acceptances);
+    let app_pubkeys = accepted_share_app_pubkeys(projection, acceptances, revocations);
     if app_pubkeys.is_empty() {
         return Err(SharingError::RecipientResolution(
             "resolved NostrIdentity has no accepted AppKeys for sharing".to_string(),
@@ -1187,7 +1244,7 @@ pub(crate) fn resolve_share_recipient_from_roster(
         representative_npub: pubkey_npub(representative_pubkey),
         display_name: display_name.or_else(|| representative_facet.label.clone()),
         app_pubkeys,
-        linked_social_pubkeys: accepted_social_pubkeys(projection, acceptances),
+        linked_social_pubkeys: accepted_social_pubkeys(projection, acceptances, revocations),
     })
 }
 
@@ -1564,6 +1621,7 @@ fn representative_has_active_self_link(
     representative_pubkey: &str,
     facet: &NostrIdentityFacet,
     acceptances: &[SignedNostrIdentityFacetAcceptance],
+    revocations: &[crate::social_profile::SignedNostrIdentityKeyRevocation],
 ) -> bool {
     (facet.has_purpose(NostrIdentityKeyPurpose::SocialProfile)
         && has_active_facet_acceptance(
@@ -1571,6 +1629,7 @@ fn representative_has_active_self_link(
             representative_pubkey,
             NostrIdentityKeyPurpose::SocialProfile,
             acceptances,
+            revocations,
         ))
         || (facet.has_purpose(NostrIdentityKeyPurpose::AppKey)
             && has_active_facet_acceptance(
@@ -1578,12 +1637,14 @@ fn representative_has_active_self_link(
                 representative_pubkey,
                 NostrIdentityKeyPurpose::AppKey,
                 acceptances,
+                revocations,
             ))
 }
 
 fn accepted_share_app_pubkeys(
     projection: &NostrIdentityRosterProjection,
     acceptances: &[SignedNostrIdentityFacetAcceptance],
+    revocations: &[crate::social_profile::SignedNostrIdentityKeyRevocation],
 ) -> Vec<String> {
     projection
         .active_facets
@@ -1596,6 +1657,7 @@ fn accepted_share_app_pubkeys(
                     &facet.pubkey,
                     NostrIdentityKeyPurpose::AppKey,
                     acceptances,
+                    revocations,
                 )
         })
         .map(|facet| facet.pubkey.clone())
@@ -1605,6 +1667,7 @@ fn accepted_share_app_pubkeys(
 fn accepted_social_pubkeys(
     projection: &NostrIdentityRosterProjection,
     acceptances: &[SignedNostrIdentityFacetAcceptance],
+    revocations: &[crate::social_profile::SignedNostrIdentityKeyRevocation],
 ) -> Vec<String> {
     projection
         .active_facets
@@ -1616,6 +1679,7 @@ fn accepted_social_pubkeys(
                     &facet.pubkey,
                     NostrIdentityKeyPurpose::SocialProfile,
                     acceptances,
+                    revocations,
                 )
         })
         .map(|facet| facet.pubkey.clone())
@@ -1627,12 +1691,18 @@ fn has_active_facet_acceptance(
     facet_pubkey: &str,
     purpose: NostrIdentityKeyPurpose,
     acceptances: &[SignedNostrIdentityFacetAcceptance],
+    revocations: &[crate::social_profile::SignedNostrIdentityKeyRevocation],
 ) -> bool {
     acceptances.iter().any(|acceptance| {
         acceptance.content.facet_pubkey == facet_pubkey
             && acceptance.content.profile_id == projection.profile_id
             && acceptance.content.purposes.contains(&purpose)
             && acceptance.is_active_in_roster(projection)
+            && !crate::social_profile::is_acceptance_revoked_for_purpose(
+                acceptance,
+                purpose,
+                revocations,
+            )
     })
 }
 

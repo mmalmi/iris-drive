@@ -2081,6 +2081,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 status.profileId = account["profile_id"] as? String
                 status.currentAppKeyNpub = account["current_app_key_npub"] as? String
                 status.deviceNpub = account["current_app_key_npub"] as? String
+                status.linkedSocialNpubs = account["linked_social_npubs"] as? [String] ?? []
                 status.canAdminProfile =
                     account["can_admin_profile"] as? Bool ?? false
                 status.canExportRecoveryPhrase =
@@ -2096,6 +2097,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 status.profileId = nil
                 status.currentAppKeyNpub = nil
                 status.deviceNpub = nil
+                status.linkedSocialNpubs = []
                 status.appKeyLinkRequestURL = nil
                 status.appKeyLinkInviteURL = nil
                 status.inboundAppKeyLinkRequests = []
@@ -2266,6 +2268,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 status.profileId = account["profile_id"] as? String
                 status.currentAppKeyNpub = account["current_app_key_npub"] as? String
                 status.deviceNpub = account["current_app_key_npub"] as? String
+                status.linkedSocialNpubs = account["linked_social_npubs"] as? [String] ?? []
                 status.canAdminProfile =
                     account["can_admin_profile"] as? Bool ?? false
                 status.canExportRecoveryPhrase =
@@ -2284,6 +2287,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 status.profileId = nil
                 status.currentAppKeyNpub = nil
                 status.deviceNpub = nil
+                status.linkedSocialNpubs = []
                 status.appKeyLinkRequestURL = nil
                 status.appKeyLinkInviteURL = nil
                 status.inboundAppKeyLinkRequests = []

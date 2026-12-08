@@ -148,6 +148,29 @@ impl NativeAppRuntime {
                 role: parse_share_role(&role)?,
                 display_name: optional_trimmed(&display_name),
             },
+            NativeAppAction::AddSharePerson {
+                share_id,
+                pubkey,
+                role,
+                display_name,
+            } => {
+                let dir = Path::new(&self.data_dir);
+                let share_id: iris_drive_core::NostrIdentityId = share_id.parse()?;
+                let role = parse_share_role(&role)?;
+                let rt = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .context("building tokio runtime")?;
+                rt.block_on(iris_drive_core::share_person::add_person_to_share(
+                    dir,
+                    share_id,
+                    &pubkey,
+                    role,
+                    optional_trimmed(&display_name),
+                    std::time::Duration::from_secs(12),
+                ))?;
+                return iris_drive_core::share_actions::share_action_state(dir);
+            }
             NativeAppAction::RecordPendingShareInvite {
                 share_id,
                 representative_npub_hint,

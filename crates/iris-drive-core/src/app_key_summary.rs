@@ -237,6 +237,7 @@ pub struct NostrIdentitySummary {
     pub recovery_phrase_facet_count: usize,
     pub nip46_facet_count: usize,
     pub social_profile_facet_count: usize,
+    pub linked_social_npubs: Vec<String>,
     pub missing_key_wrap_npubs: Vec<String>,
 }
 
@@ -318,6 +319,11 @@ pub fn nostr_identity_summary(state: &ProfileState) -> NostrIdentitySummary {
             &projection,
             NostrIdentityKeyPurpose::SocialProfile,
         ),
+        linked_social_npubs: state
+            .active_social_profile_pubkeys()
+            .into_iter()
+            .map(|hex| pubkey_npub(&hex))
+            .collect(),
         missing_key_wrap_npubs,
     }
 }

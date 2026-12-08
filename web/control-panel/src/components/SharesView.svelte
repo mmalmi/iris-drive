@@ -21,6 +21,19 @@
   let activeShareLink = $state('');
   let activeShareName = $state('');
   let confirmingRemoveShareId = $state('');
+  let personInputs = $state<Record<string, string>>({});
+  let personRoles = $state<Record<string, 'editor' | 'reader'>>({});
+
+  async function handleAddPerson(shareId: string) {
+    const pubkey = (personInputs[shareId] ?? '').trim();
+    if (!pubkey) return;
+    const role = personRoles[shareId] ?? 'editor';
+    await onAction(
+      { type: 'add_share_person', share_id: shareId, pubkey, role, display_name: '' },
+      'Person added to share.',
+    );
+    personInputs = { ...personInputs, [shareId]: '' };
+  }
 
   $effect(() => {
     if (!selectedFolder && ui.shareable_folders.length) {
@@ -339,6 +352,35 @@
                   </button>
                 </div>
               {/each}
+            </div>
+          {/if}
+
+          {#if share.can_admin}
+            <div class="row" style="margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border);">
+              <input
+                class="input"
+                style="flex: 1;"
+                value={personInputs[share.share_id] ?? ''}
+                oninput={(e) => (personInputs = { ...personInputs, [share.share_id]: e.currentTarget.value })}
+                placeholder="Invite by Nostr npub1... or nprofile1..."
+                onkeydown={(e) => e.key === 'Enter' && handleAddPerson(share.share_id)}
+              />
+              <select
+                class="select"
+                style="width: auto;"
+                value={personRoles[share.share_id] ?? 'editor'}
+                onchange={(e) => (personRoles = { ...personRoles, [share.share_id]: e.currentTarget.value as 'editor' | 'reader' })}
+              >
+                <option value="editor">Editor</option>
+                <option value="reader">Reader</option>
+              </select>
+              <button
+                class="btn sm primary"
+                disabled={busy || !(personInputs[share.share_id] ?? '').trim()}
+                onclick={() => handleAddPerson(share.share_id)}
+              >
+                Add person
+              </button>
             </div>
           {/if}
 

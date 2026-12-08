@@ -19,7 +19,7 @@ use std::{
 use tokio::sync::watch;
 use tracing::instrument::WithSubscriber;
 
-fn signer_uri(value: &str) -> Result<NostrConnectURI> {
+pub(super) fn signer_uri(value: &str) -> Result<NostrConnectURI> {
     let invalid = || anyhow!("Enter a bunker:// link from your signer, including its relay");
     let url = Url::parse(value.trim()).map_err(|_| invalid())?;
     ensure!(
@@ -63,7 +63,7 @@ fn signer_uri(value: &str) -> Result<NostrConnectURI> {
 }
 
 #[derive(Clone, Default)]
-struct SignerApproval(Arc<Mutex<Option<String>>>);
+pub(super) struct SignerApproval(pub(super) Arc<Mutex<Option<String>>>);
 
 impl fmt::Debug for SignerApproval {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -94,8 +94,8 @@ impl AuthUrlHandler for SignerApproval {
 
 #[derive(Debug)]
 pub(super) struct SignerRequest {
-    approval: SignerApproval,
-    cancel: watch::Sender<bool>,
+    pub(super) approval: SignerApproval,
+    pub(super) cancel: watch::Sender<bool>,
 }
 
 impl FfiApp {
@@ -114,6 +114,12 @@ impl FfiApp {
                 Some(self.restore_with_signer(recovery_secret, app_key_label))
             }
             NativeAppAction::RestoreProfile { .. } => self.dispatch_recovery_phrase_restore(action),
+            NativeAppAction::LinkSocialProfile { signer, label } => {
+                Some(self.link_social_profile(signer, label))
+            }
+            NativeAppAction::RevokeSocialProfileLink { signer, profile_id } => {
+                Some(self.revoke_social_profile_link(signer, profile_id))
+            }
             _ => None,
         }
     }

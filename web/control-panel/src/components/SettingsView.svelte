@@ -19,6 +19,30 @@
 
   let newRelay = $state('');
   let newBlossom = $state('');
+  let socialSignerInput = $state('');
+  let revokeSignerInput = $state('');
+  let showSocialRevoke = $state(false);
+
+  async function linkSocialProfile() {
+    if (!socialSignerInput.trim()) return;
+    const signer = socialSignerInput.trim();
+    await onAction(
+      { type: 'link_social_profile', signer, label: '' },
+      'Nostr identity linked.',
+    );
+    socialSignerInput = '';
+  }
+
+  async function revokeSocialProfile() {
+    if (!revokeSignerInput.trim()) return;
+    const signer = revokeSignerInput.trim();
+    await onAction(
+      { type: 'revoke_social_profile_link', signer, profile_id: '' },
+      'Revocation published.',
+    );
+    revokeSignerInput = '';
+    showSocialRevoke = false;
+  }
 
   async function addRelay() {
     if (!newRelay.trim()) return;
@@ -160,6 +184,88 @@
       Add server
     </button>
   </div>
+</div>
+
+<div class="card">
+  <div class="card-header">
+    <h2>Nostr identity</h2>
+    {#if ui.profile?.linked_social_npubs?.length}
+      <span class="pill ok">Linked</span>
+    {/if}
+  </div>
+  <p class="muted" style="margin-top: 0;">
+    Link your Nostr key so friends can share folders with your Drive devices by npub. It has zero access to your files and cannot manage devices.
+  </p>
+
+  {#if ui.profile?.linked_social_npubs?.length}
+    <div class="stack" style="margin-bottom: 12px;">
+      {#each ui.profile.linked_social_npubs as npub (npub)}
+        <div class="list-item">
+          <div class="mono" style="word-break: break-all;">{npub}</div>
+          {#if ui.profile?.can_admin_profile}
+            <button
+              class="btn sm danger"
+              disabled={busy}
+              onclick={() =>
+                onAction(
+                  { type: 'unlink_social_profile', pubkey: npub },
+                  'Nostr identity unlinked.',
+                )}
+            >
+              Unlink
+            </button>
+          {/if}
+        </div>
+      {/each}
+    </div>
+  {/if}
+
+  {#if ui.profile?.can_admin_profile}
+    <div class="row" style="margin-bottom: 8px;">
+      <input
+        class="input"
+        style="flex: 1;"
+        type="password"
+        bind:value={socialSignerInput}
+        placeholder="bunker://... or transient nsec1... (never stored)"
+        onkeydown={(e) => e.key === 'Enter' && linkSocialProfile()}
+      />
+      <button
+        class="btn primary"
+        disabled={busy || !socialSignerInput.trim()}
+        onclick={linkSocialProfile}
+      >
+        Link Nostr key
+      </button>
+    </div>
+  {/if}
+
+  {#if showSocialRevoke}
+    <div class="row" style="margin-top: 8px;">
+      <input
+        class="input"
+        style="flex: 1;"
+        type="password"
+        bind:value={revokeSignerInput}
+        placeholder="bunker://... or nsec1... to revoke old Drive links"
+        onkeydown={(e) => e.key === 'Enter' && revokeSocialProfile()}
+      />
+      <button
+        class="btn danger"
+        disabled={busy || !revokeSignerInput.trim()}
+        onclick={revokeSocialProfile}
+      >
+        Publish revocation
+      </button>
+      <button class="btn sm" disabled={busy} onclick={() => { showSocialRevoke = false; revokeSignerInput = ''; }}>
+        Cancel
+      </button>
+    </div>
+  {:else}
+    <button class="btn sm" disabled={busy} onclick={() => (showSocialRevoke = true)}>
+      Revoke from Nostr key
+    </button>
+  {/if}
 </div>
 
 <div class="card">

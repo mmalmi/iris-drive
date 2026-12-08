@@ -77,6 +77,7 @@ struct IrisDriveControlPanel: View {
     @State private var backupCheckTotal = 0
     @State private var recoveryExport: [String: Any]?
     @State private var recoveryExportWordIndex = 0
+    @State private var showSocialProfileSheet = false
     @State private var showStartupLoading = false
 
     var body: some View {
@@ -1664,6 +1665,29 @@ struct IrisDriveControlPanel: View {
                 AccountKeyRow(title: "Current Device ID", value: status.deviceNpub) {
                     controller.copyDeviceKey()
                 }
+                ForEach(status.linkedSocialNpubs, id: \.self) { npub in
+                    HStack(spacing: 8) {
+                        AccountKeyRow(title: "Nostr Identity (discovery only)", value: npub) {
+                            irisDriveCopyToPasteboard(npub, feedback: "Nostr npub copied")
+                        }
+                        if status.canAdminProfile {
+                            Button("Unlink", role: .destructive) {
+                                controller.unlinkSocialProfile(pubkey: npub)
+                            }
+                            .buttonStyle(.borderless)
+                        }
+                    }
+                }
+                if status.canAdminProfile {
+                    Button {
+                        showSocialProfileSheet = true
+                    } label: {
+                        Label(
+                            status.linkedSocialNpubs.isEmpty ? "Link Nostr Identity…" : "Manage Nostr Identity…",
+                            systemImage: "person.badge.key.fill"
+                        )
+                    }
+                }
                 if status.canExportRecoveryPhrase {
                     Button {
                         recoveryExport = controller.exportRecoverySecret()
@@ -1717,6 +1741,9 @@ struct IrisDriveControlPanel: View {
                 payload: recoveryExport ?? [:],
                 wordIndex: $recoveryExportWordIndex
             )
+        }
+        .sheet(isPresented: $showSocialProfileSheet) {
+            MacSocialProfileSheet(controller: controller)
         }
     }
 

@@ -210,6 +210,8 @@ pub struct UiProfile {
     pub recovery_phrase_facet_count: u64,
     pub nip46_facet_count: u64,
     pub social_profile_facet_count: u64,
+    #[serde(default)]
+    pub linked_social_npubs: Vec<String>,
     pub missing_key_wraps: Vec<String>,
     pub can_export_recovery_phrase: bool,
     pub app_key_link_request: String,

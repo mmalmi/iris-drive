@@ -74,6 +74,64 @@ extension AppDelegate {
         )
     }
 
+    func addSharePerson(
+        shareId: String,
+        pubkey: String,
+        role: String,
+        displayName: String = "",
+        completion: @escaping (String?) -> Void
+    ) {
+        dispatchNativeAction(
+            [
+                "type": "add_share_person",
+                "share_id": shareId,
+                "pubkey": pubkey.trimmingCharacters(in: .whitespacesAndNewlines),
+                "role": role,
+                "display_name": displayName.trimmingCharacters(in: .whitespacesAndNewlines),
+            ],
+            progress: "Looking up Nostr profile",
+            success: "Person added to share",
+            completion: { completion(nil) },
+            failure: { error in completion(error.localizedDescription) }
+        )
+    }
+
+    func linkSocialProfile(signer: String, completion: @escaping (String?) -> Void) {
+        dispatchNativeAction(
+            [
+                "type": "link_social_profile",
+                "signer": signer.trimmingCharacters(in: .whitespacesAndNewlines),
+                "label": "",
+            ],
+            progress: "Linking Nostr identity",
+            success: "Nostr identity linked",
+            completion: { completion(nil) },
+            failure: { error in completion(error.localizedDescription) }
+        )
+    }
+
+    func unlinkSocialProfile(pubkey: String) {
+        dispatchNativeAction(
+            ["type": "unlink_social_profile", "pubkey": pubkey],
+            progress: "Unlinking Nostr identity",
+            success: "Nostr identity unlinked"
+        )
+    }
+
+    func revokeSocialProfileLink(signer: String, completion: @escaping (String?) -> Void) {
+        dispatchNativeAction(
+            [
+                "type": "revoke_social_profile_link",
+                "signer": signer.trimmingCharacters(in: .whitespacesAndNewlines),
+                "profile_id": "",
+            ],
+            progress: "Publishing revocation",
+            success: "Revocation published",
+            completion: { completion(nil) },
+            failure: { error in completion(error.localizedDescription) }
+        )
+    }
+
     func cancelShareJoin(shareId: String) {
         dispatchNativeAction(
             ["type": "cancel_share_join", "share_id": shareId],
@@ -175,6 +233,11 @@ struct InviteShareMemberSheet: View {
     @State private var link = ""
     @State private var loading = false
     @State private var confirmingRemoveEditLink = false
+    @State private var personInput = ""
+    @State private var personRole = "editor"
+    @State private var addingPerson = false
+    @State private var personFeedback = ""
+    @State private var personError = ""
 
     private var liveShare: IrisDriveShareStatus {
         status.shares.first(where: { $0.shareId == share.shareId }) ?? share
@@ -253,6 +316,38 @@ struct InviteShareMemberSheet: View {
                     }
                 }
             }
+            Divider()
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Invite by Nostr npub")
+                    .font(.subheadline.weight(.medium))
+                HStack(spacing: 8) {
+                    TextField("npub1... or nprofile1...", text: $personInput)
+                        .textFieldStyle(.roundedBorder)
+                        .disableAutocorrection(true)
+                        .disabled(addingPerson)
+                    Picker("Role", selection: $personRole) {
+                        Text("Editor").tag("editor")
+                        Text("Reader").tag("reader")
+                    }
+                    .labelsHidden()
+                    .frame(width: 92)
+                    .disabled(addingPerson)
+                    Button(addingPerson ? "Adding…" : "Add") {
+                        addPersonByNpub()
+                    }
+                    .disabled(addingPerson || personInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                if !personFeedback.isEmpty {
+                    Text(personFeedback)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if !personError.isEmpty {
+                    Text(personError)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
+            }
             HStack {
                 Button(role: .destructive) {
                     if role == "editor" && !liveShare.linkContributors.isEmpty {
@@ -316,6 +411,23 @@ struct InviteShareMemberSheet: View {
         return names.isEmpty ? "" : "Shared with " + names.joined(separator: ", ")
     }
 
+    private func addPersonByNpub() {
+        let key = personInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty, !addingPerson else { return }
+        addingPerson = true
+        personError = ""
+        personFeedback = ""
+        controller.addSharePerson(shareId: share.shareId, pubkey: key, role: personRole) { error in
+            addingPerson = false
+            if let error, !error.isEmpty {
+                personError = error
+            } else {
+                personInput = ""
+                personFeedback = "Added to share"
+            }
+        }
+    }
+
     private func refreshLink(create: Bool = false) {
         link = ""
         loading = true
@@ -324,6 +436,77 @@ struct InviteShareMemberSheet: View {
             guard requested == role else { return }
             loading = false
             link = url ?? ""
+        }
+    }
+}
+
+/// Link or revoke a zero-authority Nostr `social_profile` identity via bunker:// or transient nsec.
+struct MacSocialProfileSheet: View {
+    let controller: AppDelegate
+    @Environment(\.dismiss) private var dismiss
+    @State private var mode = "link"
+    @State private var signerInput = ""
+    @State private var busy = false
+    @State private var error = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Nostr identity")
+                .font(.title3.weight(.semibold))
+            Text("Link your existing Nostr key so friends can share folders with your Drive devices by npub. It has zero access to your files and cannot manage devices.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Picker("Action", selection: $mode) {
+                Text("Link key").tag("link")
+                Text("Revoke old links").tag("revoke")
+            }
+            .pickerStyle(.segmented)
+            .disabled(busy)
+            SecureField("bunker://... or transient nsec1...", text: $signerInput)
+                .textFieldStyle(.roundedBorder)
+                .disabled(busy)
+            Text("Used once to sign a kind 7368 fact event and immediately discarded. Never saved.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            if !error.isEmpty {
+                Text(error)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }
+                    .disabled(busy)
+                Button(busy ? "Signing…" : (mode == "link" ? "Link Nostr Identity" : "Publish Revocation")) {
+                    submit()
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(busy || signerInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .padding(20)
+        .frame(width: 420)
+    }
+
+    private func submit() {
+        let input = signerInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !input.isEmpty, !busy else { return }
+        busy = true
+        error = ""
+        let done: (String?) -> Void = { err in
+            busy = false
+            if let err, !err.isEmpty {
+                error = err
+            } else {
+                signerInput = ""
+                dismiss()
+            }
+        }
+        if mode == "link" {
+            controller.linkSocialProfile(signer: input, completion: done)
+        } else {
+            controller.revokeSocialProfileLink(signer: input, completion: done)
         }
     }
 }

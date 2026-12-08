@@ -136,13 +136,16 @@ fn queued_facet_acceptance_json(config_dir: &Path) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Queued acceptances that still verify.
+/// Queued acceptances and revocations that still verify.
 #[must_use]
 pub fn queued_facet_acceptances(config_dir: &Path) -> Vec<Event> {
     queued_facet_acceptance_json(config_dir)
         .iter()
         .filter_map(|json| Event::from_json(json).ok())
-        .filter(|event| parse_nostr_identity_facet_acceptance_event(event).is_ok())
+        .filter(|event| {
+            parse_nostr_identity_facet_acceptance_event(event).is_ok()
+                || crate::social_profile::parse_nostr_identity_key_revocation_event(event).is_ok()
+        })
         .collect()
 }
 

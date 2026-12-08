@@ -89,6 +89,7 @@ pub mod share_person;
 pub mod shared_content;
 pub mod shared_owner_return;
 pub mod sharing;
+pub mod social_profile;
 pub mod storage_buckets;
 pub mod storage_lease;
 pub mod sync;
@@ -192,13 +193,23 @@ pub use sharing::{
     parse_share_invite, project_share_access, record_pending_share_invite,
     refresh_shared_folder_member_statuses_from_access, repair_shared_folder_key_epoch_wraps,
     resolve_share_recipient_from_evidence, resolve_share_recipient_from_profile_evidence,
-    revoke_shared_folder_member, set_shared_folder_member_role, share_access_snapshot_d_tag,
+    resolve_share_recipient_from_profile_evidence_with_revocations, revoke_shared_folder_member,
+    set_shared_folder_member_role, share_access_snapshot_d_tag,
     share_recipient_profile_evidence_for_app_key, shared_folder_app_key_can_admin,
     shared_folder_app_key_can_write_roots, shared_folder_app_key_write_authorization,
     shared_folder_authorized_writer_pubkeys, shared_folder_from_invite_for_profile,
     shared_folder_key_recipient_pubkeys, shared_folder_missing_key_wrap_pubkeys,
     shared_folder_view, shared_folder_views, shared_with_me_path, sign_share_access_snapshot,
     validate_signed_share_access_snapshot,
+};
+pub use social_profile::{
+    KIND_NOSTR_IDENTITY_KEY_REVOCATION, NOSTR_IDENTITY_KEY_REVOCATION_SCHEMA,
+    NOSTR_IDENTITY_KEY_REVOCATION_TYPE, NostrIdentityKeyRevocationContent,
+    SignedNostrIdentityKeyRevocation, build_social_profile_acceptance_unsigned,
+    build_social_profile_revocation_unsigned, is_acceptance_revoked_for_purpose,
+    parse_nostr_identity_key_revocation_event, sign_social_profile_acceptance,
+    sign_social_profile_acceptance_with_signer, sign_social_profile_revocation,
+    sign_social_profile_revocation_with_signer, social_profile_add_op,
 };
 pub use sync::{
     ConflictResolution, SyncBaseState, SyncError, SyncReport, sync as run_sync, sync_with_base,
