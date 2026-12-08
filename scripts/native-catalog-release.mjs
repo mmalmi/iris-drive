@@ -4,7 +4,7 @@ import { basename } from 'node:path'
 import { archiveDigest } from './hosted-product-receipt.mjs'
 
 export const irisAppsSource = 'htree://npub1xdhnr9mrv47kkrn95k6cwecearydeh8e895990n3acntwvmgk2dsdeeycm/iris-apps'
-export const irisAppsCommit = 'a2db3bafac4de930f72af20edbeaaef3b8e82027'
+export const irisAppsCommit = '6cddfad6a1d8d48866a10b295eaca92c43313021'
 
 export function requirePassingCatalog(results) {
   assert.ok(Number.isSafeInteger(results?.passed) && results.passed > 0
