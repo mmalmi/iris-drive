@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.61 - 2026-12-08
+
+- Unified Drive Nostr publishing onto `nostr-pubsub`'s `NostrPubsubRouter`
+  (relays + FIPS pubsub) and fixed FIPS Drive feed seeding/admission so device
+  approvals, roster updates, share access snapshots, and drive roots propagate
+  over FIPS as well as relays.
+- Added shared Rust `nostr-social-graph` + `hashtree-index` (`profile-search`)
+  people search rooted on the user's linked `social_profile` (falling back to
+  the Drive `AppKey`), wired across CLI (`idrive social search`), macOS, iOS,
+  Android, Linux, and the local web control panel.
+
 ## 0.1.60 - 2026-12-08
 
 - Added zero-authority Nostr `social_profile` linking and revocation via kind
