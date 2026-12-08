@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.60 - 2026-12-08
+
+- Added zero-authority Nostr `social_profile` linking and revocation via kind
+  7368 fact events, plus inviting collaborators to shared folders by Nostr
+  `npub` / `nprofile` across CLI, macOS, Linux, and control panel.
+- Fixed macOS in-app updater inside App Sandbox by replacing sandbox-blocked
+  `PlistBuddy` validation with `plutil` and installing/relaunching verified
+  updates via an embedded unsandboxed XPC updater service.
+
 ## 0.1.59 - 2026-12-08
 
 - Optimized iOS foreground CPU and resource usage across multi-device sync and
