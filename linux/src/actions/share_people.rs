@@ -126,10 +126,10 @@ pub(crate) fn append_add_people_section(model: &AppRef, body: &gtk::Box, share_i
         let dropdown = role_dropdown.clone();
         let suggestions = suggestions_box.clone();
         let add_btn = add_person_btn.clone();
-        let gen = Rc::clone(&search_gen);
+        let generation = Rc::clone(&search_gen);
         person_entry.connect_changed(move |entry| {
-            let next_gen = gen.get().wrapping_add(1);
-            gen.set(next_gen);
+            let next_gen = generation.get().wrapping_add(1);
+            generation.set(next_gen);
             let query = entry.text().trim().to_string();
             if query.is_empty() {
                 while let Some(child) = suggestions.first_child() {
@@ -145,9 +145,9 @@ pub(crate) fn append_add_people_section(model: &AppRef, body: &gtk::Box, share_i
             let add_btn = add_btn.clone();
             let model = Rc::clone(&model);
             let id = id.clone();
-            let gen = Rc::clone(&gen);
+            let generation = Rc::clone(&generation);
             glib::timeout_add_local_once(std::time::Duration::from_millis(200), move || {
-                if gen.get() != next_gen {
+                if generation.get() != next_gen {
                     return;
                 }
                 glib::spawn_future_local(async move {
@@ -155,7 +155,7 @@ pub(crate) fn append_add_people_section(model: &AppRef, body: &gtk::Box, share_i
                         iris_drive_app_core::search_share_people_json(&data_dir, &query, 6)
                     })
                     .await;
-                    if gen.get() != next_gen {
+                    if generation.get() != next_gen {
                         return;
                     }
                     while let Some(child) = suggestions.first_child() {
