@@ -149,7 +149,7 @@ WORK_DIR="$(mktemp -d -t iris-drive-release-smoke.XXXXXX)"
 
 bundle_executable() {
   local app="$1"
-  /usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist" 2>/dev/null \
+  /usr/bin/plutil -extract CFBundleExecutable raw -o - "$app/Contents/Info.plist" 2>/dev/null \
     || basename "$app" .app
 }
 
@@ -161,7 +161,7 @@ app_pids_for_path() {
 
 stop_conflicting_apps() {
   local bundle_identifier executable_path app candidate_identifier
-  bundle_identifier="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' \
+  bundle_identifier="$(/usr/bin/plutil -extract CFBundleIdentifier raw -o - \
     "$APP_PATH/Contents/Info.plist")"
 
   while IFS= read -r pid; do
@@ -174,7 +174,7 @@ stop_conflicting_apps() {
     [[ "$executable_path" == */Contents/MacOS/* ]] || continue
     app="${executable_path%%/Contents/MacOS/*}"
     [[ -f "$app/Contents/Info.plist" ]] || continue
-    candidate_identifier="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' \
+    candidate_identifier="$(/usr/bin/plutil -extract CFBundleIdentifier raw -o - \
       "$app/Contents/Info.plist" 2>/dev/null || true)"
     [[ "$candidate_identifier" == "$bundle_identifier" ]] || continue
 
@@ -221,26 +221,36 @@ entitlement_value() {
 verify_file_provider_contract() {
   local app="$1"
   local extension="$app/Contents/PlugIns/IrisDriveFileProvider.appex"
-  [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist" 2>/dev/null)" == "to.iris.drive.macos" ]] \
+  local updater_xpc="$app/Contents/XPCServices/to.iris.drive.macos.Updater.xpc"
+  [[ "$(/usr/bin/plutil -extract CFBundleIdentifier raw -o - "$app/Contents/Info.plist" 2>/dev/null)" == "to.iris.drive.macos" ]] \
     || fail "macOS app has the wrong bundle identifier"
   [[ -d "$extension" ]] || fail "macOS app is missing its File Provider extension"
-  [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$extension/Contents/Info.plist" 2>/dev/null)" == "to.iris.drive.macos.FileProvider" ]] \
+  [[ "$(/usr/bin/plutil -extract CFBundleIdentifier raw -o - "$extension/Contents/Info.plist" 2>/dev/null)" == "to.iris.drive.macos.FileProvider" ]] \
     || fail "macOS File Provider has the wrong bundle identifier"
+  [[ -d "$updater_xpc" ]] || fail "macOS app is missing its updater XPC service"
+  [[ "$(/usr/bin/plutil -extract CFBundleIdentifier raw -o - "$updater_xpc/Contents/Info.plist" 2>/dev/null)" == "to.iris.drive.macos.Updater" ]] \
+    || fail "macOS updater XPC service has the wrong bundle identifier"
 
   local app_team
   local extension_team
+  local updater_team
   app_team="$(signature_team_identifier "$app")"
   extension_team="$(signature_team_identifier "$extension")"
+  updater_team="$(signature_team_identifier "$updater_xpc")"
   [[ -n "$app_team" && "$app_team" != "not set" ]] \
     || fail "macOS app is ad-hoc signed"
   [[ "$extension_team" == "$app_team" ]] \
     || fail "macOS app and File Provider signing teams differ"
+  [[ "$updater_team" == "$app_team" ]] \
+    || fail "macOS app and updater XPC service signing teams differ"
 
   local expected_group="$app_team.to.iris.drive"
   [[ "$(entitlement_value "$app" 'com\.apple\.security\.app-sandbox')" == "true" ]] \
     || fail "macOS app is missing its sandbox entitlement"
   [[ "$(entitlement_value "$extension" 'com\.apple\.security\.app-sandbox')" == "true" ]] \
     || fail "macOS File Provider is missing its sandbox entitlement"
+  [[ "$(entitlement_value "$updater_xpc" 'com\.apple\.security\.app-sandbox' || true)" != "true" ]] \
+    || fail "macOS updater XPC service must remain unsandboxed"
   [[ "$(entitlement_value "$app" 'com\.apple\.security\.application-groups.0')" == "$expected_group" ]] \
     || fail "macOS app is missing its File Provider app group"
   [[ "$(entitlement_value "$extension" 'com\.apple\.security\.application-groups.0')" == "$expected_group" ]] \

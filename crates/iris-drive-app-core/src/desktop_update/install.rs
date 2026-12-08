@@ -177,9 +177,9 @@ fn run(program: &str, args: &[&OsStr]) -> Result<String, String> {
     }
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 fn env_is_truthy(name: &str) -> bool {
-    std::env::var(name).ok().is_some_and(|value| {
+    std::env::var(name).is_ok_and(|value| {
         matches!(
             value.trim().to_ascii_lowercase().as_str(),
             "1" | "true" | "yes" | "on"
@@ -189,15 +189,46 @@ fn env_is_truthy(name: &str) -> bool {
 
 #[cfg(target_os = "macos")]
 pub(super) mod platform {
+    use std::ffi::{CStr, CString, c_char};
     use std::io::Write;
     use std::os::unix::fs::PermissionsExt;
     use std::os::unix::process::CommandExt;
+    use std::sync::RwLock;
 
     use super::super::flow::UpdateRequest;
+    use super::super::view::UpdateFailure;
     use super::{
-        Command, InstallOutcome, OsStr, Path, PathBuf, Stdio, StepError, damaged, file_name, fs,
-        install_failed, run,
+        Command, InstallOutcome, OsStr, Path, PathBuf, Stdio, StepError, damaged, env_is_truthy,
+        file_name, fs, install_failed, run,
     };
+
+    pub type MacosUpdateInstallerFn = extern "C" fn(
+        archive_path: *const c_char,
+        config_dir: *const c_char,
+        previous_team: *const c_char,
+        skip_open: bool,
+        error_buf: *mut c_char,
+        error_buf_len: usize,
+    ) -> i32;
+
+    const INSTALLER_RESULT_OK: i32 = 0;
+    const INSTALLER_RESULT_DAMAGED: i32 = 1;
+    const INSTALLER_RESULT_NO_PERMISSION: i32 = 2;
+
+    static MACOS_UPDATE_INSTALLER: RwLock<Option<MacosUpdateInstallerFn>> = RwLock::new(None);
+
+    pub fn register_update_installer(installer: Option<MacosUpdateInstallerFn>) {
+        let mut slot = MACOS_UPDATE_INSTALLER
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *slot = installer;
+    }
+
+    fn registered_update_installer() -> Option<MacosUpdateInstallerFn> {
+        *MACOS_UPDATE_INSTALLER
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
 
     const APP_BUNDLE_ID: &str = "to.iris.drive.macos";
     const FILE_PROVIDER_BUNDLE_ID: &str = "to.iris.drive.macos.FileProvider";
@@ -251,24 +282,32 @@ echo "iris-drive updater: opening updated app"
         if !name.to_ascii_lowercase().ends_with(".app.tar.gz") {
             return Err(damaged(format!("Expected a macOS app archive, got {name}")));
         }
-        let stem = name.strip_suffix(".app.tar.gz").unwrap_or(name.as_str());
-        let unpack = download.with_file_name(format!("{stem}-unpacked"));
-        let _ = fs::remove_dir_all(&unpack);
-        fs::create_dir_all(&unpack).map_err(|error| install_failed(error.to_string()))?;
+        // Unpack into a temporary directory only to verify the bundle inside.
+        // Removing it immediately avoids leaving a sandbox-quarantined .app on disk:
+        // the unsandboxed updater XPC service (or Archive Utility) unpacks the
+        // verified .app.tar.gz cleanly without macOS sandbox quarantine flags.
+        let unpack = tempfile::Builder::new()
+            .prefix("iris-drive-verify-")
+            .tempdir()
+            .map_err(|error| install_failed(error.to_string()))?;
+        let app = unpack_macos_archive(download, unpack.path())?;
+        validate_macos_app(&app, current_app_bundle().as_deref())?;
+        Ok(download.to_path_buf())
+    }
+
+    fn unpack_macos_archive(download: &Path, unpack_dir: &Path) -> Result<PathBuf, StepError> {
         run(
             "/usr/bin/tar",
             &[
                 OsStr::new("-xzf"),
                 download.as_os_str(),
                 OsStr::new("-C"),
-                unpack.as_os_str(),
+                unpack_dir.as_os_str(),
             ],
         )
         .map_err(damaged)?;
-        let app = find_app_bundle(&unpack)
-            .ok_or_else(|| damaged("Downloaded update did not contain Iris Drive.app"))?;
-        validate_macos_app(&app, current_app_bundle().as_deref())?;
-        Ok(app)
+        find_app_bundle(unpack_dir)
+            .ok_or_else(|| damaged("Downloaded update did not contain Iris Drive.app"))
     }
 
     pub(in super::super) fn validate_macos_app(
@@ -347,10 +386,38 @@ echo "iris-drive updater: opening updated app"
         Ok(())
     }
 
-    pub fn install(new_app: &Path, request: &UpdateRequest) -> Result<InstallOutcome, StepError> {
+    pub fn install(verified: &Path, request: &UpdateRequest) -> Result<InstallOutcome, StepError> {
         let current = current_app_bundle()
             .ok_or_else(|| install_failed("This copy of Iris Drive is not inside an app bundle"))?;
         let previous_team = team_identifier(&current).unwrap_or_default();
+        let config_dir = request
+            .data_dir_path()
+            .map(|dir| dir.display().to_string())
+            .unwrap_or_default();
+        if verified.is_file()
+            && let Some(installer) = registered_update_installer()
+        {
+            return run_registered_installer(
+                installer,
+                verified,
+                &config_dir,
+                &previous_team,
+                env_is_truthy("IRIS_DRIVE_UPDATE_SKIP_OPEN"),
+            );
+        }
+        let _unpacked_temp;
+        let new_app = if verified.is_file() {
+            let temp = tempfile::Builder::new()
+                .prefix("iris-drive-install-")
+                .tempdir()
+                .map_err(|error| install_failed(error.to_string()))?;
+            let app = unpack_macos_archive(verified, temp.path())?;
+            _unpacked_temp = Some(temp);
+            app
+        } else {
+            _unpacked_temp = None;
+            verified.to_path_buf()
+        };
         let script = copy_install_script(&current)?;
         let log_path = std::env::temp_dir().join("iris-drive-install-update.log");
         let direct = run(
@@ -363,17 +430,13 @@ echo "iris-drive updater: opening updated app"
             ],
         );
         if direct.is_err() {
-            run_privileged_install(script.path(), &current, new_app, &log_path)?;
+            run_privileged_install(script.path(), &current, &new_app, &log_path)?;
         }
         if !is_executable(&current.join("Contents/MacOS/Iris Drive")) {
             return Err(install_failed(
                 "Installed update is missing the Iris Drive executable",
             ));
         }
-        let config_dir = request
-            .data_dir_path()
-            .map(|dir| dir.display().to_string())
-            .unwrap_or_default();
         Command::new("/bin/sh")
             .args(["-c", RELAUNCH_SCRIPT, "iris-drive-relaunch-update"])
             .arg(&current)
@@ -388,6 +451,45 @@ echo "iris-drive updater: opening updated app"
             .spawn()
             .map_err(|error| install_failed(format!("Could not start the relauncher: {error}")))?;
         Ok(InstallOutcome::Restart)
+    }
+
+    pub(in super::super) fn run_registered_installer(
+        installer: MacosUpdateInstallerFn,
+        archive: &Path,
+        config_dir: &str,
+        previous_team: &str,
+        skip_open: bool,
+    ) -> Result<InstallOutcome, StepError> {
+        let archive_c = CString::new(archive.to_string_lossy().as_bytes())
+            .map_err(|error| install_failed(format!("Invalid archive path: {error}")))?;
+        let config_c = CString::new(config_dir)
+            .map_err(|error| install_failed(format!("Invalid config directory: {error}")))?;
+        let team_c = CString::new(previous_team)
+            .map_err(|error| install_failed(format!("Invalid signing team: {error}")))?;
+        let mut error_buf = vec![0_u8; 4096];
+        let code = installer(
+            archive_c.as_ptr(),
+            config_c.as_ptr(),
+            team_c.as_ptr(),
+            skip_open,
+            error_buf.as_mut_ptr().cast::<c_char>(),
+            error_buf.len(),
+        );
+        if code == INSTALLER_RESULT_OK {
+            return Ok(InstallOutcome::Restart);
+        }
+        let message = error_buf
+            .iter()
+            .position(|&byte| byte == 0)
+            .and_then(|end| CStr::from_bytes_with_nul(&error_buf[..=end]).ok())
+            .map(|cstr| cstr.to_string_lossy().trim().to_string())
+            .filter(|text| !text.is_empty())
+            .unwrap_or_else(|| "Update installer failed".to_string());
+        match code {
+            INSTALLER_RESULT_DAMAGED => Err(damaged(message)),
+            INSTALLER_RESULT_NO_PERMISSION => Err(StepError::new(UpdateFailure::NoPermission, message)),
+            _ => Err(install_failed(message)),
+        }
     }
 
     fn copy_install_script(current_app: &Path) -> Result<tempfile::NamedTempFile, StepError> {
@@ -438,6 +540,8 @@ echo "iris-drive updater: opening updated app"
         let details = String::from_utf8_lossy(&output.stderr).trim().to_string();
         if details.is_empty() || details.contains("User canceled") || details.contains("(-128)") {
             Err(install_failed("Administrator install was cancelled"))
+        } else if details.contains("(-60005)") || details.contains("Operation not permitted") {
+            Err(StepError::new(UpdateFailure::NoPermission, details))
         } else {
             Err(install_failed(format!(
                 "Administrator install failed: {details}"
@@ -506,8 +610,8 @@ echo "iris-drive updater: opening updated app"
 
     fn bundle_identifier(app: &Path) -> Option<String> {
         let plist = app.join("Contents/Info.plist");
-        let output = Command::new("/usr/libexec/PlistBuddy")
-            .args(["-c", "Print :CFBundleIdentifier"])
+        let output = Command::new("/usr/bin/plutil")
+            .args(["-extract", "CFBundleIdentifier", "raw", "-o", "-"])
             .arg(plist)
             .stdin(Stdio::null())
             .output()
@@ -516,6 +620,7 @@ echo "iris-drive updater: opening updated app"
             .status
             .success()
             .then(|| String::from_utf8_lossy(&output.stdout).trim().to_string())
+            .filter(|id| !id.is_empty())
     }
 
     fn entitlement_value(bundle: &Path, key_path: &str) -> Option<String> {

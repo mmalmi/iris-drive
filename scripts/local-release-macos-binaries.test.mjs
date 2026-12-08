@@ -27,6 +27,7 @@ test('macOS release smoke can run on a reserved host with all signed artifacts',
 
 function fixture({
   extension = true,
+  updaterXpc = true,
   leakedResource = false,
   staleAppexCli = false,
   prebuiltFramework = false,
@@ -42,6 +43,14 @@ function fixture({
     'Contents',
     'MacOS',
   )
+  const updaterXpcMacos = join(
+    appPath,
+    'Contents',
+    'XPCServices',
+    'to.iris.drive.macos.Updater.xpc',
+    'Contents',
+    'MacOS',
+  )
   mkdirSync(appMacos, { recursive: true })
   writeFileSync(join(appMacos, 'Iris Drive'), 'app')
   writeFileSync(join(appMacos, 'idrive'), 'launcher')
@@ -51,6 +60,10 @@ function fixture({
     if (staleAppexCli) {
       writeFileSync(join(appexMacos, 'idrive'), 'stale-duplicate-cli')
     }
+  }
+  if (updaterXpc) {
+    mkdirSync(updaterXpcMacos, { recursive: true })
+    writeFileSync(join(updaterXpcMacos, 'to.iris.drive.macos.Updater'), 'updater-xpc')
   }
   if (leakedResource) {
     const resources = join(appPath, 'Contents', 'Resources')
@@ -88,6 +101,7 @@ test('macOS release installs shared dylib, drops stale appex idrive, strips, and
   assert.deepEqual(calls, [
     ['strip', '-x', join(paths.appPath, 'Contents', 'MacOS', 'Iris Drive')],
     ['strip', '-x', join(result.appexPath, 'Contents', 'MacOS', 'IrisDriveFileProvider')],
+    ['strip', '-x', join(result.updaterXpcPath, 'Contents', 'MacOS', 'to.iris.drive.macos.Updater')],
     ['strip', result.appCliPath],
     ['strip', '-x', result.frameworkDylibPath],
   ])
@@ -126,11 +140,28 @@ test('macOS release requires the File Provider before stripping', () => {
   assert.deepEqual(calls, [])
 })
 
+test('macOS release requires the Updater XPC service before stripping', () => {
+  const paths = fixture({ updaterXpc: false })
+  const calls = []
+  assert.throws(
+    () =>
+      prepareMacosReleaseBinaries({
+        ...paths,
+        dryRun: false,
+        env: {},
+        repoRoot: paths.root,
+        run: (...args) => calls.push(args),
+      }),
+    /Missing built macOS release component/,
+  )
+  assert.deepEqual(calls, [])
+})
+
 test('macOS release dry-run plans all strips without touching disk', () => {
   const root = join(mkdtempSync(join(tmpdir(), 'iris-drive-macos-dry-run-')), 'missing')
   const appPath = join(root, 'Iris Drive.app')
   const { calls } = prepare({ appPath, dylibPath: null, root }, { dryRun: true })
 
-  assert.equal(calls.length, 4)
+  assert.equal(calls.length, 5)
   assert.equal(existsSync(appPath), false)
 })

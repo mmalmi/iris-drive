@@ -535,8 +535,11 @@ mod macos_install_checks {
     use std::process::Command;
     use std::time::{Duration, Instant};
 
-    use super::super::install::platform::{RELAUNCH_SCRIPT, validate_macos_app};
+    use super::super::install::platform::{
+        RELAUNCH_SCRIPT, run_registered_installer, validate_macos_app,
+    };
     use super::super::view::UpdateFailure;
+    use super::super::InstallOutcome;
 
     fn write_ad_hoc_app(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
         let app = dir.join(name);
@@ -608,6 +611,96 @@ mod macos_install_checks {
         let error = validate_macos_app(&app, None).unwrap_err();
         assert_eq!(error.failure, UpdateFailure::Damaged);
         assert!(error.detail.contains("ad-hoc"), "{}", error.detail);
+    }
+
+    #[test]
+    fn macos_registered_xpc_installer_maps_status_codes() {
+        use std::ffi::{CStr, c_char};
+        use std::path::Path;
+
+        extern "C" fn ok_installer(
+            archive: *const c_char,
+            config: *const c_char,
+            team: *const c_char,
+            skip_open: bool,
+            _err: *mut c_char,
+            _cap: usize,
+        ) -> i32 {
+            let archive = unsafe { CStr::from_ptr(archive) }.to_str().unwrap();
+            let config = unsafe { CStr::from_ptr(config) }.to_str().unwrap();
+            let team = unsafe { CStr::from_ptr(team) }.to_str().unwrap();
+            assert_eq!(archive, "/tmp/update.app.tar.gz");
+            assert_eq!(config, "/tmp/config");
+            assert_eq!(team, "8G9P8AN75D");
+            assert!(skip_open);
+            0
+        }
+
+        extern "C" fn no_permission_installer(
+            _archive: *const c_char,
+            _config: *const c_char,
+            _team: *const c_char,
+            _skip_open: bool,
+            err: *mut c_char,
+            cap: usize,
+        ) -> i32 {
+            let msg = b"Applications is read-only\0";
+            let len = msg.len().min(cap);
+            unsafe {
+                std::ptr::copy_nonoverlapping(msg.as_ptr().cast::<c_char>(), err, len);
+                *err.add(len - 1) = 0;
+            }
+            2
+        }
+
+        extern "C" fn damaged_installer(
+            _archive: *const c_char,
+            _config: *const c_char,
+            _team: *const c_char,
+            _skip_open: bool,
+            err: *mut c_char,
+            cap: usize,
+        ) -> i32 {
+            let msg = b"bad signature\0";
+            let len = msg.len().min(cap);
+            unsafe {
+                std::ptr::copy_nonoverlapping(msg.as_ptr().cast::<c_char>(), err, len);
+                *err.add(len - 1) = 0;
+            }
+            1
+        }
+
+        let ok = run_registered_installer(
+            ok_installer,
+            Path::new("/tmp/update.app.tar.gz"),
+            "/tmp/config",
+            "8G9P8AN75D",
+            true,
+        )
+        .unwrap();
+        assert_eq!(ok, InstallOutcome::Restart);
+
+        let denied = run_registered_installer(
+            no_permission_installer,
+            Path::new("/tmp/update.app.tar.gz"),
+            "",
+            "",
+            false,
+        )
+        .unwrap_err();
+        assert_eq!(denied.failure, UpdateFailure::NoPermission);
+        assert_eq!(denied.detail, "Applications is read-only");
+
+        let damaged = run_registered_installer(
+            damaged_installer,
+            Path::new("/tmp/update.app.tar.gz"),
+            "",
+            "",
+            false,
+        )
+        .unwrap_err();
+        assert_eq!(damaged.failure, UpdateFailure::Damaged);
+        assert_eq!(damaged.detail, "bad signature");
     }
 
     #[test]

@@ -3,6 +3,104 @@ import Foundation
 
 private let irisDriveDefaultUpdatePollInterval: TimeInterval = 6 * 60 * 60
 
+enum IrisDriveUpdaterXPCClient {
+    static func register() {
+        IrisDriveDesktopCore.registerMacosUpdateInstaller { archivePtr, configPtr, teamPtr, skipOpen, errorBuf, errorBufLen in
+            guard let archivePtr else {
+                IrisDriveUpdaterXPCClient.writeCString(
+                    "Missing update archive path",
+                    to: errorBuf,
+                    capacity: errorBufLen
+                )
+                return irisDriveUpdaterResultFailed
+            }
+            let archivePath = String(cString: archivePtr)
+            let configDir = configPtr.map { String(cString: $0) } ?? ""
+            let previousTeam = teamPtr.map { String(cString: $0) } ?? ""
+            let (code, message) = IrisDriveUpdaterXPCClient.installViaXPC(
+                archivePath: archivePath,
+                configDir: configDir,
+                previousTeam: previousTeam,
+                skipOpen: skipOpen
+            )
+            if code != irisDriveUpdaterResultOK {
+                IrisDriveUpdaterXPCClient.writeCString(message, to: errorBuf, capacity: errorBufLen)
+            }
+            return code
+        }
+    }
+
+    private static func installViaXPC(
+        archivePath: String,
+        configDir: String,
+        previousTeam: String,
+        skipOpen: Bool
+    ) -> (Int32, String) {
+        let handle: FileHandle
+        do {
+            handle = try FileHandle(forReadingFrom: URL(fileURLWithPath: archivePath))
+        } catch {
+            return (irisDriveUpdaterResultFailed, "Could not open downloaded update: \(error.localizedDescription)")
+        }
+        defer { try? handle.close() }
+
+        let connection = NSXPCConnection(serviceName: irisDriveUpdaterXPCServiceName)
+        connection.remoteObjectInterface = NSXPCInterface(with: IrisDriveUpdaterXPCProtocol.self)
+        connection.resume()
+        defer { connection.invalidate() }
+
+        let lock = NSLock()
+        var completed = false
+        var resultCode = irisDriveUpdaterResultFailed
+        var resultMessage = "Update installer did not respond"
+        let semaphore = DispatchSemaphore(value: 0)
+
+        let finish: (Int32, String) -> Void = { code, message in
+            lock.lock()
+            defer { lock.unlock() }
+            guard !completed else { return }
+            completed = true
+            resultCode = code
+            resultMessage = message
+            semaphore.signal()
+        }
+
+        guard let proxy = connection.remoteObjectProxyWithErrorHandler({ error in
+            finish(irisDriveUpdaterResultFailed, "Update installer connection failed: \(error.localizedDescription)")
+        }) as? IrisDriveUpdaterXPCProtocol else {
+            return (irisDriveUpdaterResultFailed, "Could not connect to update installer service")
+        }
+
+        proxy.installUpdate(
+            archiveHandle: handle,
+            configDir: configDir,
+            previousTeam: previousTeam,
+            skipOpen: skipOpen
+        ) { code, message in
+            finish(code, message)
+        }
+
+        // Allow time for staging, validation, and an interactive administrator prompt if needed.
+        if semaphore.wait(timeout: .now() + 115) == .timedOut {
+            finish(irisDriveUpdaterResultFailed, "Update installer timed out")
+        }
+        return (resultCode, resultMessage)
+    }
+
+    private static func writeCString(
+        _ text: String,
+        to buffer: UnsafeMutablePointer<CChar>?,
+        capacity: Int
+    ) {
+        guard let buffer, capacity > 0 else { return }
+        let utf8 = Array(text.utf8.prefix(capacity - 1))
+        for (index, byte) in utf8.enumerated() {
+            buffer[index] = CChar(bitPattern: byte)
+        }
+        buffer[utf8.count] = 0
+    }
+}
+
 extension AppDelegate {
     func setAutoInstallUpdates(_ enabled: Bool) {
         let status = IrisDriveStatus.shared

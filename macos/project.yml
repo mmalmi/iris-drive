@@ -21,6 +21,7 @@ targets:
     sources:
       - path: Sources
       - path: Shared
+      - path: UpdaterShared
       - path: Resources
       - path: ../LICENSE
         buildPhase: resources
@@ -44,6 +45,9 @@ targets:
           DEAD_CODE_STRIPPING: YES
     dependencies:
       - target: IrisDriveFileProvider
+      - target: IrisDriveUpdater
+        embed: true
+        codeSign: false
       - target: IrisDriveLauncher
         embed: true
         codeSign: false
@@ -74,6 +78,25 @@ targets:
       configs:
         Release:
           CODE_SIGN_ENTITLEMENTS: FileProvider/Release.entitlements
+          DEAD_CODE_STRIPPING: YES
+
+  IrisDriveUpdater:
+    type: xpc-service
+    platform: macOS
+    sources:
+      - path: Updater
+      - path: UpdaterShared
+    settings:
+      base:
+        PRODUCT_NAME: to.iris.drive.macos.Updater
+        PRODUCT_BUNDLE_IDENTIFIER: to.iris.drive.macos.Updater
+        PRODUCT_MODULE_NAME: IrisDriveUpdater
+        CODE_SIGN_ENTITLEMENTS: Updater/Updater.entitlements
+        ENABLE_DEBUG_DYLIB: NO
+        INFOPLIST_FILE: Updater/Info.plist
+        SKIP_INSTALL: YES
+      configs:
+        Release:
           DEAD_CODE_STRIPPING: YES
 
   IrisDriveLauncher:

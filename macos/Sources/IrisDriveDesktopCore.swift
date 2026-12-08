@@ -61,11 +61,25 @@ private func irisDriveUpdateCheckJson(
     _ mode: UnsafePointer<CChar>
 ) -> UnsafeMutablePointer<CChar>?
 
+typealias IrisDriveMacosUpdateInstallerFn = @convention(c) (
+    UnsafePointer<CChar>?,
+    UnsafePointer<CChar>?,
+    UnsafePointer<CChar>?,
+    Bool,
+    UnsafeMutablePointer<CChar>?,
+    Int
+) -> Int32
+
 @_silgen_name("iris_drive_desktop_update_json")
 private func irisDriveDesktopUpdateJson(
     _ action: UnsafePointer<CChar>?,
     _ requestJson: UnsafePointer<CChar>?
 ) -> UnsafeMutablePointer<CChar>?
+
+@_silgen_name("iris_drive_macos_register_update_installer")
+private func irisDriveMacosRegisterUpdateInstaller(
+    _ installer: IrisDriveMacosUpdateInstallerFn?
+)
 
 @_silgen_name("iris_drive_provider_list_json")
 private func irisDriveProviderListJson(_ dataDir: UnsafePointer<CChar>) -> UnsafeMutablePointer<CChar>?
@@ -84,6 +98,10 @@ final class IrisDriveDesktopCore {
 
     static func installRustlsCryptoProvider() {
         irisDriveInstallRustlsCryptoProvider()
+    }
+
+    static func registerMacosUpdateInstaller(_ installer: IrisDriveMacosUpdateInstallerFn?) {
+        irisDriveMacosRegisterUpdateInstaller(installer)
     }
 
     init(dataDir: String, appVersion: String) {

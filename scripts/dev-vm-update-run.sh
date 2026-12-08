@@ -1840,6 +1840,12 @@ EOF
   else
     "${codesign_base[@]}" "$appex" >/dev/null
   fi
+  local updater_xpc="$app/Contents/XPCServices/to.iris.drive.macos.Updater.xpc"
+  if [[ -d "$updater_xpc" ]]; then
+    "${codesign_base[@]}" \
+      --entitlements "$iris_repo/macos/Updater/Updater.entitlements" \
+      "$updater_xpc" >/dev/null
+  fi
   if [[ -n "$app_entitlements" ]]; then
     "${codesign_base[@]}" \
       --entitlements "$app_entitlements" \

@@ -102,6 +102,12 @@ REQUIRED_CONTAINS: dict[str, tuple[str, ...]] = {
 }
 
 REQUIRED_ABSENT: dict[str, tuple[str, ...]] = {
+    "crates/iris-drive-app-core/src/desktop_update/install.rs": (
+        "/usr/libexec/PlistBuddy",
+    ),
+    "macos/Resources/iris-drive-install-update.sh": (
+        "/usr/libexec/PlistBuddy",
+    ),
     "crates/iris-drive-app-core/src/native_provider.rs": (
         "struct ProviderListEntry",
         "fn provider_entries(",

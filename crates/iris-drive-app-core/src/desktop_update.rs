@@ -14,6 +14,8 @@ pub use flow::{
     DownloadResult, InstallOutcome, Progress, ProgressSink, StepError, Timeouts, UpdateBackend,
     UpdateFlow, UpdateRequest,
 };
+#[cfg(target_os = "macos")]
+pub use install::platform::{MacosUpdateInstallerFn, register_update_installer};
 pub use view::{
     ACTION_INSTALL, ACTION_OPEN_INSTALLER, ACTION_OPEN_WEBSITE, ACTION_RETRY, ACTION_SHOW_FILE,
     DesktopPlatform, DesktopUpdateView, RELEASES_URL, UpdateFailure, UpdateSnapshot, UpdateStep,

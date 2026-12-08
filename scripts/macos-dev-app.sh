@@ -429,6 +429,20 @@ sign_fileprovider_extension() {
   fi
 }
 
+sign_updater_xpc() {
+  local xpc="$1"
+  local mode="$2"
+  local identity="${3:-}"
+  local entitlements="$ROOT/macos/Updater/Updater.entitlements"
+
+  [[ -d "$xpc" ]] || return 0
+  if [[ "$mode" == "development" ]]; then
+    codesign --force --sign "$identity" --entitlements "$entitlements" "$xpc" >&2
+  else
+    codesign --force --sign - --entitlements "$entitlements" "$xpc" >&2
+  fi
+}
+
 finalize_app_signature() {
   local app_path="$1"
   local mode="$2"
@@ -559,6 +573,7 @@ build_app() {
   sign_framework_dylib "$app_path/Contents/Frameworks/libiris_drive_macos_core.dylib" "$mode" "$signing_identity"
   sign_helper "$app_path/Contents/MacOS/idrive" "$mode" "$signing_identity"
   sign_fileprovider_extension "$app_path/Contents/PlugIns/IrisDriveFileProvider.appex" "$mode" "$signing_identity" "$appex_entitlements"
+  sign_updater_xpc "$app_path/Contents/XPCServices/to.iris.drive.macos.Updater.xpc" "$mode" "$signing_identity"
   finalize_app_signature "$app_path" "$mode" "$signing_identity" "$app_entitlements"
 
   touch "$app_path"

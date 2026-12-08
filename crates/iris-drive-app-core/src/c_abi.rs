@@ -299,6 +299,16 @@ pub extern "C" fn iris_drive_desktop_update_json(
     into_c_string(&json)
 }
 
+/// Register the macOS XPC-backed update installer hook so sandboxed app bundles
+/// unpack, replace, and relaunch outside the App Sandbox quarantine boundary.
+#[cfg(target_os = "macos")]
+#[unsafe(no_mangle)]
+pub extern "C" fn iris_drive_macos_register_update_installer(
+    installer: Option<crate::desktop_update::MacosUpdateInstallerFn>,
+) {
+    crate::desktop_update::register_update_installer(installer);
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn iris_drive_share_stage_file_json(
     dir: *const c_char,

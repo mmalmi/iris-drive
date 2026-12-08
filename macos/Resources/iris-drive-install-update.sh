@@ -42,7 +42,7 @@ validate_file_provider_app() {
         echo "iris-drive updater: downloaded app signature is invalid"
         return 1
     }
-    [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist" 2>/dev/null)" = "to.iris.drive.macos" ] || {
+    [ "$(/usr/bin/plutil -extract CFBundleIdentifier raw -o - "$app/Contents/Info.plist" 2>/dev/null)" = "to.iris.drive.macos" ] || {
         echo "iris-drive updater: downloaded app has the wrong bundle identifier"
         return 1
     }
@@ -50,7 +50,7 @@ validate_file_provider_app() {
         echo "iris-drive updater: downloaded app is missing its File Provider extension"
         return 1
     }
-    [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$extension/Contents/Info.plist" 2>/dev/null)" = "to.iris.drive.macos.FileProvider" ] || {
+    [ "$(/usr/bin/plutil -extract CFBundleIdentifier raw -o - "$extension/Contents/Info.plist" 2>/dev/null)" = "to.iris.drive.macos.FileProvider" ] || {
         echo "iris-drive updater: downloaded File Provider has the wrong bundle identifier"
         return 1
     }

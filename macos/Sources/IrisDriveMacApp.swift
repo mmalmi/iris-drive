@@ -102,6 +102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         IrisDriveDesktopCore.installRustlsCryptoProvider()
+        IrisDriveUpdaterXPCClient.register()
         if screenshotFixtureMode {
             IrisDriveScreenshotFixtures.apply()
             installWindowObserver()

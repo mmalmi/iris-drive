@@ -25,8 +25,20 @@ export function prepareMacosReleaseBinaries({
   run,
 }) {
   const appexPath = join(appPath, 'Contents', 'PlugIns', 'IrisDriveFileProvider.appex')
+  const updaterXpcPath = join(
+    appPath,
+    'Contents',
+    'XPCServices',
+    'to.iris.drive.macos.Updater.xpc',
+  )
   const appExecutable = join(appPath, 'Contents', 'MacOS', 'Iris Drive')
   const appexExecutable = join(appexPath, 'Contents', 'MacOS', 'IrisDriveFileProvider')
+  const updaterXpcExecutable = join(
+    updaterXpcPath,
+    'Contents',
+    'MacOS',
+    'to.iris.drive.macos.Updater',
+  )
   const appCliPath = join(appPath, 'Contents', 'MacOS', 'idrive')
   const staleAppexCliPath = join(appexPath, 'Contents', 'MacOS', 'idrive')
   const frameworkDylibPath = join(
@@ -37,7 +49,15 @@ export function prepareMacosReleaseBinaries({
   )
 
   if (!dryRun) {
-    const required = [appPath, appexPath, appExecutable, appexExecutable, appCliPath]
+    const required = [
+      appPath,
+      appexPath,
+      updaterXpcPath,
+      appExecutable,
+      appexExecutable,
+      updaterXpcExecutable,
+      appCliPath,
+    ]
     required.push(dylibPath ?? frameworkDylibPath)
     for (const path of required) {
       if (!existsSync(path)) throw new Error(`Missing built macOS release component: ${path}`)
@@ -49,10 +69,11 @@ export function prepareMacosReleaseBinaries({
   }
   run('strip', ['-x', appExecutable], { dryRun, env })
   run('strip', ['-x', appexExecutable], { dryRun, env })
+  run('strip', ['-x', updaterXpcExecutable], { dryRun, env })
   run('strip', [appCliPath], { dryRun, env })
   run('strip', ['-x', frameworkDylibPath], { dryRun, env })
   if (!dryRun) {
     assertNoPrivateBuildMetadata(regularFiles(appPath), env, { repoRoot })
   }
-  return { appCliPath, appexPath, frameworkDylibPath }
+  return { appCliPath, appexPath, frameworkDylibPath, updaterXpcPath }
 }

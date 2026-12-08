@@ -616,7 +616,7 @@ function buildMacosArtifacts({ env, tag, dryRun }) {
     )
     appPath = join(derivedData, 'Build', 'Products', 'Release', 'Iris Drive.app')
   }
-  const { appCliPath, appexPath, frameworkDylibPath } = prepareMacosReleaseBinaries({
+  const { appCliPath, appexPath, frameworkDylibPath, updaterXpcPath } = prepareMacosReleaseBinaries({
     appPath,
     dylibPath: prebuilt ? null : dylibPath,
     dryRun,
@@ -645,6 +645,7 @@ function buildMacosArtifacts({ env, tag, dryRun }) {
   const signingDir = join(repoRoot, 'macos', '.build', 'ReleaseSigning')
   const appEntitlements = join(signingDir, 'IrisDriveMac.entitlements')
   const appexEntitlements = join(signingDir, 'IrisDriveFileProvider.entitlements')
+  const updaterEntitlements = join(repoRoot, 'macos', 'Updater', 'Updater.entitlements')
   const appProfileEntitlements =
     keepProvisionedEntitlements && !dryRun
       ? readMacosProvisioningProfileEntitlements(appProvisioningProfile)
@@ -706,6 +707,19 @@ function buildMacosArtifacts({ env, tag, dryRun }) {
       '--sign',
       identity,
       '--entitlements',
+      updaterEntitlements,
+      updaterXpcPath,
+    ],
+    { dryRun, env },
+  )
+  runCodesign(
+    [
+      '--force',
+      ...timestampArgs,
+      ...runtimeArgs,
+      '--sign',
+      identity,
+      '--entitlements',
       appEntitlements,
       appPath,
     ],
@@ -713,8 +727,13 @@ function buildMacosArtifacts({ env, tag, dryRun }) {
   )
   run('codesign', ['--verify', '--deep', '--strict', appPath], { dryRun })
   if (!dryRun) {
-    for (const [label, path] of [['Iris Drive.app', appPath], ['File Provider', appexPath],
-      ['app idrive', appCliPath], ['macOS core dylib', frameworkDylibPath]]) {
+    for (const [label, path] of [
+      ['Iris Drive.app', appPath],
+      ['File Provider', appexPath],
+      ['Updater XPC service', updaterXpcPath],
+      ['app idrive', appCliPath],
+      ['macOS core dylib', frameworkDylibPath],
+    ]) {
       if (path === appexPath && !existsSync(appexPath)) continue
       assertSignedTeam(spawnSync('codesign', ['-dv', '--verbose=4', path], { encoding: 'utf8' }).stderr, teamId, label)
     }
