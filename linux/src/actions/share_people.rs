@@ -179,7 +179,7 @@ pub(crate) fn append_add_people_section(model: &AppRef, body: &gtk::Box, share_i
                         let id = id.clone();
                         let entry = entry.clone();
                         let dropdown = dropdown.clone();
-                        let suggestions = suggestions.clone();
+                        let suggestions_for_click = suggestions.clone();
                         let add_btn = add_btn.clone();
                         let npub = contact.npub;
                         let name = contact.display_name;
@@ -196,7 +196,7 @@ pub(crate) fn append_add_people_section(model: &AppRef, body: &gtk::Box, share_i
                                 role,
                                 name.clone(),
                                 entry.clone(),
-                                suggestions.clone(),
+                                suggestions_for_click.clone(),
                                 add_btn.clone(),
                             );
                         });
