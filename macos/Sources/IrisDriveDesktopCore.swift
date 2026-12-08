@@ -90,8 +90,49 @@ private func irisDriveProviderMkdirJson(
     _ path: UnsafePointer<CChar>
 ) -> UnsafeMutablePointer<CChar>?
 
+@_silgen_name("iris_drive_search_share_people_json")
+private func irisDriveSearchSharePeopleJson(
+    _ dataDir: UnsafePointer<CChar>,
+    _ query: UnsafePointer<CChar>,
+    _ limit: UInt32
+) -> UnsafeMutablePointer<CChar>?
+
 @_silgen_name("iris_drive_string_free")
 private func irisDriveStringFree(_ value: UnsafeMutablePointer<CChar>?)
+
+struct IrisDriveShareSearchContact: Decodable, Identifiable, Equatable {
+    let pubkey: String
+    let npub: String
+    let displayName: String
+    let nip05: String?
+    let followDistance: UInt32?
+    let followedByFriends: Int
+
+    var id: String { pubkey }
+
+    var subtitle: String {
+        if followDistance == 1 {
+            return "You follow them"
+        }
+        if followedByFriends > 0 {
+            return followedByFriends == 1
+                ? "Followed by 1 friend"
+                : "Followed by \(followedByFriends) friends"
+        }
+        if let nip05, !nip05.isEmpty {
+            return nip05
+        }
+        guard npub.count > 18 else { return npub }
+        return "\(npub.prefix(12))…\(npub.suffix(6))"
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case pubkey, npub, nip05
+        case displayName = "display_name"
+        case followDistance = "follow_distance"
+        case followedByFriends = "followed_by_friends"
+    }
+}
 
 final class IrisDriveDesktopCore {
     private var handle: UnsafeMutableRawPointer?
@@ -285,6 +326,27 @@ final class IrisDriveDesktopCore {
             return ["error": "native provider mkdir returned invalid JSON"]
         }
         return payload
+    }
+
+    static func searchSharePeople(
+        dataDir: String,
+        query: String,
+        limit: UInt32 = 8
+    ) -> [IrisDriveShareSearchContact] {
+        struct Envelope: Decodable {
+            let contacts: [IrisDriveShareSearchContact]
+        }
+        let json = dataDir.withCString { dirPtr in
+            query.withCString { queryPtr in
+                takeString(irisDriveSearchSharePeopleJson(dirPtr, queryPtr, limit))
+            }
+        }
+        guard let data = json.data(using: .utf8),
+              let envelope = try? JSONDecoder().decode(Envelope.self, from: data)
+        else {
+            return []
+        }
+        return envelope.contacts
     }
 
     private func takeString(_ pointer: UnsafeMutablePointer<CChar>?) -> String {

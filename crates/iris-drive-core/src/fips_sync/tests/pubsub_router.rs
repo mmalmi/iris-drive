@@ -101,7 +101,11 @@ async fn spawn_local_relay(
                         if accept_events && let Ok(parsed) = Event::from_json(ev.to_string()) {
                             received.lock().await.push(parsed);
                         }
-                        let reason = if accept_events { "" } else { "blocked: test reject" };
+                        let reason = if accept_events {
+                            ""
+                        } else {
+                            "blocked: test reject"
+                        };
                         let ok = serde_json::json!(["OK", id, accept_events, reason]).to_string();
                         let _ = tx.send(Message::Text(ok)).await;
                     }
@@ -221,9 +225,7 @@ async fn drive_event_publisher_routes_roster_receipt_ack_and_root_to_both_fips_a
         drives: vec![Drive::primary(admin.state.root_scope_id())],
         ..AppConfig::default()
     };
-    admin_config
-        .save(config_path_in(admin_dir.path()))
-        .unwrap();
+    admin_config.save(config_path_in(admin_dir.path())).unwrap();
     linked_config
         .save(config_path_in(linked_dir.path()))
         .unwrap();
@@ -479,7 +481,7 @@ async fn drive_event_publisher_delivers_to_fips_when_relays_reject_and_supports_
 
 #[tokio::test]
 async fn awaiting_approval_joiner_receives_seeded_receipt_over_fips_feed_and_outsiders_stay_excluded()
-{
+ {
     let admin_dir = tempfile::tempdir().unwrap();
     let joiner_dir = tempfile::tempdir().unwrap();
     let (mut admin, joiner, _, receipt_event) =
@@ -516,9 +518,7 @@ async fn awaiting_approval_joiner_receives_seeded_receipt_over_fips_feed_and_out
         profile: Some(joiner.state.clone()),
         ..AppConfig::default()
     };
-    admin_config
-        .save(config_path_in(admin_dir.path()))
-        .unwrap();
+    admin_config.save(config_path_in(admin_dir.path())).unwrap();
     joiner_config
         .save(config_path_in(joiner_dir.path()))
         .unwrap();
@@ -543,12 +543,10 @@ async fn awaiting_approval_joiner_receives_seeded_receipt_over_fips_feed_and_out
     )
     .await
     .unwrap();
-    let admin_store = Arc::new(
-        hashtree_fs::FsBlobStore::new(admin_dir.path().join("blocks")).unwrap(),
-    );
-    let joiner_store = Arc::new(
-        hashtree_fs::FsBlobStore::new(joiner_dir.path().join("blocks")).unwrap(),
-    );
+    let admin_store =
+        Arc::new(hashtree_fs::FsBlobStore::new(admin_dir.path().join("blocks")).unwrap());
+    let joiner_store =
+        Arc::new(hashtree_fs::FsBlobStore::new(joiner_dir.path().join("blocks")).unwrap());
     let admin_sync = FipsBlockSync::start_with_bound_endpoint(
         admin_bound,
         admin_store,
@@ -618,7 +616,8 @@ async fn awaiting_approval_joiner_receives_seeded_receipt_over_fips_feed_and_out
     assert_eq!(delivered.len(), 1);
     assert!(is_device_approval_receipt_event(&delivered[0]));
 
-    let mut reloaded_joiner = AppConfig::load_or_default(config_path_in(joiner_dir.path())).unwrap();
+    let mut reloaded_joiner =
+        AppConfig::load_or_default(config_path_in(joiner_dir.path())).unwrap();
     assert_eq!(
         apply_remote_device_approval_receipt_event(&mut reloaded_joiner, &delivered[0]).unwrap(),
         NostrIdentityRosterOpApply::Applied

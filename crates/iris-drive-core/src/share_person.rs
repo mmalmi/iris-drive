@@ -96,11 +96,16 @@ pub async fn publish_own_share_acceptance_once(
         return Ok(false);
     }
     let app_key = AppKey::load(key_path_in(config_dir)).context("loading app key")?;
-    // Ensure the profile's roster ops are also present on the relay so others
-    // looking up this device's npub can verify the complete roster chain.
+    let publisher = crate::relay_sync::DriveEventPublisher::for_config_dir(config_dir, client);
+    // Ensure the profile's roster ops are also present on the relay/FIPS mesh
+    // so others looking up this device's npub can verify the complete roster chain.
     for op in &profile.profile_roster_ops {
         if let Ok(roster_event) = serde_json::from_str::<Event>(&op.event_json) {
-            let _ = tokio::time::timeout(timeout, client.send_event(&roster_event)).await;
+            let _ = tokio::time::timeout(
+                timeout,
+                publisher.publish_event(&roster_event, str::to_owned),
+            )
+            .await;
         }
     }
     let event = build_nostr_identity_facet_acceptance_event(
@@ -112,10 +117,15 @@ pub async fn publish_own_share_acceptance_once(
     )?;
     let event = crate::recovery_acceptance::with_signer_index_tag(&event, app_key.keys())
         .map_err(|error| anyhow::anyhow!("tagging share facet acceptance: {error}"))?;
-    tokio::time::timeout(timeout, client.send_event(&event))
-        .await
-        .context("publishing share facet acceptance timed out")?
-        .map_err(|error| anyhow::anyhow!("publishing share facet acceptance: {error}"))?;
+    tokio::time::timeout(
+        timeout,
+        publisher.publish_event(&event, |e| {
+            format!("publishing share facet acceptance: {e}")
+        }),
+    )
+    .await
+    .context("publishing share facet acceptance timed out")?
+    .map_err(|error| anyhow::anyhow!("publishing share facet acceptance: {error}"))?;
     let _ = crate::atomic_write(
         &marker_path,
         &serde_json::to_vec(&ShareAcceptanceMarker { marker })?,

@@ -67,6 +67,41 @@ private func irisDriveBrowserSharePublishCopyLink(
     _ directory: UnsafePointer<CChar>, _ profile: UnsafePointer<CChar>, _ path: UnsafePointer<CChar>
 ) -> UnsafeMutablePointer<CChar>?
 
+@_silgen_name("iris_drive_search_share_people_json")
+private func irisDriveSearchSharePeople(
+    _ directory: UnsafePointer<CChar>, _ query: UnsafePointer<CChar>, _ limit: UInt32
+) -> UnsafeMutablePointer<CChar>?
+
+struct DriveShareSearchContact: Decodable, Identifiable, Equatable {
+    let pubkey: String
+    let npub: String
+    let displayName: String
+    let nip05: String?
+    let followDistance: UInt32?
+    let followedByFriends: Int
+
+    var id: String { pubkey }
+
+    var subtitle: String {
+        if followDistance == 1 { return "You follow them" }
+        if followedByFriends > 0 {
+            return followedByFriends == 1
+                ? "Followed by 1 friend"
+                : "Followed by \(followedByFriends) friends"
+        }
+        if let nip05, !nip05.isEmpty { return nip05 }
+        guard npub.count > 18 else { return npub }
+        return "\(npub.prefix(12))…\(npub.suffix(6))"
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case pubkey, npub, nip05
+        case displayName = "display_name"
+        case followDistance = "follow_distance"
+        case followedByFriends = "followed_by_friends"
+    }
+}
+
 struct DriveShareMember: Decodable, Identifiable, Equatable {
     let profileId: String
     let displayName: String
@@ -224,6 +259,14 @@ struct DriveShareService {
         return res.url
     }
 
+    func searchPeople(query: String, limit: UInt32 = 8) throws -> [DriveShareSearchContact] {
+        struct SearchEnvelope: Decodable {
+            let contacts: [DriveShareSearchContact]
+        }
+        let res: SearchEnvelope = try decode(irisDriveSearchSharePeople(directory, query, limit))
+        return res.contacts
+    }
+
     private func decode<T: Decodable>(_ pointer: UnsafeMutablePointer<CChar>?) throws -> T {
         let data = Data(IrisDriveNativeProvider.takeString(pointer).utf8)
         do { return try JSONDecoder().decode(T.self, from: data) }
@@ -256,6 +299,8 @@ struct IrisDriveItemShareSheet: View {
     @State private var joinRole = "reader"
     @State private var personKey = ""
     @State private var personRole = "editor"
+    @State private var personSuggestions: [DriveShareSearchContact] = []
+    @State private var searchingPeople = false
     @State private var confirmingPublic = false
     @State private var confirmingRemoveEditLink = false
     @State private var publishedCopyLink: String?
@@ -339,6 +384,7 @@ struct IrisDriveItemShareSheet: View {
                 }
             }
             .task { await loadInfo() }
+            .task(id: personKey) { await searchPeople() }
             .alert("Make public?", isPresented: $confirmingPublic) {
                 Button("Cancel", role: .cancel) {}
                 Button("Make public") {
@@ -430,7 +476,7 @@ struct IrisDriveItemShareSheet: View {
             }
 
             Section("Add person") {
-                TextField("npub1… or hex public key", text: $personKey)
+                TextField("Search name, nip05, or npub1…", text: $personKey)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .accessibilityIdentifier("itemShareAddPersonInput")
@@ -440,6 +486,32 @@ struct IrisDriveItemShareSheet: View {
                     Text("Admin").tag("admin")
                 }
                 .pickerStyle(.segmented)
+                if searchingPeople && personSuggestions.isEmpty {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                        Text("Searching Nostr social graph…")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                ForEach(personSuggestions) { contact in
+                    Button {
+                        Task { await addPerson(key: contact.npub, displayName: contact.displayName) }
+                    } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(contact.displayName)
+                                    .foregroundStyle(.primary)
+                                Text(contact.subtitle)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: "person.badge.plus")
+                                .foregroundStyle(.tint)
+                        }
+                    }
+                }
                 Button {
                     Task { await addPerson() }
                 } label: {
@@ -682,17 +754,37 @@ struct IrisDriveItemShareSheet: View {
         if errorMessage == nil { statusMessage = "\(contributor.displayName) is now an editor" }
     }
 
-    @MainActor private func addPerson() async {
+    @MainActor private func searchPeople() async {
+        let trimmed = personKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            personSuggestions = []
+            searchingPeople = false
+            return
+        }
+        searchingPeople = true
+        try? await Task.sleep(nanoseconds: 200_000_000)
+        guard !Task.isCancelled else { return }
+        let svc = service
+        let results = (try? await Task.detached(priority: .userInitiated) {
+            try svc.searchPeople(query: trimmed, limit: 6)
+        }.value) ?? []
+        guard !Task.isCancelled else { return }
+        searchingPeople = false
+        personSuggestions = results
+    }
+
+    @MainActor private func addPerson(key overrideKey: String? = nil, displayName: String = "") async {
         let svc = service
         let targetPath = path
-        let key = personKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let key = (overrideKey ?? personKey).trimmingCharacters(in: .whitespacesAndNewlines)
         let role = personRole
         await runAction("Finding person and granting access…") {
-            try svc.addPerson(path: targetPath, pubkey: key, role: role)
+            try svc.addPerson(path: targetPath, pubkey: key, role: role, displayName: displayName)
         }
         if errorMessage == nil {
             personKey = ""
-            statusMessage = "Person added"
+            personSuggestions = []
+            statusMessage = displayName.isEmpty ? "Person added" : "Added \(displayName)"
         }
     }
 

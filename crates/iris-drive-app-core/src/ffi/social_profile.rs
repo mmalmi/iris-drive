@@ -53,8 +53,10 @@ async fn publish_social_events_best_effort(dir: &Path, relays: &[String], roster
     let Ok(client) = relay_sync::connect(relays).await else {
         return;
     };
+    let publisher = relay_sync::DriveEventPublisher::for_config_dir(dir, &client);
     for event in roster_events {
-        let _ = tokio::time::timeout(RELAY_TIMEOUT, client.send_event(event)).await;
+        let _ = tokio::time::timeout(RELAY_TIMEOUT, publisher.publish_event(event, str::to_owned))
+            .await;
     }
     let _ = publish_queued_facet_acceptances(&client, dir).await;
     let _ = publish_own_share_acceptance_once(dir, &client, RELAY_TIMEOUT).await;

@@ -65,6 +65,11 @@ internal object NativeCore {
         role: String,
         displayName: String,
     ): String
+    external fun searchSharePeopleJson(
+        dataDir: String,
+        query: String,
+        limit: Int,
+    ): String
     external fun browserShareSetMemberRoleJson(
         dataDir: String,
         profileId: String,

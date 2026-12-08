@@ -535,11 +535,11 @@ mod macos_install_checks {
     use std::process::Command;
     use std::time::{Duration, Instant};
 
+    use super::super::InstallOutcome;
     use super::super::install::platform::{
         RELAUNCH_SCRIPT, run_registered_installer, validate_macos_app,
     };
     use super::super::view::UpdateFailure;
-    use super::super::InstallOutcome;
 
     fn write_ad_hoc_app(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
         let app = dir.join(name);

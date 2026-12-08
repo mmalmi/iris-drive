@@ -306,6 +306,15 @@ pub(crate) enum SocialCmd {
         #[arg(long)]
         profile: Option<String>,
     },
+    /// Search people to invite to a share using `nostr-social-graph` and the
+    /// public `profile-search` index.
+    Search {
+        /// Name, NIP-05, npub1..., nprofile1..., or 64-char hex pubkey.
+        query: String,
+        /// Maximum number of results to return (default: 8).
+        #[arg(long, default_value_t = 8)]
+        limit: usize,
+    },
 }
 
 #[derive(Debug, Subcommand)]

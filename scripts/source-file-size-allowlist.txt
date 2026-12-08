@@ -22,13 +22,12 @@ crates/iris-drive-core/src/direct_root_transport.rs 2708 Direct-root sync transp
 crates/iris-drive-core/src/gateway.rs 1361 Local gateway routing and response hardening now include CalDAV and public Blossom test module registration; pending route-module split.
 crates/iris-drive-core/src/gateway/tests.rs 1100 Local gateway route coverage includes mixed browser/API/WebDAV scenarios; pending route test-module split.
 crates/iris-drive-core/src/nostr_identity.rs 2100 NostrIdentity authority shim needs a later roster-event-projection module split.
-crates/iris-drive-core/src/profile.rs 2684 Profile create, recovery, admission, projection guards, DCK flows, device labels, device rename, request-event-free compact bootstrap approval receipts, and receipt-first authorization/write guards need a later lifecycle/helper split.
+crates/iris-drive-core/src/profile.rs 2795 Profile create, recovery, admission, projection guards, DCK flows, device labels, device rename, zero-authority social_profile facets, request-event-free compact bootstrap approval receipts, and receipt-first authorization/write guards need a later lifecycle/helper split.
 crates/iris-drive-core/src/profile/tests.rs 1807 Profile recovery, AppKey authority, request-event-free compact bootstrap fixtures, and device-label rename scenarios need a later test-module split.
 crates/iris-drive-core/src/projection/tests.rs 1150 Projection conflict and merged-root coverage needs a later scenario split.
 crates/iris-drive-core/src/relay_sync.rs 1306 Relay sync root/app-key/share dispatcher includes strict approval-receipt gating plus request-scoped receipt publish/fetch/subscribe and the config-scoped drive-root clock; needs a later event-handler split.
 crates/iris-drive-core/src/relay_sync/tests.rs 1510 Relay/app-key/share sync coverage now includes unbound join roster adoption; needs a later test-module split.
 crates/iris-drive-core/src/sharing.rs 5200 Share roster, key epoch, and shortcut model needs a later module/test split.
-crates/iris-drive-core/src/fips_sync.rs 950 FIPS sync runtime includes peer-config idle deduplication, mobile ambient-discovery defaults, and optional mesh pubsub; needs a later transport/state split.
 ios/Sources/IrisDriveMobileModel.swift 2520 Legacy iOS model includes FileProvider, browser gateway, approval refresh plumbing, and v0.1.18 foreground sync gating; pending FileProvider/model split.
 ios/Sources/IrisDriveRootView.swift 2800 Legacy iOS SwiftUI shell includes setup, drive, sharing, and browser views; pending view split.
 ios/UITests/IrisDriveIOSUITests.swift 1200 iOS UI smoke scenarios are legacy monolith pending scenario split; onboarding and foreground-sync coverage exceed the old cap.
@@ -40,7 +39,7 @@ scripts/dev-vm-update-run.sh 2950 Cross-platform VM orchestration needs a later 
 scripts/cross-vm-e2e.sh 2131 Multi-device e2e harness includes release-profile/per-host daemon selection, provider mutation coverage, Devices-list online roster coverage, stale daemon cleanup, and final idle daemon CPU gate; pending harness helper split.
 scripts/macos-smoke.sh 1250 macOS smoke harness now includes path-scoped cleanup and survival assertions; needs a later helper split.
 macos/Sources/IrisDriveControlPanel.swift 2850 Legacy macOS control panel includes backup target and device approval controls; pending view split.
-scripts/local-release.mjs 1404 Local release orchestration spans platform builds, staging, and publishing and needs a later module split.
-scripts/local-release.test.mjs 1300 Local release orchestration coverage remains broad after version tests moved to a focused file.
+scripts/local-release.mjs 1470 Local release orchestration spans platform builds, App Store submission, staging, and publishing and needs a later module split.
+scripts/local-release.test.mjs 1400 Local release orchestration coverage remains broad after version tests moved to a focused file.
 windows/IrisDriveService.cs 1070 Legacy Windows service bridge now includes start-join dispatch, default device labels, and device rename dispatch; pending command-client split.
 windows/MainWindow.xaml.cs 1800 Legacy Windows window controller pending view-model split.

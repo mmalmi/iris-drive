@@ -47,8 +47,13 @@ async fn publish_events(dir: &Path, relays: &[String], roster_events: &[Event]) 
     let Ok(client) = relay_sync::connect(relays).await else {
         return;
     };
+    let publisher = relay_sync::DriveEventPublisher::for_config_dir(dir, &client);
     for event in roster_events {
-        let _ = tokio::time::timeout(SOCIAL_RELAY_TIMEOUT, client.send_event(event)).await;
+        let _ = tokio::time::timeout(
+            SOCIAL_RELAY_TIMEOUT,
+            publisher.publish_event(event, str::to_owned),
+        )
+        .await;
     }
     let _ = publish_queued_facet_acceptances(&client, dir).await;
     let _ = publish_own_share_acceptance_once(dir, &client, SOCIAL_RELAY_TIMEOUT).await;
@@ -63,7 +68,16 @@ pub(crate) fn cmd_social(config_dir: &Path, command: SocialCmd) -> Result<()> {
         SocialCmd::Revoke { secret, profile } => {
             run_async(cmd_social_revoke(config_dir, &secret, profile.as_deref()))
         }
+        SocialCmd::Search { query, limit } => {
+            run_async(cmd_social_search(config_dir, &query, limit))
+        }
     }
+}
+
+async fn cmd_social_search(config_dir: &Path, query: &str, limit: usize) -> Result<()> {
+    let contacts = iris_drive_core::search_share_people(config_dir, query, limit).await;
+    println!("{}", json!({ "contacts": contacts }));
+    Ok(())
 }
 
 fn cmd_social_list(config_dir: &Path) -> Result<()> {

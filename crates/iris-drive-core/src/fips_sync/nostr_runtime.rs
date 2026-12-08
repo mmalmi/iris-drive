@@ -345,7 +345,8 @@ impl DriveNostrPubsubRuntime {
             *self
                 .registered_config_dir
                 .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(config_dir.to_path_buf());
+                .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                Some(config_dir.to_path_buf());
         }
     }
 

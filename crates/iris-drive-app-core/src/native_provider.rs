@@ -819,11 +819,10 @@ async fn publish_prepared_app_key_root(
         }
     }
     let client = iris_drive_core::relay_sync::connect(&relays).await?;
-    let result = iris_drive_core::relay_sync::DriveEventPublisher::for_config_dir(
-        config_dir, &client,
-    )
-    .publish_prebuilt_drive_root(&prepared.event)
-    .await;
+    let result =
+        iris_drive_core::relay_sync::DriveEventPublisher::for_config_dir(config_dir, &client)
+            .publish_prebuilt_drive_root(&prepared.event)
+            .await;
     iris_drive_core::relay_sync::shutdown_client(&client).await;
     let event_id = result?;
     Ok(json!({

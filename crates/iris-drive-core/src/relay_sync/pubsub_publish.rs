@@ -19,9 +19,7 @@ use nostr_pubsub::{
 use nostr_pubsub_fips::FipsPubsubClient;
 use nostr_sdk::{Client, Event, EventId, JsonUtil, Keys};
 
-use super::{
-    RelayError, fetch_events, is_device_approval_receipt_event,
-};
+use super::{RelayError, fetch_events, is_device_approval_receipt_event};
 use crate::config::AppKeyRootRef;
 use crate::nostr_events::{
     build_drive_root_publish_event, build_private_hashtree_root_event,
@@ -30,8 +28,8 @@ use crate::nostr_events::{
 use crate::nostr_identity::parse_nostr_identity_device_approval_applied_ack_event;
 use crate::profile::PendingDeviceApprovalReceipt;
 use crate::{
-    SignedNostrIdentityRosterOp, SignedShareAccessSnapshot,
-    parse_nostr_identity_roster_op_event, parse_share_access_snapshot_event,
+    SignedNostrIdentityRosterOp, SignedShareAccessSnapshot, parse_nostr_identity_roster_op_event,
+    parse_share_access_snapshot_event,
 };
 
 pub const DRIVE_FIPS_PUBLISH_ROUTE_ID: &str = "iris-drive-fips";
@@ -240,7 +238,10 @@ impl DriveEventPublisher {
         client: &Client,
         fips: Option<&crate::FipsBlockSync<L>>,
     ) -> Self {
-        Self::new(client, fips.and_then(crate::FipsBlockSync::nostr_pubsub_client))
+        Self::new(
+            client,
+            fips.and_then(crate::FipsBlockSync::nostr_pubsub_client),
+        )
     }
 
     #[must_use]
@@ -349,7 +350,10 @@ impl DriveEventPublisher {
         let mut event_ids = self
             .publish_nostr_identity_roster_ops(&state.profile_roster_ops)
             .await?;
-        event_ids.push(self.publish_pending_device_approval_receipt(pending).await?);
+        event_ids.push(
+            self.publish_pending_device_approval_receipt(pending)
+                .await?,
+        );
         Ok(event_ids)
     }
 
@@ -357,8 +361,9 @@ impl DriveEventPublisher {
         &self,
         pending: &PendingDeviceApprovalReceipt,
     ) -> Result<EventId, RelayError> {
-        let receipt = Event::from_json(&pending.event_json)
-            .map_err(|error| RelayError::Client(format!("device approval receipt JSON: {error}")))?;
+        let receipt = Event::from_json(&pending.event_json).map_err(|error| {
+            RelayError::Client(format!("device approval receipt JSON: {error}"))
+        })?;
         if !is_device_approval_receipt_event(&receipt) {
             return Err(RelayError::Client(
                 "pending device approval receipt has the wrong event coordinate".to_string(),

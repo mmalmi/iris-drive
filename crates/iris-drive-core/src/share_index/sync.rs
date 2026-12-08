@@ -142,7 +142,9 @@ pub async fn publish_share_index(client: &Client, config_dir: &Path, force: bool
             continue;
         }
         publisher
-            .publish_event(event, |failed| format!("sending shared folder list: {failed}"))
+            .publish_event(event, |failed| {
+                format!("sending shared folder list: {failed}")
+            })
             .await
             .map_err(|error| anyhow::anyhow!("sending shared folder list: {error}"))?;
         mark_published(config_dir, event)?;

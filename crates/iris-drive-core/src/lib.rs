@@ -85,6 +85,7 @@ pub mod share_folders;
 pub mod share_index;
 pub mod share_join;
 pub mod share_links;
+pub mod share_people_search;
 pub mod share_person;
 pub mod shared_content;
 pub mod shared_owner_return;
@@ -177,6 +178,10 @@ pub use recovery_wraps::{active_recovery_phrase_pubkeys, drive_root_key_recipien
 pub use root_meta::{DriveRootMeta, RootObservation, RootParent};
 pub use share_actions::{
     ShareAction, ShareActionResult, dispatch_share_action, share_action_state,
+};
+pub use share_people_search::{
+    RankedShareContact, ShareContactCandidate, SharePeopleSearchOptions, rank_share_contacts,
+    resolve_social_graph_root, search_share_people,
 };
 pub use sharing::{
     KIND_SHARE_ACCESS_SNAPSHOT, LinkContributorView, PendingShareInvite, PendingShareInviteView,

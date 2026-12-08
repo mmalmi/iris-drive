@@ -2,6 +2,7 @@
 use super::*;
 
 mod backup_check;
+mod share_people;
 pub(crate) use backup_check::{check_backup_target, check_backups};
 
 pub(crate) fn add_relay(model: &AppRef) {
@@ -366,62 +367,7 @@ pub(crate) fn show_invite_share_member_dialog(
         body.append(&keep_remove);
     }
 
-    let person_sep = gtk::Separator::new(gtk::Orientation::Horizontal);
-    body.append(&person_sep);
-    let person_heading = gtk::Label::new(Some("Invite by Nostr npub"));
-    person_heading.set_xalign(0.0);
-    body.append(&person_heading);
-    let person_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    let person_entry = gtk::Entry::new();
-    person_entry.set_placeholder_text(Some("npub1... or nprofile1..."));
-    person_entry.set_hexpand(true);
-    let role_list = gtk::StringList::new(&["Editor", "Reader"]);
-    let role_dropdown = gtk::DropDown::new(Some(role_list), gtk::Expression::NONE);
-    let add_person_btn = pill_button("Add");
-    {
-        let model = Rc::clone(model);
-        let id = share_id.clone();
-        let entry = person_entry.clone();
-        let dropdown = role_dropdown.clone();
-        add_person_btn.connect_clicked(move |button| {
-            let key = entry.text().trim().to_string();
-            if key.is_empty() {
-                return;
-            }
-            let role = if dropdown.selected() == 1 {
-                "reader"
-            } else {
-                "editor"
-            };
-            button.set_sensitive(false);
-            let action = NativeAppAction::AddSharePerson {
-                share_id: id.clone(),
-                pubkey: key,
-                role: role.into(),
-                display_name: String::new(),
-            };
-            let button = button.clone();
-            let entry = entry.clone();
-            let model = Rc::clone(&model);
-            glib::spawn_future_local(async move {
-                let result =
-                    gtk::gio::spawn_blocking(move || dispatch_desktop_action(action)).await;
-                match result {
-                    Ok(Ok(_)) => {
-                        entry.set_text("");
-                        model.ui.notice.set_text("Person added to share");
-                    }
-                    Ok(Err(error)) => model.ui.notice.set_text(&error),
-                    Err(_) => model.ui.notice.set_text("Could not add person"),
-                }
-                button.set_sensitive(true);
-            });
-        });
-    }
-    person_row.append(&person_entry);
-    person_row.append(&role_dropdown);
-    person_row.append(&add_person_btn);
-    body.append(&person_row);
+    share_people::append_add_people_section(model, &body, &share_id);
     let done = pill_button("Done");
     let window = dialog.clone();
     done.connect_clicked(move |_| window.close());

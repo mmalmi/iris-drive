@@ -192,12 +192,7 @@ fn social_profile_link_transitive_npub_invite_and_revocation_over_relay() {
         revoked.error
     );
     assert_eq!(
-        revoked
-            .ui
-            .profile
-            .as_ref()
-            .unwrap()
-            .linked_social_npubs,
+        revoked.ui.profile.as_ref().unwrap().linked_social_npubs,
         Vec::<String>::new()
     );
 
@@ -217,4 +212,72 @@ fn social_profile_link_transitive_npub_invite_and_revocation_over_relay() {
         after_revoke.is_none(),
         "revoked social_profile should no longer resolve"
     );
+}
+
+#[test]
+fn search_share_people_json_ranks_followed_contacts_for_linked_social_profile() {
+    use std::collections::BTreeMap;
+
+    let dir = tempfile::TempDir::new().unwrap();
+    let app = FfiApp::new(dir.path().display().to_string(), "0.1.60".to_string());
+    let created = app.dispatch(NativeAppAction::CreateProfile {
+        app_key_label: "Mac".to_string(),
+    });
+    assert!(created.error.is_empty(), "create failed: {}", created.error);
+
+    let social_keys = Keys::generate();
+    let social_hex = social_keys.public_key().to_hex();
+    let friend_keys = Keys::generate();
+    let friend_hex = friend_keys.public_key().to_hex();
+    let friend_npub = friend_keys.public_key().to_bech32().unwrap();
+
+    // Link social_profile locally with empty relays/blossom so search uses cached graph offline.
+    let mut cfg = AppConfig::load_or_default(config_path_in(dir.path())).unwrap();
+    cfg.relays.clear();
+    cfg.blossom_servers.clear();
+    let mut profile =
+        iris_drive_core::Profile::load(cfg.profile.clone().unwrap(), dir.path()).unwrap();
+    profile
+        .add_social_profile(&social_hex, Some("Public Nostr".into()))
+        .unwrap();
+    cfg.profile = Some(profile.state);
+    cfg.save(config_path_in(dir.path())).unwrap();
+
+    let mut graph = iris_drive_core::share_people_search::SocialGraph::new(&social_hex);
+    graph.handle_event(
+        &iris_drive_core::share_people_search::NostrEvent {
+            created_at: 200,
+            content: String::new(),
+            tags: vec![vec!["p".to_owned(), friend_hex.clone()]],
+            kind: 3,
+            pubkey: social_hex.clone(),
+            id: "ev-social-follows".to_owned(),
+            sig: "00".repeat(64),
+        },
+        true,
+        1.0,
+    );
+    graph.recalculate_follow_distances();
+    iris_drive_core::share_people_search::save_cached_social_graph(dir.path(), &graph).unwrap();
+
+    let mut profiles = BTreeMap::new();
+    profiles.insert(
+        friend_hex.clone(),
+        iris_drive_core::share_people_search::CachedSocialProfile {
+            name: Some("carol".into()),
+            display_name: Some("Carol Friend".into()),
+            nip05: Some("carol@example.com".into()),
+            created_at: 200,
+        },
+    );
+    iris_drive_core::share_people_search::save_cached_social_profiles(dir.path(), &profiles)
+        .unwrap();
+
+    let payload = crate::search_share_people_json(&dir.path().display().to_string(), "carol", 6);
+    let contacts = payload["contacts"].as_array().expect("contacts array");
+    assert_eq!(contacts.len(), 1);
+    assert_eq!(contacts[0]["pubkey"], friend_hex);
+    assert_eq!(contacts[0]["npub"], friend_npub);
+    assert_eq!(contacts[0]["display_name"], "Carol Friend");
+    assert_eq!(contacts[0]["follow_distance"], 1);
 }

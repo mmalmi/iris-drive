@@ -1,6 +1,7 @@
 package to.iris.drive.app
 
 import android.content.Intent
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,6 +43,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -64,6 +66,26 @@ internal data class DriveShareLinkContributorInfo(
     val displayName: String,
     val npub: String,
 )
+
+internal data class DriveShareSearchContact(
+    val pubkey: String,
+    val npub: String,
+    val displayName: String,
+    val nip05: String?,
+    val followDistance: Int?,
+    val followedByFriends: Int,
+) {
+    val subtitle: String
+        get() = when {
+            followDistance == 1 -> "You follow them"
+            followedByFriends > 0 ->
+                if (followedByFriends == 1) "Followed by 1 friend"
+                else "Followed by $followedByFriends friends"
+            !nip05.isNullOrBlank() -> nip05
+            npub.length > 18 -> "${npub.take(12)}…${npub.takeLast(6)}"
+            else -> npub
+        }
+}
 
 internal data class DriveItemShareInfo(
     val path: String,
@@ -128,6 +150,26 @@ internal class DriveShareClient(val directory: String, val profileId: String) {
             checked(NativeCore.browserShareAddPersonJson(directory, profileId, path, pubkey, role, displayName))
                 .getJSONObject("share_info"),
         )
+
+    fun searchPeople(query: String, limit: Int = 6): List<DriveShareSearchContact> {
+        val obj = checked(NativeCore.searchSharePeopleJson(directory, query, limit))
+        val array = obj.optJSONArray("contacts") ?: return emptyList()
+        return List(array.length()) { index ->
+            val item = array.getJSONObject(index)
+            DriveShareSearchContact(
+                pubkey = item.optString("pubkey"),
+                npub = item.optString("npub"),
+                displayName = item.optString("display_name"),
+                nip05 = if (item.has("nip05") && !item.isNull("nip05")) item.optString("nip05") else null,
+                followDistance = if (item.has("follow_distance") && !item.isNull("follow_distance")) {
+                    item.optInt("follow_distance")
+                } else {
+                    null
+                },
+                followedByFriends = item.optInt("followed_by_friends", 0),
+            )
+        }
+    }
 
     fun setMemberRole(path: String, memberProfileId: String, role: String): DriveItemShareInfo =
         parseInfo(
@@ -242,6 +284,8 @@ internal fun DriveItemShareDialog(
     var joinRole by remember(path) { mutableStateOf("reader") }
     var personKey by remember(path) { mutableStateOf("") }
     var personRole by remember(path) { mutableStateOf("editor") }
+    var personSuggestions by remember(path) { mutableStateOf<List<DriveShareSearchContact>>(emptyList()) }
+    var searchingPeople by remember(path) { mutableStateOf(false) }
     var confirmPublic by remember { mutableStateOf(false) }
     var confirmRemoveEditLink by remember { mutableStateOf(false) }
     var publishedCopyUrl by remember(path) { mutableStateOf<String?>(null) }
@@ -279,6 +323,24 @@ internal fun DriveItemShareDialog(
         } finally {
             loading = false
         }
+    }
+
+    LaunchedEffect(client, personKey) {
+        val trimmed = personKey.trim()
+        if (trimmed.isEmpty()) {
+            personSuggestions = emptyList()
+            searchingPeople = false
+            return@LaunchedEffect
+        }
+        searchingPeople = true
+        delay(200)
+        val found = try {
+            withContext(Dispatchers.IO) { client.searchPeople(trimmed, 6) }
+        } catch (_: Exception) {
+            emptyList()
+        }
+        searchingPeople = false
+        personSuggestions = found
     }
 
     if (confirmRemoveEditLink) {
@@ -458,10 +520,72 @@ internal fun DriveItemShareDialog(
                             OutlinedTextField(
                                 value = personKey,
                                 onValueChange = { personKey = it },
-                                label = { Text("npub1… or hex key") },
+                                label = { Text("Search name, nip05, or npub1…") },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth().testTag("itemShareAddPersonInput"),
                             )
+                            if (searchingPeople && personSuggestions.isEmpty()) {
+                                Text(
+                                    "Searching Nostr social graph…",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Muted,
+                                )
+                            }
+                            if (personSuggestions.isNotEmpty()) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    tonalElevation = 1.dp,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Column {
+                                        personSuggestions.forEachIndexed { index, contact ->
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clickable(enabled = busyLabel == null) {
+                                                        runAction("Adding ${contact.displayName}…", onSuccess = {
+                                                            personKey = ""
+                                                            personSuggestions = emptyList()
+                                                            statusMessage = "Added ${contact.displayName}"
+                                                        }) {
+                                                            client.addPerson(
+                                                                path,
+                                                                contact.npub,
+                                                                personRole,
+                                                                contact.displayName,
+                                                            )
+                                                        }
+                                                    }
+                                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Column(Modifier.weight(1f)) {
+                                                    Text(
+                                                        contact.displayName,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                    Text(
+                                                        contact.subtitle,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = Muted,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
+                                                Text(
+                                                    "Add",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                )
+                                            }
+                                            if (index < personSuggestions.lastIndex) {
+                                                HorizontalDivider()
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 listOf("reader" to "View", "editor" to "Edit", "admin" to "Admin").forEach { (value, label) ->
                                     if (personRole == value) {
@@ -476,6 +600,7 @@ internal fun DriveItemShareDialog(
                                     val key = personKey.trim()
                                     runAction("Adding person…", onSuccess = {
                                         personKey = ""
+                                        personSuggestions = emptyList()
                                         statusMessage = "Person added"
                                     }) { client.addPerson(path, key, personRole) }
                                 },

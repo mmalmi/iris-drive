@@ -1,10 +1,10 @@
 use super::{c_char, c_string_lossy, json_string};
 use crate::native_provider::browser_share::{
     remote_link_inspect_json, remote_link_read_file_json, remote_link_save_json,
-    share_add_person_json, share_create_join_link_json, share_disable_join_links_json,
-    share_info_json, share_promote_link_contributor_json, share_publish_copy_link_json,
-    share_remove_link_json, share_remove_link_keeping_json, share_remove_member_json,
-    share_set_link_access_json, share_set_member_role_json,
+    search_share_people_json, share_add_person_json, share_create_join_link_json,
+    share_disable_join_links_json, share_info_json, share_promote_link_contributor_json,
+    share_publish_copy_link_json, share_remove_link_json, share_remove_link_keeping_json,
+    share_remove_member_json, share_set_link_access_json, share_set_member_role_json,
 };
 
 #[unsafe(no_mangle)]
@@ -208,16 +208,28 @@ pub extern "C" fn iris_drive_remote_link_save_json(
     ))
 }
 
+#[unsafe(no_mangle)]
+pub extern "C" fn iris_drive_search_share_people_json(
+    dir: *const c_char,
+    query: *const c_char,
+    limit: u32,
+) -> *mut c_char {
+    let [dir, query] = [dir, query].map(c_string_lossy);
+    let limit = usize::try_from(limit).unwrap_or(8);
+    json_string(&search_share_people_json(&dir, &query, limit))
+}
+
 #[cfg(target_os = "android")]
 mod android {
     use super::{
         remote_link_inspect_json, remote_link_read_file_json, remote_link_save_json,
-        share_add_person_json, share_create_join_link_json, share_disable_join_links_json,
-        share_info_json, share_promote_link_contributor_json, share_publish_copy_link_json,
-        share_remove_link_json, share_remove_link_keeping_json, share_remove_member_json,
-        share_set_link_access_json, share_set_member_role_json,
+        search_share_people_json, share_add_person_json, share_create_join_link_json,
+        share_disable_join_links_json, share_info_json, share_promote_link_contributor_json,
+        share_publish_copy_link_json, share_remove_link_json, share_remove_link_keeping_json,
+        share_remove_member_json, share_set_link_access_json, share_set_member_role_json,
     };
     use crate::c_abi::{JClass, JNIEnv, JString, jni_json_string, jni_string_lossy, jstring};
+    use jni::sys::jint;
 
     #[unsafe(no_mangle)]
     pub extern "system" fn Java_to_iris_drive_app_core_NativeCore_browserShareInfoJson(
@@ -448,5 +460,18 @@ mod android {
             env,
             &remote_link_save_json(&dir, &profile, &link, &subpath, &dest_parent),
         )
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_to_iris_drive_app_core_NativeCore_searchSharePeopleJson(
+        mut env: JNIEnv<'_>,
+        _class: JClass<'_>,
+        dir: JString<'_>,
+        query: JString<'_>,
+        limit: jint,
+    ) -> jstring {
+        let [dir, query] = [dir, query].map(|s| jni_string_lossy(&mut env, &s));
+        let limit = usize::try_from(limit.max(0)).unwrap_or(8);
+        jni_json_string(env, &search_share_people_json(&dir, &query, limit))
     }
 }

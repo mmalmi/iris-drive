@@ -487,7 +487,9 @@ echo "iris-drive updater: opening updated app"
             .unwrap_or_else(|| "Update installer failed".to_string());
         match code {
             INSTALLER_RESULT_DAMAGED => Err(damaged(message)),
-            INSTALLER_RESULT_NO_PERMISSION => Err(StepError::new(UpdateFailure::NoPermission, message)),
+            INSTALLER_RESULT_NO_PERMISSION => {
+                Err(StepError::new(UpdateFailure::NoPermission, message))
+            }
             _ => Err(install_failed(message)),
         }
     }

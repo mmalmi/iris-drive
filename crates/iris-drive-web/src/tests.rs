@@ -319,6 +319,22 @@ async fn api_setup_qr_widget_and_file_crud_round_trip() {
         0
     );
 
+    // Share people search endpoint returns direct npub matches cleanly.
+    let direct_npub = "npub1xdhnr9mrv47kkrn95k6cwecearydeh8e895990n3acntwvmgk2dsdeeycm";
+    let search_res: Value = client
+        .get(format!(
+            "{base}/api/share-people/search?q={direct_npub}&limit=4"
+        ))
+        .send()
+        .await
+        .expect("share people search")
+        .json()
+        .await
+        .expect("share people search json");
+    let contacts = search_res["contacts"].as_array().expect("contacts array");
+    assert_eq!(contacts.len(), 1);
+    assert_eq!(contacts[0]["npub"], json!(direct_npub));
+
     // Widget payload reflects live state
     let final_state = FfiApp::new(dir.path().display().to_string(), "0.1.53".to_string()).state();
     let widget_after = widget_payload(&final_state, true);

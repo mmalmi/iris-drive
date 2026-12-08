@@ -909,8 +909,10 @@ pub(crate) async fn send_authorized_app_key_link_rosters(
             let Some(relay_client) = relay_client else {
                 return Ok(0);
             };
-            let router =
-                iris_drive_core::relay_sync::DriveEventPublisher::for_fips_sync(relay_client, fips_blocks);
+            let router = iris_drive_core::relay_sync::DriveEventPublisher::for_fips_sync(
+                relay_client,
+                fips_blocks,
+            );
             let mut published = 0;
             if !pending_ops.is_empty() {
                 published += router

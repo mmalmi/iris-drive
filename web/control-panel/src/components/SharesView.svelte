@@ -1,7 +1,8 @@
 <script lang="ts">
   import QrCode from './QrCode.svelte';
+  import { searchSharePeople } from '../lib/api';
   import { copyText } from '../lib/format';
-  import type { UiState } from '../lib/types';
+  import type { ShareSearchContact, UiState } from '../lib/types';
 
   let {
     ui,
@@ -23,16 +24,65 @@
   let confirmingRemoveShareId = $state('');
   let personInputs = $state<Record<string, string>>({});
   let personRoles = $state<Record<string, 'editor' | 'reader'>>({});
+  let personSuggestions = $state<Record<string, ShareSearchContact[]>>({});
+  let personSearching = $state<Record<string, boolean>>({});
+  const searchTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const searchGenerations = new Map<string, number>();
 
-  async function handleAddPerson(shareId: string) {
-    const pubkey = (personInputs[shareId] ?? '').trim();
+  function contactSubtitle(contact: ShareSearchContact): string {
+    if (contact.follow_distance === 1) return 'You follow them';
+    if (contact.followed_by_friends > 0) {
+      return contact.followed_by_friends === 1
+        ? 'Followed by 1 friend'
+        : `Followed by ${contact.followed_by_friends} friends`;
+    }
+    if (contact.nip05) return contact.nip05;
+    return contact.npub.length > 18
+      ? `${contact.npub.slice(0, 12)}…${contact.npub.slice(-6)}`
+      : contact.npub;
+  }
+
+  function handlePersonInput(shareId: string, value: string) {
+    personInputs = { ...personInputs, [shareId]: value };
+    const existingTimer = searchTimers.get(shareId);
+    if (existingTimer) clearTimeout(existingTimer);
+    const generation = (searchGenerations.get(shareId) ?? 0) + 1;
+    searchGenerations.set(shareId, generation);
+    const trimmed = value.trim();
+    if (!trimmed) {
+      personSuggestions = { ...personSuggestions, [shareId]: [] };
+      personSearching = { ...personSearching, [shareId]: false };
+      return;
+    }
+    personSearching = { ...personSearching, [shareId]: true };
+    const timer = setTimeout(async () => {
+      try {
+        const res = await searchSharePeople(trimmed, 6);
+        if (searchGenerations.get(shareId) !== generation) return;
+        personSuggestions = { ...personSuggestions, [shareId]: res.contacts ?? [] };
+      } catch {
+        if (searchGenerations.get(shareId) !== generation) return;
+        personSuggestions = { ...personSuggestions, [shareId]: [] };
+      } finally {
+        if (searchGenerations.get(shareId) === generation) {
+          personSearching = { ...personSearching, [shareId]: false };
+        }
+      }
+    }, 200);
+    searchTimers.set(shareId, timer);
+  }
+
+  async function handleAddPerson(shareId: string, overrideKey?: string, displayName = '') {
+    const pubkey = (overrideKey ?? personInputs[shareId] ?? '').trim();
     if (!pubkey) return;
     const role = personRoles[shareId] ?? 'editor';
     await onAction(
-      { type: 'add_share_person', share_id: shareId, pubkey, role, display_name: '' },
-      'Person added to share.',
+      { type: 'add_share_person', share_id: shareId, pubkey, role, display_name: displayName },
+      displayName ? `Added ${displayName} to share.` : 'Person added to share.',
     );
     personInputs = { ...personInputs, [shareId]: '' };
+    personSuggestions = { ...personSuggestions, [shareId]: [] };
+    personSearching = { ...personSearching, [shareId]: false };
   }
 
   $effect(() => {
@@ -356,31 +406,54 @@
           {/if}
 
           {#if share.can_admin}
-            <div class="row" style="margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border);">
-              <input
-                class="input"
-                style="flex: 1;"
-                value={personInputs[share.share_id] ?? ''}
-                oninput={(e) => (personInputs = { ...personInputs, [share.share_id]: e.currentTarget.value })}
-                placeholder="Invite by Nostr npub1... or nprofile1..."
-                onkeydown={(e) => e.key === 'Enter' && handleAddPerson(share.share_id)}
-              />
-              <select
-                class="select"
-                style="width: auto;"
-                value={personRoles[share.share_id] ?? 'editor'}
-                onchange={(e) => (personRoles = { ...personRoles, [share.share_id]: e.currentTarget.value as 'editor' | 'reader' })}
-              >
-                <option value="editor">Editor</option>
-                <option value="reader">Reader</option>
-              </select>
-              <button
-                class="btn sm primary"
-                disabled={busy || !(personInputs[share.share_id] ?? '').trim()}
-                onclick={() => handleAddPerson(share.share_id)}
-              >
-                Add person
-              </button>
+            <div class="stack" style="margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); gap: 6px;">
+              <div class="row">
+                <input
+                  class="input"
+                  style="flex: 1;"
+                  value={personInputs[share.share_id] ?? ''}
+                  oninput={(e) => handlePersonInput(share.share_id, e.currentTarget.value)}
+                  placeholder="Search name, nip05, or paste npub1..."
+                  onkeydown={(e) => e.key === 'Enter' && handleAddPerson(share.share_id)}
+                />
+                <select
+                  class="select"
+                  style="width: auto;"
+                  value={personRoles[share.share_id] ?? 'editor'}
+                  onchange={(e) => (personRoles = { ...personRoles, [share.share_id]: e.currentTarget.value as 'editor' | 'reader' })}
+                >
+                  <option value="editor">Editor</option>
+                  <option value="reader">Reader</option>
+                </select>
+                <button
+                  class="btn sm primary"
+                  disabled={busy || !(personInputs[share.share_id] ?? '').trim()}
+                  onclick={() => handleAddPerson(share.share_id)}
+                >
+                  Add person
+                </button>
+              </div>
+              {#if personSearching[share.share_id] && !(personSuggestions[share.share_id]?.length)}
+                <div class="muted" style="font-size: 0.85em;">Searching Nostr social graph…</div>
+              {/if}
+              {#if (personSuggestions[share.share_id]?.length ?? 0) > 0}
+                <div class="suggestions-box">
+                  {#each personSuggestions[share.share_id] ?? [] as contact (contact.pubkey)}
+                    <button
+                      type="button"
+                      class="suggestion-row"
+                      disabled={busy}
+                      onclick={() => handleAddPerson(share.share_id, contact.npub, contact.display_name)}
+                    >
+                      <span>
+                        <strong>{contact.display_name}</strong>
+                        <span class="muted" style="margin-left: 6px;">{contactSubtitle(contact)}</span>
+                      </span>
+                      <span class="muted">Add</span>
+                    </button>
+                  {/each}
+                </div>
+              {/if}
             </div>
           {/if}
 
@@ -425,5 +498,33 @@
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
     padding: 10px 12px;
+  }
+  .suggestions-box {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg);
+    overflow: hidden;
+  }
+  .suggestion-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 7px 10px;
+    border: 0;
+    border-bottom: 1px solid var(--border);
+    background: transparent;
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+  }
+  .suggestion-row:last-child {
+    border-bottom: 0;
+  }
+  .suggestion-row:hover {
+    background: var(--surface, rgba(127, 127, 127, 0.08));
   }
 </style>

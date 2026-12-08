@@ -2,6 +2,7 @@ import type {
   FileListResponse,
   QrMatrixResponse,
   RecoverySecretExport,
+  ShareSearchResponse,
   StateEnvelope,
 } from './types';
 
@@ -53,6 +54,11 @@ export function fetchRecoverySecret(): Promise<RecoverySecretExport> {
   return requestJson<RecoverySecretExport>('./api/recovery-secret', {
     method: 'POST',
   });
+}
+
+export function searchSharePeople(query: string, limit = 8): Promise<ShareSearchResponse> {
+  const params = new URLSearchParams({ q: query, limit: String(limit) });
+  return requestJson<ShareSearchResponse>(`./api/share-people/search?${params.toString()}`);
 }
 
 export function listFiles(path: string): Promise<FileListResponse> {

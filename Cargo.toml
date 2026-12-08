@@ -53,6 +53,7 @@ nostr-pubsub = { version = "=0.1.26", features = ["file-store"] }
 nostr-pubsub-fips = "=0.7.5"
 nostr-pubsub-relay = "=0.1.17"
 nostr-identity = "=0.6.0"
+nostr-social-graph = { version = "=0.2.5", features = ["public-snapshot"] }
 # Iris Drive's provider abstraction and FIPS adapter remain local workspace
 # crates; the shared Hashtree stack is consumed from its published release.
 hashtree-core = "=0.3.7"
@@ -62,6 +63,7 @@ hashtree-embedded = "=0.4.13"
 hashtree-fips-transport = { version = "=0.5.8", features = ["webrtc-endpoint"] }
 hashtree-fs = "=0.3.11"
 hashtree-fuse = { version = "=0.3.5", features = ["fuse"] }
+hashtree-index = "=0.3.9"
 hashtree-lmdb = "=0.3.10"
 hashtree-nostr = "=0.4.9"
 hashtree-network = "=0.4.5"

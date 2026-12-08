@@ -20,6 +20,7 @@ pub use native_link_input::{
     LinkInputClassification, classify_link_input, validate_device_approval_input,
     validate_device_invite_input, validate_link_input,
 };
+pub use native_provider::browser_share::search_share_people_json;
 pub use state::{NativeAppState, UiState};
 
 uniffi::setup_scaffolding!();

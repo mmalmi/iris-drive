@@ -323,3 +323,18 @@ export interface RecoverySecretExport {
   secret_key: string;
   error: string;
 }
+
+export interface ShareSearchContact {
+  pubkey: string;
+  npub: string;
+  display_name: string;
+  nip05?: string;
+  follow_distance?: number;
+  followed_by_friends: number;
+  score: number;
+}
+
+export interface ShareSearchResponse {
+  contacts: ShareSearchContact[];
+  error?: string;
+}

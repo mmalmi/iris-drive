@@ -10,7 +10,9 @@ use axum::http::{StatusCode, Uri};
 use axum::middleware;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use iris_drive_app_core::{FfiApp, NativeAppAction, NativeAppState, export_recovery_secret};
+use iris_drive_app_core::{
+    FfiApp, NativeAppAction, NativeAppState, export_recovery_secret, search_share_people_json,
+};
 use qrcode::{Color, QrCode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -103,11 +105,20 @@ pub struct QrMatrixResponse {
     pub rows: Vec<Vec<bool>>,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct SharePeopleSearchQuery {
+    #[serde(default)]
+    pub q: String,
+    #[serde(default)]
+    pub limit: Option<usize>,
+}
+
 pub fn build_router(state: ServerState, behind_trusted_proxy: bool) -> Router {
     let mut app = Router::new()
         .route("/api/health", get(health))
         .route("/api/state", get(get_state))
         .route("/api/action", post(dispatch_action))
+        .route("/api/share-people/search", get(search_share_people))
         .route("/api/recovery-secret", post(get_recovery_secret))
         .route("/api/qr_matrix", post(qr_matrix))
         .route("/api/umbrel/widget", get(umbrel_widget))
@@ -188,6 +199,20 @@ async fn get_recovery_secret(State(state): State<ServerState>) -> ApiResult<Json
         .await
         .map_err(|error| ApiError::internal(format!("exporting recovery phrase: {error}")))?;
     Ok(Json(json!(exported)))
+}
+
+async fn search_share_people(
+    State(state): State<ServerState>,
+    Query(query): Query<SharePeopleSearchQuery>,
+) -> ApiResult<Json<Value>> {
+    let data_dir = state.data_dir.display().to_string();
+    let needle = query.q;
+    let limit = query.limit.unwrap_or(8).clamp(1, 25);
+    let payload =
+        tokio::task::spawn_blocking(move || search_share_people_json(&data_dir, &needle, limit))
+            .await
+            .map_err(|error| ApiError::internal(format!("searching people: {error}")))?;
+    Ok(Json(payload))
 }
 
 async fn qr_matrix(Json(req): Json<QrMatrixRequest>) -> ApiResult<Json<QrMatrixResponse>> {

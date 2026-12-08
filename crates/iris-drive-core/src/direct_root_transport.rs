@@ -166,7 +166,8 @@ impl DirectRootExchange {
             authorized_peers.clone(),
             connected_peers.clone(),
         );
-        if (peer_changes.has_new_publish_peer || self.last_feed_admission.as_ref() != Some(&feed_key))
+        if (peer_changes.has_new_publish_peer
+            || self.last_feed_admission.as_ref() != Some(&feed_key))
             && (!feed_peers.is_empty() || !current.is_empty() || !pending_receipts.is_empty())
         {
             let mut feed_events: Vec<Event> = current

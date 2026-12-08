@@ -646,3 +646,16 @@ pub(crate) fn remote_link_save_json(
     });
     result.unwrap_or_else(|error| json!({"error": format!("{error:#}")}))
 }
+
+#[must_use]
+pub fn search_share_people_json(dir: &str, query: &str, limit: usize) -> Value {
+    let result = native_provider_runtime().map(|rt| {
+        let contacts = rt.block_on(iris_drive_core::search_share_people(
+            Path::new(dir),
+            query,
+            limit,
+        ));
+        json!({ "contacts": contacts })
+    });
+    result.unwrap_or_else(|error| json!({"error": format!("{error:#}")}))
+}

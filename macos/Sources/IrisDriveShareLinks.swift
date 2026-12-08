@@ -96,6 +96,29 @@ extension AppDelegate {
         )
     }
 
+    func searchSharePeople(
+        query: String,
+        limit: UInt32 = 8,
+        completion: @escaping ([IrisDriveShareSearchContact]) -> Void
+    ) {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            completion([])
+            return
+        }
+        let dataDir = runtimePaths().configDirectory.path
+        DispatchQueue.global(qos: .userInitiated).async {
+            let results = IrisDriveDesktopCore.searchSharePeople(
+                dataDir: dataDir,
+                query: trimmed,
+                limit: limit
+            )
+            DispatchQueue.main.async {
+                completion(results)
+            }
+        }
+    }
+
     func linkSocialProfile(signer: String, completion: @escaping (String?) -> Void) {
         dispatchNativeAction(
             [
@@ -238,6 +261,10 @@ struct InviteShareMemberSheet: View {
     @State private var addingPerson = false
     @State private var personFeedback = ""
     @State private var personError = ""
+    @State private var personSuggestions: [IrisDriveShareSearchContact] = []
+    @State private var searchingPeople = false
+    @State private var searchGeneration = 0
+    @State private var searchWorkItem: DispatchWorkItem?
 
     private var liveShare: IrisDriveShareStatus {
         status.shares.first(where: { $0.shareId == share.shareId }) ?? share
@@ -318,10 +345,10 @@ struct InviteShareMemberSheet: View {
             }
             Divider()
             VStack(alignment: .leading, spacing: 6) {
-                Text("Invite by Nostr npub")
+                Text("Add people")
                     .font(.subheadline.weight(.medium))
                 HStack(spacing: 8) {
-                    TextField("npub1... or nprofile1...", text: $personInput)
+                    TextField("Search name, nip05, or npub1...", text: $personInput)
                         .textFieldStyle(.roundedBorder)
                         .disableAutocorrection(true)
                         .disabled(addingPerson)
@@ -333,9 +360,57 @@ struct InviteShareMemberSheet: View {
                     .frame(width: 92)
                     .disabled(addingPerson)
                     Button(addingPerson ? "Adding…" : "Add") {
-                        addPersonByNpub()
+                        addPerson(key: personInput, displayName: "")
                     }
                     .disabled(addingPerson || personInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                if searchingPeople && personSuggestions.isEmpty {
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.mini)
+                        Text("Searching Nostr social graph…")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                if !personSuggestions.isEmpty {
+                    VStack(spacing: 0) {
+                        ForEach(personSuggestions) { contact in
+                            Button {
+                                addPerson(key: contact.npub, displayName: contact.displayName)
+                            } label: {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(contact.displayName)
+                                            .font(.callout.weight(.medium))
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(1)
+                                        Text(contact.subtitle)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                    }
+                                    Spacer()
+                                    Text("Add")
+                                        .font(.caption.weight(.medium))
+                                        .foregroundStyle(.secondary)
+                                }
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 6)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(addingPerson)
+                            if contact.id != personSuggestions.last?.id {
+                                Divider()
+                            }
+                        }
+                    }
+                    .background(Color(nsColor: .textBackgroundColor))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6)
+                            .stroke(Color(nsColor: .separatorColor), lineWidth: 1)
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
                 }
                 if !personFeedback.isEmpty {
                     Text(personFeedback)
@@ -373,6 +448,7 @@ struct InviteShareMemberSheet: View {
         .frame(width: 420)
         .onAppear { refreshLink() }
         .onChange(of: role) { _, _ in refreshLink() }
+        .onChange(of: personInput) { _, next in schedulePeopleSearch(next) }
         .confirmationDialog("Remove edit link?", isPresented: $confirmingRemoveEditLink) {
             Button("Remove link & keep as editors") {
                 performRemoveLink(keepContributors: liveShare.linkContributors.map(\.profileId))
@@ -411,19 +487,48 @@ struct InviteShareMemberSheet: View {
         return names.isEmpty ? "" : "Shared with " + names.joined(separator: ", ")
     }
 
-    private func addPersonByNpub() {
-        let key = personInput.trimmingCharacters(in: .whitespacesAndNewlines)
+    private func schedulePeopleSearch(_ rawQuery: String) {
+        searchWorkItem?.cancel()
+        searchWorkItem = nil
+        searchGeneration += 1
+        let generation = searchGeneration
+        let trimmed = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            personSuggestions = []
+            searchingPeople = false
+            return
+        }
+        searchingPeople = true
+        let work = DispatchWorkItem {
+            controller.searchSharePeople(query: trimmed, limit: 6) { results in
+                guard generation == searchGeneration else { return }
+                searchingPeople = false
+                personSuggestions = results
+            }
+        }
+        searchWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: work)
+    }
+
+    private func addPerson(key rawKey: String, displayName: String) {
+        let key = rawKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty, !addingPerson else { return }
         addingPerson = true
         personError = ""
         personFeedback = ""
-        controller.addSharePerson(shareId: share.shareId, pubkey: key, role: personRole) { error in
+        controller.addSharePerson(
+            shareId: share.shareId,
+            pubkey: key,
+            role: personRole,
+            displayName: displayName
+        ) { error in
             addingPerson = false
             if let error, !error.isEmpty {
                 personError = error
             } else {
                 personInput = ""
-                personFeedback = "Added to share"
+                personSuggestions = []
+                personFeedback = displayName.isEmpty ? "Added to share" : "Added \(displayName)"
             }
         }
     }
