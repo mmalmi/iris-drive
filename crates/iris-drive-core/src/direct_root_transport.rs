@@ -134,41 +134,53 @@ impl DirectRootExchange {
         config_dir: &Path,
         sync: &FsFipsBlockSync,
     ) -> Result<(), String> {
-        let authorized_peers = sync.authorized_peer_ids();
-        let connected_peers = sync.connected_peer_ids().await;
-        if !has_connected_authorized_peer(&authorized_peers, &connected_peers) {
-            return Ok(());
-        }
-        let peer_changes =
-            self.refresh_known_root_peer_sets_with_connected(authorized_peers, connected_peers);
         let current = self
             .load_or_build_local_events(config_dir, Some(sync))
             .await?;
-        if current.is_empty() && self.cached_events.is_empty() {
-            return Ok(());
-        }
-        // This device's events enter the FIPS feed before its other devices
-        // are admitted to it, so Negentropy sends each side only what it lacks.
-        let feed_peers = sync.authorized_peer_identities();
+        let pending_receipts = self
+            .local_events_cache
+            .as_ref()
+            .map(|cached| cached.pending_approval_receipts.clone())
+            .unwrap_or_default();
+        // Seed local Drive events (including pending approval receipts) and
+        // admit feed peers before checking active connections, so Negentropy
+        // sends each side only what it lacks as soon as a peer connects.
+        let feed_peers = sync.drive_feed_peer_identities();
         let mut peer_keys = feed_peers
             .iter()
             .map(fips_core::PeerIdentity::pubkey_bytes)
             .collect::<Vec<_>>();
         peer_keys.sort_unstable();
         peer_keys.dedup();
-        let event_ids = current
+        let mut event_ids = current
             .iter()
             .map(|event| event.event_id.clone())
+            .chain(pending_receipts.iter().map(|event| event.id.to_hex()))
             .collect::<Vec<_>>();
+        event_ids.sort_unstable();
+        event_ids.dedup();
         let feed_key = (peer_keys, event_ids);
-        if peer_changes.has_new_publish_peer || self.last_feed_admission.as_ref() != Some(&feed_key)
+        let authorized_peers = sync.authorized_peer_ids();
+        let connected_peers = sync.connected_peer_ids().await;
+        let peer_changes = self.refresh_known_root_peer_sets_with_connected(
+            authorized_peers.clone(),
+            connected_peers.clone(),
+        );
+        if (peer_changes.has_new_publish_peer || self.last_feed_admission.as_ref() != Some(&feed_key))
+            && (!feed_peers.is_empty() || !current.is_empty() || !pending_receipts.is_empty())
         {
-            let feed_events = current
+            let mut feed_events: Vec<Event> = current
                 .iter()
-                .filter_map(|event| nostr_sdk::Event::from_json(&event.event_json).ok())
+                .filter_map(|event| Event::from_json(&event.event_json).ok())
                 .collect();
+            feed_events.extend(pending_receipts);
             sync.admit_drive_feed_peers(feed_peers, feed_events).await;
             self.last_feed_admission = Some(feed_key);
+        }
+        if !has_connected_authorized_peer(&authorized_peers, &connected_peers)
+            || (current.is_empty() && self.cached_events.is_empty())
+        {
+            return Ok(());
         }
         let events = self.events_for_publish(current);
         let now = Instant::now();
@@ -203,16 +215,20 @@ impl DirectRootExchange {
                 fingerprint: post_fingerprint,
                 root_scope_id: None,
                 events: Vec::new(),
+                pending_approval_receipts: Vec::new(),
             });
             return Ok(Vec::new());
         };
         let events = build_current_direct_root_events_async(config_dir, &config, state)
             .await
             .map_err(|error| format!("{error:#}"))?;
+        let pending_approval_receipts =
+            crate::relay_sync::pending_device_approval_receipt_events(state);
         self.local_events_cache = Some(CachedLocalDirectRootEvents {
             fingerprint: post_fingerprint,
             root_scope_id: Some(state.root_scope_id()),
             events: events.clone(),
+            pending_approval_receipts,
         });
         Ok(events)
     }

@@ -22,6 +22,36 @@ pub(super) struct FipsPeerConfigSnapshot {
     pub(super) routing: Vec<FipsPeerConfig>,
     pub(super) blob: Vec<FipsPeerConfig>,
     pub(super) blob_identities: Vec<(String, PeerIdentity)>,
+    pub(super) pending_link_identities: Vec<(String, PeerIdentity)>,
+}
+
+impl FipsPeerConfigSnapshot {
+    pub(super) fn with_pending_link_peers(
+        mut self,
+        local: Option<&str>,
+        pending_outbound: &[FipsPeerConfig],
+    ) -> Self {
+        let mut seen = std::collections::HashSet::new();
+        self.pending_link_identities =
+            normalize_fips_peer_configs(local, pending_outbound, &mut seen)
+                .into_iter()
+                .filter_map(|peer| {
+                    PeerIdentity::from_pubkey_str(&peer.npub)
+                        .ok()
+                        .map(|identity| (peer.npub, identity))
+                })
+                .collect();
+        self
+    }
+
+    pub(super) fn drive_feed_peer_identities(&self) -> Vec<PeerIdentity> {
+        let mut seen = std::collections::HashSet::new();
+        self.blob_identities
+            .iter()
+            .chain(&self.pending_link_identities)
+            .filter_map(|(_, identity)| seen.insert(identity.pubkey_bytes()).then_some(*identity))
+            .collect()
+    }
 }
 
 pub(super) fn fips_peer_config_snapshot(
@@ -48,6 +78,7 @@ pub(super) fn fips_peer_config_snapshot(
         routing: normalize_fips_peer_configs(local, routing_peers, &mut seen),
         blob,
         blob_identities,
+        pending_link_identities: Vec::new(),
     }
 }
 

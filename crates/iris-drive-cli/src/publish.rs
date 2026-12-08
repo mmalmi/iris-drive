@@ -463,12 +463,12 @@ pub(crate) async fn publish_current_state(
         .as_ref()
         .and_then(|config| config.profile.as_ref())
         .unwrap_or(state);
+    let publisher = relay_sync::DriveEventPublisher::for_config_dir(config_dir, client);
 
     if !state.profile_roster_ops.is_empty() {
-        match relay_publish_with_timeout(relay_sync::publish_nostr_identity_roster_ops(
-            client,
-            &state.profile_roster_ops,
-        ))
+        match relay_publish_with_timeout(
+            publisher.publish_nostr_identity_roster_ops(&state.profile_roster_ops),
+        )
         .await
         {
             Ok(event_ids) => report.published_profile_roster_ops = event_ids.len(),
@@ -502,10 +502,8 @@ pub(crate) async fn publish_current_state(
         }
     }
     for pending in &state.pending_device_approval_receipts {
-        match relay_publish_with_timeout(relay_sync::publish_pending_device_approval_receipt(
-            client, pending,
-        ))
-        .await
+        match relay_publish_with_timeout(publisher.publish_pending_device_approval_receipt(pending))
+            .await
         {
             Ok(_) => report.published_device_approval_receipts += 1,
             Err(error) => report.device_approval_receipt_publish_error = Some(error),
@@ -530,10 +528,8 @@ pub(crate) async fn publish_current_state(
                     continue;
                 }
             };
-            match relay_publish_with_timeout(relay_sync::publish_share_access_snapshot(
-                client, &snapshot,
-            ))
-            .await
+            match relay_publish_with_timeout(publisher.publish_share_access_snapshot(&snapshot))
+                .await
             {
                 Ok(_) => report.published_share_access_snapshots += 1,
                 Err(error) => report.share_access_snapshot_publish_error = Some(error),
@@ -721,8 +717,7 @@ pub(crate) async fn publish_current_state(
             if !root_blocks_available {
                 continue;
             }
-            match relay_publish_with_timeout(relay_sync::publish_files_root(
-                client,
+            match relay_publish_with_timeout(publisher.publish_files_root(
                 account.app_key.keys(),
                 &drive.drive_id,
                 &root,

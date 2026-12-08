@@ -185,6 +185,10 @@ pub use approval_roster_backfill::{
     backfill_device_approval_roster,
 };
 
+#[path = "relay_sync/pubsub_publish.rs"]
+mod pubsub_publish;
+pub use pubsub_publish::{DriveEventPublisher, pending_device_approval_receipt_events};
+
 #[path = "relay_sync/publish.rs"]
 mod publish;
 pub use publish::{

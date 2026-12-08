@@ -132,7 +132,8 @@ fn removed_share_ids(index: &ShareIndex) -> BTreeSet<NostrIdentityId> {
 pub async fn publish_share_index(client: &Client, config_dir: &Path, force: bool) -> Result<bool> {
     let config = AppConfig::load_or_default(config_path_in(config_dir))?;
     let events = current_share_index_events(config_dir, &config)?;
-    if events.is_empty() || client.relays().await.is_empty() {
+    let publisher = crate::relay_sync::DriveEventPublisher::for_config_dir(config_dir, client);
+    if events.is_empty() || (!publisher.has_fips_route() && client.relays().await.is_empty()) {
         return Ok(false);
     }
     let mut sent = false;
@@ -140,8 +141,8 @@ pub async fn publish_share_index(client: &Client, config_dir: &Path, force: bool
         if *published && !force {
             continue;
         }
-        client
-            .send_event(event)
+        publisher
+            .publish_event(event, |failed| format!("sending shared folder list: {failed}"))
             .await
             .map_err(|error| anyhow::anyhow!("sending shared folder list: {error}"))?;
         mark_published(config_dir, event)?;

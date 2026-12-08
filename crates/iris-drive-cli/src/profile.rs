@@ -909,29 +909,26 @@ pub(crate) async fn send_authorized_app_key_link_rosters(
             let Some(relay_client) = relay_client else {
                 return Ok(0);
             };
+            let router =
+                iris_drive_core::relay_sync::DriveEventPublisher::for_fips_sync(relay_client, fips_blocks);
             let mut published = 0;
             if !pending_ops.is_empty() {
-                published += iris_drive_core::relay_sync::publish_nostr_identity_roster_ops(
-                    relay_client,
-                    &pending_ops,
-                )
-                .await
-                .context("publishing approval roster ops")?
-                .len();
+                published += router
+                    .publish_nostr_identity_roster_ops(&pending_ops)
+                    .await
+                    .context("publishing approval roster ops")?
+                    .len();
                 published_relay_event_ids.extend(pending_ops.into_iter().map(|op| op.op_id));
             }
             for (event_id, pending) in pending_receipts {
                 if published_relay_event_ids.contains(&event_id) {
                     continue;
                 }
-                published += iris_drive_core::relay_sync::publish_device_approval_receipt(
-                    relay_client,
-                    state,
-                    &pending,
-                )
-                .await
-                .context("publishing approval receipt")?
-                .len();
+                published += router
+                    .publish_device_approval_receipt(state, &pending)
+                    .await
+                    .context("publishing approval receipt")?
+                    .len();
                 published_relay_event_ids.insert(event_id);
             }
             Ok::<_, anyhow::Error>(published)

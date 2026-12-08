@@ -175,15 +175,22 @@ impl DeviceStorageReporter {
     /// Measure and send what is due.
     pub async fn tick(&mut self, client: &Client) -> Result<()> {
         if let Some(event) = self.due_event().await? {
-            if client.relays().await.is_empty() {
+            let publisher =
+                crate::relay_sync::DriveEventPublisher::for_config_dir(&self.config_dir, client);
+            if !publisher.has_fips_route() && client.relays().await.is_empty() {
                 // Sent once relays are set.
                 self.retry_at = Some(Instant::now() + RETRY_AFTER);
                 return Ok(());
             }
-            tokio::time::timeout(SEND_TIMEOUT, client.send_event(&event))
-                .await
-                .context("sending device storage report timed out")?
-                .map_err(|error| anyhow::anyhow!("sending device storage report: {error}"))?;
+            tokio::time::timeout(
+                SEND_TIMEOUT,
+                publisher.publish_event(&event, |failed| {
+                    format!("sending device storage report: {failed}")
+                }),
+            )
+            .await
+            .context("sending device storage report timed out")?
+            .map_err(|error| anyhow::anyhow!("sending device storage report: {error}"))?;
         }
         Ok(())
     }

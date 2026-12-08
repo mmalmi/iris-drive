@@ -357,7 +357,9 @@ async fn sync_once_inner(
     };
     drop(mutation);
     Box::pin(publish_device_approval_applied_acks(
+        config_dir,
         &client,
+        fips,
         &acknowledgements,
         timeout,
         &mut report,
@@ -582,15 +584,22 @@ fn reload_sync_config(config_dir: &Path, initial: &ProfileState) -> Result<AppCo
 }
 
 async fn publish_device_approval_applied_acks(
+    config_dir: &Path,
     client: &nostr_sdk::Client,
+    fips: Option<&FsFipsBlockSync>,
     acknowledgements: &[Event],
     timeout: Duration,
     report: &mut NetworkSyncReport,
 ) {
+    let publisher = if fips.is_some() {
+        relay_sync::DriveEventPublisher::for_fips_sync(client, fips)
+    } else {
+        relay_sync::DriveEventPublisher::for_config_dir(config_dir, client)
+    };
     for acknowledgement in acknowledgements {
         match tokio::time::timeout(
             timeout,
-            relay_sync::publish_device_approval_applied_ack(client, acknowledgement),
+            publisher.publish_device_approval_applied_ack(acknowledgement),
         )
         .await
         {

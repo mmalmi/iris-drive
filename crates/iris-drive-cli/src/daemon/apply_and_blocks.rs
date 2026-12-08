@@ -81,13 +81,12 @@ async fn publish_ready_device_approval_acks(
             false
         };
         if fips_sent {
-            let client = client.clone();
+            let (client, fips_client) = (client.clone(), fips.and_then(FsFipsBlockSync::nostr_pubsub_client));
             tokio::spawn(async move {
-                let _ = relay_sync::publish_device_approval_applied_ack(&client, &acknowledgement)
-                    .await;
+                let _ = relay_sync::DriveEventPublisher::new(&client, fips_client).publish_device_approval_applied_ack(&acknowledgement).await;
             });
         } else if let Err(error) =
-            relay_sync::publish_device_approval_applied_ack(client, &acknowledgement).await
+            relay_sync::DriveEventPublisher::for_fips_sync(client, fips).publish_device_approval_applied_ack(&acknowledgement).await
         {
             emit_daemon_status_event(
                 config_dir,

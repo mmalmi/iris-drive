@@ -11,6 +11,7 @@ fn snapshot(peer: &str) -> FipsPeerConfigSnapshot {
         routing: Vec::new(),
         blob: vec![peer],
         blob_identities: Vec::new(),
+        pending_link_identities: Vec::new(),
     }
 }
 

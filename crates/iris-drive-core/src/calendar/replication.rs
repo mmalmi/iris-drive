@@ -62,7 +62,9 @@ pub(crate) async fn publish_pending_replica(
         )? {
             return Ok::<_, anyhow::Error>(());
         }
-        relay_sync::publish_files_root(client, device.keys(), &tree_name, root).await?;
+        relay_sync::DriveEventPublisher::for_config_dir(config_dir, client)
+            .publish_files_root(device.keys(), &tree_name, root)
+            .await?;
         let _lock = ConfigMutationLock::acquire(config_dir).await?;
         if root_is_current(
             config_dir,

@@ -22,6 +22,7 @@ pub(super) struct CachedLocalDirectRootEvents {
     pub(super) fingerprint: DirectRootConfigFingerprint,
     pub(super) root_scope_id: Option<String>,
     pub(super) events: Vec<DirectRootEvent>,
+    pub(super) pending_approval_receipts: Vec<nostr_sdk::Event>,
 }
 
 fn direct_root_file_meta(path: &Path) -> Option<DirectRootFileMeta> {

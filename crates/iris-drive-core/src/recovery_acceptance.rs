@@ -155,13 +155,16 @@ pub async fn publish_queued_facet_acceptances(
     client: &Client,
     config_dir: &Path,
 ) -> Result<usize, RelayError> {
+    let router = crate::relay_sync::DriveEventPublisher::for_config_dir(config_dir, client);
     let mut published = 0;
     for event in queued_facet_acceptances(config_dir) {
-        let output = client
-            .send_event(&event)
+        if router
+            .publish_event(&event, |failed| {
+                format!("publishing facet acceptance failed: {failed}")
+            })
             .await
-            .map_err(|e| RelayError::Client(e.to_string()))?;
-        if !output.success.is_empty() {
+            .is_ok()
+        {
             published += 1;
         }
     }

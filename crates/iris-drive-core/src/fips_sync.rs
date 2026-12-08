@@ -35,7 +35,7 @@ mod download;
 pub(crate) mod endpoint_config;
 #[cfg(any(test, target_os = "ios"))]
 mod ios_announcement_cache;
-mod nostr_runtime;
+pub(crate) mod nostr_runtime;
 mod peer_config;
 mod peer_refresh;
 mod presence;
@@ -45,7 +45,7 @@ mod replay_store;
 pub(crate) mod settings_runtime;
 #[cfg(feature = "stack-fixture")]
 mod stack_fixture_traffic;
-use blob_runtime::{DriveBlobRuntime, configured_shared_lmdb_route, peer_identities};
+use blob_runtime::{DriveBlobRuntime, configured_shared_lmdb_route};
 use control_runtime::DriveControlRuntime;
 pub use control_runtime::FipsAppMessage;
 use download::download_tree_with_router;
@@ -295,11 +295,17 @@ impl<L: Store + Send + Sync + 'static> FipsBlockSync<L> {
             control_bootstrap_topics(),
         )
         .await?;
+        let local_inbound_capability =
+            authenticated_local_inbound_capability(native_endpoint.as_ref(), &local_peer_id).await;
+        let peer_snapshot = fips_peer_config_snapshot(
+            Some(local_peer_id.as_str()), local_inbound_capability,
+            &application_peers, &routing_peers, &blob_peers,
+        ).with_pending_link_peers(Some(local_peer_id.as_str()), &outbound_connect_peers);
         let nostr_runtime = if transport_settings.enable_mesh_pubsub {
             Some(
                 DriveNostrPubsubRuntime::bind(
                     native_endpoint.clone(),
-                    peer_identities(&blob_peers),
+                    peer_snapshot.drive_feed_peer_identities(),
                     transport_settings.trusted_raters.clone(),
                     recent_peers_path
                         .as_deref()
@@ -311,15 +317,6 @@ impl<L: Store + Send + Sync + 'static> FipsBlockSync<L> {
         } else {
             None
         };
-        let local_inbound_capability =
-            authenticated_local_inbound_capability(native_endpoint.as_ref(), &local_peer_id).await;
-        let peer_snapshot = fips_peer_config_snapshot(
-            Some(local_peer_id.as_str()),
-            local_inbound_capability,
-            &application_peers,
-            &routing_peers,
-            &blob_peers,
-        );
 
         Ok(Self {
             endpoint: native_endpoint,
@@ -402,12 +399,9 @@ impl<L: Store + Send + Sync + 'static> FipsBlockSync<L> {
             authenticated_local_inbound_capability(self.endpoint.as_ref(), &self.endpoint_npub)
                 .await;
         let snapshot = fips_peer_config_snapshot(
-            Some(self.endpoint_npub.as_str()),
-            local_inbound_capability,
-            &application_peers,
-            &routing_peers,
-            &blob_peers,
-        );
+            Some(self.endpoint_npub.as_str()), local_inbound_capability,
+            &application_peers, &routing_peers, &blob_peers,
+        ).with_pending_link_peers(Some(self.endpoint_npub.as_str()), &outbound_connect_peers);
         if refresh.is_current(&snapshot) {
             return;
         }
@@ -435,7 +429,7 @@ impl<L: Store + Send + Sync + 'static> FipsBlockSync<L> {
             return;
         }
         if let Some(runtime) = self.nostr_runtime.as_ref()
-            && let Err(error) = runtime.set_routed_peers(peer_identities(&blob_peers))
+            && let Err(error) = runtime.set_routed_peers(snapshot.drive_feed_peer_identities())
         {
             tracing::warn!(%error, "failed to refresh Drive pubsub peers");
             return;

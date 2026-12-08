@@ -1,142 +1,27 @@
 use std::collections::HashSet;
 use std::time::Duration;
 
-use futures::stream::{self, FuturesUnordered, StreamExt, TryStreamExt};
+use futures::stream::{FuturesUnordered, StreamExt};
 use nostr_sdk::pool::relay::ReqExitPolicy;
-use nostr_sdk::{Client, Event, EventId, JsonUtil, Keys};
+use nostr_sdk::{Client, Event, EventId, Keys};
 
-use super::{
-    RelayError, event_retention_policy, is_device_approval_receipt_event,
-    relay_event_matches_policy,
-};
+use super::pubsub_publish::{DriveEventPublisher, RELAY_CONNECT_WAIT, RELAY_SETTLE_GRACE};
+use super::{RelayError, event_retention_policy, relay_event_matches_policy};
 use crate::config::AppKeyRootRef;
-use crate::nostr_events::{
-    build_drive_root_publish_event, build_private_hashtree_root_event,
-    parse_drive_root_event_preview,
-};
-use crate::nostr_identity::parse_nostr_identity_device_approval_applied_ack_event;
 use crate::profile::PendingDeviceApprovalReceipt;
 use crate::relay_filters::nostr_identity_roster_op_filter;
 use crate::{
     NostrIdentityId, SignedNostrIdentityRosterOp, SignedShareAccessSnapshot,
-    parse_nostr_identity_roster_op_event, parse_share_access_snapshot_event,
+    parse_nostr_identity_roster_op_event,
 };
-
-/// Grace period after the first healthy relay accepts a published event (or
-/// returns matching approval roster ops) so remaining fast relays finish while
-/// an unresponsive or slow relay cannot stall approval for 10–20 seconds.
-const RELAY_SETTLE_GRACE: Duration = Duration::from_millis(400);
-const RELAY_CONNECT_WAIT: Duration = Duration::from_secs(5);
-const ROSTER_PUBLISH_CONCURRENCY: usize = 8;
-
-/// Publish one signed event across all write-enabled relays concurrently.
-///
-/// Returns as soon as every relay finishes, or after [`RELAY_SETTLE_GRACE`]
-/// once at least one relay has accepted the event so a dead/hanging relay does
-/// not block device approval or trip short publish timeouts. Any slower relay's
-/// spawned send task keeps running to completion in the background.
-async fn send_event_fast(
-    client: &Client,
-    event: &Event,
-    empty_error: impl FnOnce(&str) -> String,
-) -> Result<EventId, RelayError> {
-    let relays: Vec<_> = client
-        .relays()
-        .await
-        .into_values()
-        .filter(|relay| relay.flags().has_write())
-        .collect();
-    if relays.is_empty() {
-        return Err(RelayError::Client(empty_error("")));
-    }
-
-    let mut pending = FuturesUnordered::new();
-    for relay in relays {
-        let event = event.clone();
-        pending.push(tokio::spawn(async move {
-            if !relay.is_connected() {
-                relay.wait_for_connection(RELAY_CONNECT_WAIT).await;
-            }
-            relay.send_event(&event).await.map_err(|e| e.to_string())
-        }));
-    }
-
-    let mut successes = 0usize;
-    let mut failed = Vec::new();
-    let grace = tokio::time::sleep(Duration::ZERO);
-    tokio::pin!(grace);
-    let mut grace_armed = false;
-
-    loop {
-        tokio::select! {
-            next = pending.next() => match next {
-                Some(Ok(Ok(_))) => {
-                    successes += 1;
-                    if !grace_armed {
-                        grace
-                            .as_mut()
-                            .reset(tokio::time::Instant::now() + RELAY_SETTLE_GRACE);
-                        grace_armed = true;
-                    }
-                }
-                Some(Ok(Err(error))) => failed.push(error),
-                Some(Err(join_error)) => failed.push(join_error.to_string()),
-                None => break,
-            },
-            () = &mut grace, if grace_armed => {
-                break;
-            }
-        }
-    }
-
-    if successes > 0 {
-        Ok(event.id)
-    } else {
-        Err(RelayError::Client(empty_error(&failed.join("; "))))
-    }
-}
-
-fn not_accepted_message(label: &str, failed: &str) -> String {
-    format!(
-        "publishing {label} was not accepted by any relay{}",
-        if failed.is_empty() {
-            String::new()
-        } else {
-            format!(": {failed}")
-        }
-    )
-}
 
 /// Publish the signed `NostrIdentity` roster op log concurrently.
 pub async fn publish_nostr_identity_roster_ops(
     client: &Client,
     ops: &[SignedNostrIdentityRosterOp],
 ) -> Result<Vec<EventId>, RelayError> {
-    let mut events = Vec::with_capacity(ops.len());
-    for op in ops {
-        let event = Event::from_json(&op.event_json)
-            .map_err(|e| RelayError::Client(format!("profile roster op JSON: {e}")))?;
-        let parsed = parse_nostr_identity_roster_op_event(&event)?;
-        if parsed.op_id != op.op_id {
-            return Err(RelayError::Client(format!(
-                "profile roster op id mismatch: stored {}, parsed {}",
-                op.op_id, parsed.op_id
-            )));
-        }
-        events.push(event);
-    }
-    if events.is_empty() {
-        return Ok(Vec::new());
-    }
-    stream::iter(events)
-        .map(|event| async move {
-            send_event_fast(client, &event, |failed| {
-                not_accepted_message("profile roster op", failed)
-            })
-            .await
-        })
-        .buffered(ROSTER_PUBLISH_CONCURRENCY)
-        .try_collect()
+    DriveEventPublisher::for_client(client)
+        .publish_nostr_identity_roster_ops(ops)
         .await
 }
 
@@ -145,10 +30,9 @@ pub async fn publish_device_approval_receipt(
     state: &crate::ProfileState,
     pending: &PendingDeviceApprovalReceipt,
 ) -> Result<Vec<EventId>, RelayError> {
-    let mut event_ids =
-        publish_nostr_identity_roster_ops(client, &state.profile_roster_ops).await?;
-    event_ids.push(publish_pending_device_approval_receipt(client, pending).await?);
-    Ok(event_ids)
+    DriveEventPublisher::for_client(client)
+        .publish_device_approval_receipt(state, pending)
+        .await
 }
 
 /// Publish only the encrypted approval receipt event.
@@ -161,28 +45,18 @@ pub async fn publish_pending_device_approval_receipt(
     client: &Client,
     pending: &PendingDeviceApprovalReceipt,
 ) -> Result<EventId, RelayError> {
-    let receipt = Event::from_json(&pending.event_json)
-        .map_err(|error| RelayError::Client(format!("device approval receipt JSON: {error}")))?;
-    if !is_device_approval_receipt_event(&receipt) {
-        return Err(RelayError::Client(
-            "pending device approval receipt has the wrong event coordinate".to_string(),
-        ));
-    }
-    send_event_fast(client, &receipt, |failed| {
-        not_accepted_message("device approval receipt", failed)
-    })
-    .await
+    DriveEventPublisher::for_client(client)
+        .publish_pending_device_approval_receipt(pending)
+        .await
 }
 
 pub async fn publish_device_approval_applied_ack(
     client: &Client,
     event: &Event,
 ) -> Result<EventId, RelayError> {
-    parse_nostr_identity_device_approval_applied_ack_event(event)?;
-    send_event_fast(client, event, |failed| {
-        not_accepted_message("device approval applied ACK", failed)
-    })
-    .await
+    DriveEventPublisher::for_client(client)
+        .publish_device_approval_applied_ack(event)
+        .await
 }
 
 /// Publish a signed canonical share access snapshot.
@@ -190,19 +64,9 @@ pub async fn publish_share_access_snapshot(
     client: &Client,
     snapshot: &SignedShareAccessSnapshot,
 ) -> Result<EventId, RelayError> {
-    let event = Event::from_json(&snapshot.event_json)
-        .map_err(|e| RelayError::Client(format!("share access snapshot JSON: {e}")))?;
-    let parsed = parse_share_access_snapshot_event(&event)?;
-    if parsed.snapshot_id != snapshot.snapshot_id {
-        return Err(RelayError::Client(format!(
-            "share access snapshot id mismatch: stored {}, parsed {}",
-            snapshot.snapshot_id, parsed.snapshot_id
-        )));
-    }
-    send_event_fast(client, &event, |_| {
-        "No relay accepted the sharing permissions".to_string()
-    })
-    .await
+    DriveEventPublisher::for_client(client)
+        .publish_share_access_snapshot(snapshot)
+        .await
 }
 
 /// Publish a signed drive-root event for this device's current root.
@@ -215,15 +79,16 @@ pub async fn publish_drive_root(
     root: &AppKeyRootRef,
     authorized_app_key_pubkeys: &[String],
 ) -> Result<EventId, RelayError> {
-    let event = build_drive_root_publish_event(
-        config_dir,
-        device_keys,
-        root_scope_id,
-        drive_id,
-        root,
-        authorized_app_key_pubkeys,
-    )?;
-    publish_prebuilt_drive_root(client, &event).await
+    DriveEventPublisher::for_config_dir(config_dir, client)
+        .publish_drive_root(
+            config_dir,
+            device_keys,
+            root_scope_id,
+            drive_id,
+            root,
+            authorized_app_key_pubkeys,
+        )
+        .await
 }
 
 /// Publish an already signed Drive-root event.
@@ -234,11 +99,9 @@ pub async fn publish_prebuilt_drive_root(
     client: &Client,
     event: &Event,
 ) -> Result<EventId, RelayError> {
-    parse_drive_root_event_preview(event)?;
-    send_event_fast(client, event, |failed| {
-        not_accepted_message("Drive root", failed)
-    })
-    .await
+    DriveEventPublisher::for_client(client)
+        .publish_prebuilt_drive_root(event)
+        .await
 }
 
 /// Publish the current-AppKey private drive.iris.to-compatible mutable tree root.
@@ -248,16 +111,9 @@ pub async fn publish_files_root(
     tree_name: &str,
     root: &AppKeyRootRef,
 ) -> Result<EventId, RelayError> {
-    let event = build_private_hashtree_root_event(app_key, tree_name, root)?;
-    match send_event_fast(client, &event, |_| {
-        "no relay accepted the Calendar replica root".to_string()
-    })
-    .await
-    {
-        Ok(id) => Ok(id),
-        Err(error) if crate::calendar::replica_writer(tree_name).is_some() => Err(error),
-        Err(_) => Ok(event.id),
-    }
+    DriveEventPublisher::for_client(client)
+        .publish_files_root(app_key, tree_name, root)
+        .await
 }
 
 /// Fetch all visible `NostrIdentity` roster ops for a profile across all
@@ -351,7 +207,7 @@ mod tests {
 
     use futures::SinkExt;
     use futures::StreamExt;
-    use nostr_sdk::Event;
+    use nostr_sdk::{Event, JsonUtil};
     use tokio::net::TcpListener;
     use tokio_tungstenite::accept_async;
     use tokio_tungstenite::tungstenite::Message;

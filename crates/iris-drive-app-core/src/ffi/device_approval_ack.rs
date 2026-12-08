@@ -194,14 +194,14 @@ async fn send_native_device_approval_ack(
     let _ = append_app_key_link_audit(config_dir, fips_audit);
     if fips_result.is_ok() {
         let relay_client = relay_client.clone();
+        let fips_client = sync.nostr_pubsub_client();
         let audit_dir = config_dir.to_path_buf();
         tokio::spawn(async move {
+            let publisher =
+                iris_drive_core::relay_sync::DriveEventPublisher::new(&relay_client, fips_client);
             match tokio::time::timeout(
                 std::time::Duration::from_secs(NATIVE_SYNC_RELAY_TIMEOUT_SECS),
-                iris_drive_core::relay_sync::publish_device_approval_applied_ack(
-                    &relay_client,
-                    &ack,
-                ),
+                publisher.publish_device_approval_applied_ack(&ack),
             )
             .await
             {
@@ -240,9 +240,11 @@ async fn send_native_device_approval_ack(
         error = %fips_error,
         "sending device approval applied ACK over FIPS failed"
     );
+    let publisher =
+        iris_drive_core::relay_sync::DriveEventPublisher::for_fips_sync(relay_client, Some(sync));
     let relay_result = tokio::time::timeout(
         std::time::Duration::from_secs(NATIVE_SYNC_RELAY_TIMEOUT_SECS),
-        iris_drive_core::relay_sync::publish_device_approval_applied_ack(relay_client, &ack),
+        publisher.publish_device_approval_applied_ack(&ack),
     )
     .await;
     let mut relay_audit = AppKeyLinkAuditEvent::new("approval_ack_publish");

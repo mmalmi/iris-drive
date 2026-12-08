@@ -67,6 +67,7 @@ pub(crate) struct DirectRootExchange {
     state_request_times: BTreeMap<String, std::time::Instant>,
     state_request_reply_times: BTreeMap<String, std::time::Instant>,
     recent_hint_times: BTreeMap<String, std::time::Instant>,
+    last_feed_admission: Option<(Vec<[u8; 32]>, Vec<String>)>,
 }
 #[derive(Debug, Clone)]
 struct CachedDirectRootProfileStream {
@@ -88,6 +89,7 @@ impl DirectRootExchange {
     pub(crate) fn invalidate_current_sync_events_cache(&mut self) {
         self.current_sync_events_cache = None;
         self.state_request_reply_times.clear();
+        self.last_feed_admission = None;
     }
 
     async fn subscribe_profile_stream(
@@ -113,7 +115,8 @@ impl DirectRootExchange {
             return Ok(());
         };
         let root_scope_id = state.root_scope_id();
-        self.subscribe_profile_stream(&root_scope_id, Some(sync))
+        let peer_changes = self
+            .subscribe_profile_stream(&root_scope_id, Some(sync))
             .await;
         let config_fingerprint = config_file_fingerprint(&config_path_in(config_dir))?;
         let expected_root_scope_id = root_scope_id.clone();
@@ -122,14 +125,36 @@ impl DirectRootExchange {
                 build_current_sync_events_from_disk(config_dir, &expected_root_scope_id)
             })
             .await?;
-        // This device's events enter the FIPS feed before its other devices
-        // are admitted to it, so Negentropy sends each side only what it lacks.
-        let feed_events = local_events
+        // This device's events (including pending approval receipts) enter the
+        // FIPS feed before its other devices are admitted to it, so Negentropy
+        // sends each side only what it lacks.
+        let pending_receipts =
+            iris_drive_core::relay_sync::pending_device_approval_receipt_events(state);
+        let feed_peers = sync.drive_feed_peer_identities();
+        let mut peer_keys = Vec::with_capacity(feed_peers.len());
+        for peer in &feed_peers {
+            peer_keys.push(peer.pubkey_bytes());
+        }
+        peer_keys.sort_unstable();
+        peer_keys.dedup();
+        let mut event_ids = local_events
             .iter()
-            .filter_map(|event| Event::from_json(&event.json).ok())
-            .collect();
-        sync.admit_drive_feed_peers(sync.authorized_peer_identities(), feed_events)
-            .await;
+            .map(|event| event.event_id.clone())
+            .chain(pending_receipts.iter().map(|event| event.id.to_hex()))
+            .collect::<Vec<_>>();
+        event_ids.sort_unstable();
+        event_ids.dedup();
+        let feed_key = (peer_keys, event_ids);
+        if peer_changes.has_new_publish_peer || self.last_feed_admission.as_ref() != Some(&feed_key)
+        {
+            let mut feed_events: Vec<Event> = local_events
+                .iter()
+                .filter_map(|event| Event::from_json(&event.json).ok())
+                .collect();
+            feed_events.extend(pending_receipts);
+            sync.admit_drive_feed_peers(feed_peers, feed_events).await;
+            self.last_feed_admission = Some(feed_key);
+        }
         let events = self.events_for_publish(local_events);
         let now = std::time::Instant::now();
         for publish_event in events {

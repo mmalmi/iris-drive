@@ -304,13 +304,12 @@ pub(super) async fn publish_native_profile_roster_ops(
             .map_err(|error| format!("preparing native approval Drive root: {error:#}"))?,
         )
     };
+    let publisher =
+        iris_drive_core::relay_sync::DriveEventPublisher::for_config_dir(config_dir, relay_client);
     if !pending_ops.is_empty() {
         tokio::time::timeout(
             std::time::Duration::from_secs(NATIVE_SYNC_RELAY_TIMEOUT_SECS),
-            iris_drive_core::relay_sync::publish_nostr_identity_roster_ops(
-                relay_client,
-                &pending_ops,
-            ),
+            publisher.publish_nostr_identity_roster_ops(&pending_ops),
         )
         .await
         .map_err(|_| "publishing native profile roster ops timed out".to_string())?
@@ -349,10 +348,7 @@ pub(super) async fn publish_native_profile_roster_ops(
             .ok_or_else(|| "pending native device approval receipt disappeared".to_string())?;
         tokio::time::timeout(
             std::time::Duration::from_secs(NATIVE_SYNC_RELAY_TIMEOUT_SECS),
-            iris_drive_core::relay_sync::publish_pending_device_approval_receipt(
-                relay_client,
-                pending,
-            ),
+            publisher.publish_pending_device_approval_receipt(pending),
         )
         .await
         .map_err(|_| "publishing native device approval receipt timed out".to_string())?

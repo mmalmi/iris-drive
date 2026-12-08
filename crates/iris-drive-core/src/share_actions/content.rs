@@ -361,20 +361,21 @@ pub(crate) async fn publish_share_content_to(
         .await?;
     }
     let outcome = tokio::time::timeout(std::time::Duration::from_secs(20), async {
+        let publisher = crate::relay_sync::DriveEventPublisher::for_config_dir(config_dir, client);
         let snapshot =
             crate::sign_share_access_snapshot(app_key.keys(), folder, folder.access.updated_at)?;
-        crate::relay_sync::publish_share_access_snapshot(client, &snapshot).await?;
+        publisher.publish_share_access_snapshot(&snapshot).await?;
         if let Some(root) = root {
-            crate::relay_sync::publish_drive_root(
-                config_dir,
-                client,
-                app_key.keys(),
-                &share_id.to_string(),
-                crate::PRIMARY_DRIVE_ID,
-                &crate::shared_content::share_root_for_publish(folder, root),
-                &crate::shared_folder_key_recipient_pubkeys(folder),
-            )
-            .await?;
+            publisher
+                .publish_drive_root(
+                    config_dir,
+                    app_key.keys(),
+                    &share_id.to_string(),
+                    crate::PRIMARY_DRIVE_ID,
+                    &crate::shared_content::share_root_for_publish(folder, root),
+                    &crate::shared_folder_key_recipient_pubkeys(folder),
+                )
+                .await?;
         }
         Ok::<_, anyhow::Error>(())
     })

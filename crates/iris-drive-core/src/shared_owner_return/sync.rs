@@ -415,7 +415,9 @@ impl Publication {
     ) -> Result<hashtree_blossom::BlossomClient> {
         let blossom = crate::blossom_sync_client(keys.clone(), &daemon.config().blossom_servers);
         crate::blossom_sync::upload_tree(daemon.tree(), &self.cid, &blossom).await?;
-        relay_sync::publish_prebuilt_drive_root(client, &self.event).await?;
+        relay_sync::DriveEventPublisher::for_config_dir(daemon.config_dir(), client)
+            .publish_prebuilt_drive_root(&self.event)
+            .await?;
         Ok(blossom)
     }
 

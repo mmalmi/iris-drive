@@ -1,8 +1,8 @@
 //! Verified Nostr events over the shared FIPS pubsub adapter.
 
-use std::collections::{BTreeMap, HashSet, VecDeque};
-use std::path::Path;
-use std::sync::Arc;
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
 
 use fips_core::discovery::nostr::{ADVERT_IDENTIFIER, ADVERT_KIND};
@@ -44,8 +44,54 @@ pub struct FipsNostrPubsubEvent {
     pub event: Event,
 }
 
+type DrivePubsubRegistry = HashMap<PathBuf, Weak<FipsPubsubClient>>;
+static DRIVE_PUBSUB_CLIENTS: OnceLock<std::sync::Mutex<DrivePubsubRegistry>> = OnceLock::new();
+
+fn canonical_registry_dir(config_dir: &Path) -> PathBuf {
+    std::fs::canonicalize(config_dir).unwrap_or_else(|_| config_dir.to_path_buf())
+}
+
+pub(crate) fn register_fips_pubsub_client(config_dir: &Path, client: &Arc<FipsPubsubClient>) {
+    let key = canonical_registry_dir(config_dir);
+    let mut clients = DRIVE_PUBSUB_CLIENTS
+        .get_or_init(std::sync::Mutex::default)
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    clients.retain(|_, entry| entry.strong_count() > 0);
+    clients.insert(key, Arc::downgrade(client));
+}
+
+pub(crate) fn registered_fips_pubsub_client(config_dir: &Path) -> Option<Arc<FipsPubsubClient>> {
+    let key = canonical_registry_dir(config_dir);
+    let mut clients = DRIVE_PUBSUB_CLIENTS
+        .get()?
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    clients.retain(|_, entry| entry.strong_count() > 0);
+    clients.get(&key).and_then(Weak::upgrade)
+}
+
+fn unregister_fips_pubsub_client(config_dir: &Path, client: &Arc<FipsPubsubClient>) {
+    let Some(registry) = DRIVE_PUBSUB_CLIENTS.get() else {
+        return;
+    };
+    let key = canonical_registry_dir(config_dir);
+    let mut clients = registry
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if clients
+        .get(&key)
+        .and_then(Weak::upgrade)
+        .is_some_and(|existing| Arc::ptr_eq(&existing, client))
+    {
+        clients.remove(&key);
+    }
+    clients.retain(|_, entry| entry.strong_count() > 0);
+}
+
 pub(super) struct DriveNostrPubsubRuntime {
     client: Option<Arc<FipsPubsubClient>>,
+    registered_config_dir: std::sync::Mutex<Option<PathBuf>>,
     announcement_store: Option<Arc<FileEventBus>>,
     release_heads: Option<Arc<ReleaseHeads>>,
     update_routes: Arc<crate::updater::pubsub::UpdateRoutes>,
@@ -56,6 +102,32 @@ pub(super) struct DriveNostrPubsubRuntime {
 }
 
 impl<L: hashtree_core::Store + Send + Sync + 'static> FipsBlockSync<L> {
+    #[must_use]
+    pub fn nostr_pubsub_client(&self) -> Option<Arc<FipsPubsubClient>> {
+        self.nostr_runtime
+            .as_ref()
+            .and_then(|runtime| runtime.client.clone())
+    }
+
+    /// Authorized peers plus, while awaiting approval, the explicit admin peer
+    /// this install requested approval from. Unapproved inbound requesters are
+    /// never admitted to the private Drive feed.
+    #[must_use]
+    pub fn drive_feed_peer_identities(&self) -> Vec<PeerIdentity> {
+        self.peer_config_refresh
+            .applied()
+            .as_ref()
+            .map_or_else(Default::default, |snapshot| {
+                snapshot.drive_feed_peer_identities()
+            })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn register_drive_pubsub_client(&self, config_dir: &Path) {
+        if let Some(runtime) = self.nostr_runtime.as_ref() {
+            runtime.register_drive_pubsub(config_dir);
+        }
+    }
     pub async fn publish_nostr_event(
         &self,
         event: nostr_sdk::Event,
@@ -251,6 +323,7 @@ impl DriveNostrPubsubRuntime {
         ));
         Ok(Self {
             client: Some(client),
+            registered_config_dir: std::sync::Mutex::new(None),
             announcement_store,
             release_heads,
             update_routes,
@@ -266,9 +339,20 @@ impl DriveNostrPubsubRuntime {
         self.client.as_deref()
     }
 
+    pub(super) fn register_drive_pubsub(&self, config_dir: &std::path::Path) {
+        if let Some(client) = &self.client {
+            register_fips_pubsub_client(config_dir, client);
+            *self
+                .registered_config_dir
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(config_dir.to_path_buf());
+        }
+    }
+
     pub(super) fn register_updater(&self, config_dir: &std::path::Path) {
         if let Some(client) = &self.client {
             crate::updater::pubsub::register_routed(config_dir, client, &self.update_routes);
+            self.register_drive_pubsub(config_dir);
         }
     }
 
@@ -348,7 +432,15 @@ impl DriveNostrPubsubRuntime {
             task.abort();
             let _ = task.await;
         }
+        let registered_dir = self
+            .registered_config_dir
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
         if let Some(client) = self.client.take() {
+            if let Some(config_dir) = registered_dir.as_deref() {
+                unregister_fips_pubsub_client(config_dir, &client);
+            }
             client.shutdown_shared().await;
         }
         if let Some(store) = self.announcement_store.take() {
