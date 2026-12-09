@@ -758,12 +758,91 @@ pub(crate) fn spawn_status_probe(
     })
 }
 
+const DESKTOP_FIPS_STATUS_STABLE_WRITE_MIN_SECS: u64 = 60;
+
+#[derive(Debug, Default)]
+pub(crate) struct DesktopFipsStatusWriteCache {
+    stable_payload: Option<Value>,
+    written_at: Option<std::time::Instant>,
+}
+
+impl DesktopFipsStatusWriteCache {
+    pub(crate) fn should_emit_at(
+        &mut self,
+        fips_status: Option<&Value>,
+        fips_error: &Value,
+        now: std::time::Instant,
+    ) -> bool {
+        let stable = desktop_fips_status_stable_value(&json!({
+            "fips_block_sync": fips_status,
+            "fips_block_sync_error": fips_error,
+        }));
+        if self.stable_payload.as_ref() == Some(&stable)
+            && self.written_at.is_some_and(|written_at| {
+                now.saturating_duration_since(written_at)
+                    < std::time::Duration::from_secs(DESKTOP_FIPS_STATUS_STABLE_WRITE_MIN_SECS)
+            })
+        {
+            return false;
+        }
+        self.stable_payload = Some(stable);
+        self.written_at = Some(now);
+        true
+    }
+}
+
+fn desktop_fips_status_stable_value(value: &Value) -> Value {
+    match value {
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .filter(|(key, _)| !desktop_fips_status_volatile_key(key))
+                .map(|(key, value)| (key.clone(), desktop_fips_status_stable_value(value)))
+                .collect(),
+        ),
+        Value::Array(values) => Value::Array(
+            values
+                .iter()
+                .map(desktop_fips_status_stable_value)
+                .collect(),
+        ),
+        value => value.clone(),
+    }
+}
+
+fn desktop_fips_status_volatile_key(key: &str) -> bool {
+    matches!(
+        key,
+        "bytes_recv"
+            | "bytes_sent"
+            | "connection_label"
+            | "packets_recv"
+            | "packets_sent"
+            | "ping_ms"
+            | "srtt_ms"
+            | "updated_at"
+    )
+}
+
 pub(crate) fn spawn_fips_status_probe(
     config_dir: PathBuf,
     fips_blocks: Option<Arc<FsFipsBlockSync>>,
+    write_cache: Arc<std::sync::Mutex<DesktopFipsStatusWriteCache>>,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let (fips_status, fips_block_sync_error) = probe_fips_status(fips_blocks.as_deref()).await;
+        let should_emit = {
+            let mut guard = write_cache
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            guard.should_emit_at(
+                fips_status.as_ref(),
+                &fips_block_sync_error,
+                std::time::Instant::now(),
+            )
+        };
+        if !should_emit {
+            return;
+        }
         let status = write_daemon_status(
             &config_dir,
             json!({

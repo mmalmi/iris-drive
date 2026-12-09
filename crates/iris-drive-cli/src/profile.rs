@@ -647,6 +647,10 @@ impl AppConfigLoadCache {
         self.fingerprint = None;
         self.config = None;
     }
+
+    pub(crate) fn fingerprint(&self) -> Option<&ConfigFileFingerprint> {
+        self.fingerprint.as_ref()
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -970,7 +974,11 @@ fn load_authorized_app_key_link_roster_snapshot(
     cache: &mut AuthorizedAppKeyLinkRosterSendCache,
 ) -> Result<Option<AuthorizedAppKeyLinkRosterSnapshot>> {
     let config_path = config_path_in(config_dir);
-    let config_fingerprint = config_file_fingerprint(&config_path)?;
+    let cached_fingerprint = cache
+        .snapshot
+        .as_ref()
+        .map(|cached| &cached.config_fingerprint);
+    let config_fingerprint = config_file_fingerprint_with_cached(&config_path, cached_fingerprint)?;
     if let Some(cached) = cache
         .snapshot
         .as_ref()
@@ -992,7 +1000,8 @@ pub(crate) fn load_app_config_cached(
     config_path: &Path,
     cache: &mut AppConfigLoadCache,
 ) -> Result<AppConfig> {
-    let config_fingerprint = config_file_fingerprint(config_path)?;
+    let config_fingerprint =
+        config_file_fingerprint_with_cached(config_path, cache.fingerprint.as_ref())?;
     if cache.fingerprint.as_ref() == Some(&config_fingerprint)
         && let Some(config) = cache.config.as_ref()
     {
@@ -1005,13 +1014,42 @@ pub(crate) fn load_app_config_cached(
     Ok(config)
 }
 
+const CONFIG_FINGERPRINT_SETTLE_WINDOW: std::time::Duration = std::time::Duration::from_secs(2);
+
+fn metadata_stamp_settled(
+    now: std::time::SystemTime,
+    modified: Option<std::time::SystemTime>,
+) -> bool {
+    modified
+        .and_then(|ts| now.duration_since(ts).ok())
+        .is_some_and(|age| age >= CONFIG_FINGERPRINT_SETTLE_WINDOW)
+}
+
 pub(crate) fn config_file_fingerprint(path: &Path) -> Result<ConfigFileFingerprint> {
+    config_file_fingerprint_with_cached(path, None)
+}
+
+fn config_file_fingerprint_with_cached(
+    path: &Path,
+    cached: Option<&ConfigFileFingerprint>,
+) -> Result<ConfigFileFingerprint> {
+    let now = std::time::SystemTime::now();
     let (len, modified, content_hash) = match std::fs::metadata(path) {
-        Ok(metadata) => (
-            metadata.len(),
-            metadata.modified().ok(),
-            Some(config_file_content_hash(path)?),
-        ),
+        Ok(metadata) => {
+            let len = metadata.len();
+            let modified = metadata.modified().ok();
+            let content_hash = if let Some(prev) = cached
+                && prev.len == len
+                && prev.modified == modified
+                && prev.content_hash.is_some()
+                && metadata_stamp_settled(now, modified)
+            {
+                prev.content_hash
+            } else {
+                Some(config_file_content_hash(path)?)
+            };
+            (len, modified, content_hash)
+        }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => (0, None, None),
         Err(error) => return Err(error.into()),
     };
@@ -1021,11 +1059,21 @@ pub(crate) fn config_file_fingerprint(path: &Path) -> Result<ConfigFileFingerpri
         .join("profile-roster-events.json");
     let (profile_roster_events_len, profile_roster_events_modified, profile_roster_events_hash) =
         match std::fs::metadata(&profile_roster_events_path) {
-            Ok(metadata) => (
-                metadata.len(),
-                metadata.modified().ok(),
-                Some(config_file_content_hash(&profile_roster_events_path)?),
-            ),
+            Ok(metadata) => {
+                let len = metadata.len();
+                let modified = metadata.modified().ok();
+                let hash = if let Some(prev) = cached
+                    && prev.profile_roster_events_len == len
+                    && prev.profile_roster_events_modified == modified
+                    && prev.profile_roster_events_hash.is_some()
+                    && metadata_stamp_settled(now, modified)
+                {
+                    prev.profile_roster_events_hash
+                } else {
+                    Some(config_file_content_hash(&profile_roster_events_path)?)
+                };
+                (len, modified, hash)
+            }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => (0, None, None),
             Err(error) => return Err(error.into()),
         };

@@ -7,6 +7,7 @@ namespace IrisDrive.WindowsShell;
 
 public sealed class IrisDriveStatusData
 {
+    public string RawNativeJson { get; init; } = "";
     public bool Initialized { get; init; }
     public string DriveName { get; init; } = "My Drive";
     public string? CurrentAppKeyNpub { get; init; }
@@ -139,6 +140,7 @@ public sealed class IrisDriveStatusData
             Fips = FipsDiagnostics.FromJson(Object(ui, "fips")),
             RelayStatuses = RelayStatusesFromJson(ui),
             DeviceStorage = DeviceStorageReport.FromJson(Object(ui, "device_storage")),
+            RawNativeJson = root.GetRawText(),
         };
     }
 

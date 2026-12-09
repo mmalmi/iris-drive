@@ -1,14 +1,52 @@
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct AppKeyLinkSubscriptionStamp {
+    config: ConfigFileFingerprint,
+    share_joins: Option<(u64, Option<std::time::SystemTime>)>,
+    share_index: Option<(u64, Option<std::time::SystemTime>)>,
+    device_key: Option<(u64, Option<std::time::SystemTime>)>,
+}
+
+fn optional_file_stat_stamp(path: &Path) -> Option<(u64, Option<std::time::SystemTime>)> {
+    let meta = std::fs::metadata(path).ok()?;
+    Some((meta.len(), meta.modified().ok()))
+}
+
+fn app_key_link_subscription_stamp(
+    config_dir: &Path,
+    config_fingerprint: ConfigFileFingerprint,
+) -> AppKeyLinkSubscriptionStamp {
+    AppKeyLinkSubscriptionStamp {
+        config: config_fingerprint,
+        share_joins: optional_file_stat_stamp(
+            &config_dir.join(iris_drive_core::share_join::store::SHARE_JOINS_FILE),
+        ),
+        share_index: optional_file_stat_stamp(
+            &config_dir.join(iris_drive_core::share_index::SHARE_INDEX_FILE),
+        ),
+        device_key: optional_file_stat_stamp(&iris_drive_core::paths::key_path_in(config_dir)),
+    }
+}
+
 async fn refresh_app_key_link_relay_subscriptions_for_config(
     client: &nostr_sdk::Client,
     config_dir: &Path,
     config_cache: &mut AppConfigLoadCache,
+    last_refreshed_stamp: &mut Option<AppKeyLinkSubscriptionStamp>,
     subscriptions: &mut iris_drive_core::relay_sync::AppKeyLinkRelaySubscriptionState,
     published_writer: &mut Option<(iris_drive_core::NostrIdentityId, String)>,
     daemon_tasks: &DaemonTaskSet,
 ) -> Result<Option<iris_drive_core::relay_sync::RelayEventRetentionPolicy>> {
     let config = load_app_config_cached(&config_path_in(config_dir), config_cache)?;
+    let current_stamp = config_cache
+        .fingerprint()
+        .cloned()
+        .map(|fingerprint| app_key_link_subscription_stamp(config_dir, fingerprint));
+    if current_stamp.is_some() && *last_refreshed_stamp == current_stamp {
+        return Ok(None);
+    }
     let Some(state) = config.profile.as_ref() else {
         *published_writer = None;
+        *last_refreshed_stamp = current_stamp;
         return Ok(None);
     };
     if state.authorization_state != iris_drive_core::AppKeyAuthorizationState::Authorized {
@@ -61,19 +99,21 @@ async fn refresh_app_key_link_relay_subscriptions_for_config(
         subscriptions,
     )
     .await?;
+    *last_refreshed_stamp = current_stamp;
     Ok(Some(policy))
 }
 
 fn spawn_pending_device_approval_ack_replay(
     config_dir: &Path,
     relays: &[String],
+    config_cache: &mut AppConfigLoadCache,
     daemon_tasks: &DaemonTaskSet,
 ) {
     const TASK_KEY: &str = "pending_device_approval_ack_replay";
     if relays.is_empty() {
         return;
     }
-    let Ok(config) = AppConfig::load_or_default_cached_profile(config_path_in(config_dir)) else {
+    let Ok(config) = load_app_config_cached(&config_path_in(config_dir), config_cache) else {
         return;
     };
     if !config.profile.as_ref().is_some_and(|profile| {

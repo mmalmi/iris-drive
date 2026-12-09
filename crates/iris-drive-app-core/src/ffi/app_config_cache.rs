@@ -61,8 +61,9 @@ impl NativeAppConfigCache {
         config_dir: &Path,
     ) -> Result<(AppConfig, bool), String> {
         let config_path = config_path_in(config_dir);
-        let fingerprint = config_file_fingerprint(&config_path)
-            .map_err(|error| format!("reading config metadata: {error}"))?;
+        let fingerprint =
+            config_file_fingerprint_with_cached(&config_path, self.fingerprint.as_ref())
+                .map_err(|error| format!("reading config metadata: {error}"))?;
         if self.fingerprint.as_ref() == Some(&fingerprint)
             && let Some(config) = self.config.as_ref()
         {
@@ -78,7 +79,11 @@ impl NativeAppConfigCache {
 }
 
 pub(crate) fn load_native_runtime_config_cached(config_path: &Path) -> Result<AppConfig, String> {
-    let fingerprint = config_file_fingerprint(config_path)
+    let cached_fingerprint = NATIVE_RUNTIME_CONFIG_CACHE
+        .lock()
+        .ok()
+        .and_then(|cache| cache.get(config_path).map(|entry| entry.fingerprint.clone()));
+    let fingerprint = config_file_fingerprint_with_cached(config_path, cached_fingerprint.as_ref())
         .map_err(|error| format!("reading config metadata: {error}"))?;
     if let Ok(cache) = NATIVE_RUNTIME_CONFIG_CACHE.lock()
         && let Some(entry) = cache.get(config_path)
@@ -164,16 +169,34 @@ fn file_meta_stamp(path: &Path) -> std::io::Result<Option<FileMetaStamp>> {
     }
 }
 
-fn config_file_fingerprint(path: &Path) -> std::io::Result<ConfigFileFingerprint> {
+const CONFIG_FINGERPRINT_SETTLE_WINDOW: std::time::Duration = std::time::Duration::from_secs(2);
+
+fn config_file_fingerprint_with_cached(
+    path: &Path,
+    cached: Option<&ConfigFileFingerprint>,
+) -> std::io::Result<ConfigFileFingerprint> {
     let config = file_meta_stamp(path)?;
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
     let sidecar_path = parent.join("profile-roster-events.json");
     let roster_sidecar = file_meta_stamp(&sidecar_path)?;
     let guest_rooms = file_meta_stamp(&parent.join("guest-rooms"))?;
-    let content_hash = if config.is_some() {
-        Some(config_file_content_hash(path)?)
-    } else {
-        None
+    let content_hash = match config.as_ref() {
+        Some(stamp) => {
+            let settled = stamp
+                .modified
+                .and_then(|ts| SystemTime::now().duration_since(ts).ok())
+                .is_some_and(|age| age >= CONFIG_FINGERPRINT_SETTLE_WINDOW);
+            if let Some(prev) = cached
+                && prev.config.as_ref() == Some(stamp)
+                && prev.content_hash.is_some()
+                && settled
+            {
+                prev.content_hash
+            } else {
+                Some(config_file_content_hash(path)?)
+            }
+        }
+        None => None,
     };
     Ok(ConfigFileFingerprint {
         config,

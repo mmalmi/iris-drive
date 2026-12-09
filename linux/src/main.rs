@@ -146,6 +146,9 @@ struct AppModel {
     tray_sync_running: Arc<AtomicBool>,
     closed_to_tray: Cell<bool>,
     launch_on_startup_synced: Cell<Option<bool>>,
+    last_rendered_state: RefCell<Option<(NativeAppState, bool)>>,
+    last_periodic_refresh_stamp: RefCell<Option<String>>,
+    update_progress_polling: Cell<bool>,
     retired: Cell<bool>,
     quit_requested: Cell<bool>,
 }
@@ -724,6 +727,7 @@ fn check_updates(model: &AppRef, manual: bool) {
         config_dir,
         manual,
         sender,
+        wake_update_event_drain,
     );
 }
 
@@ -774,7 +778,52 @@ fn apply_update_view(model: &AppRef, view: DesktopUpdateView) {
         }
         update.view = view;
     }
+    let is_busy = model.update.borrow().view.busy;
     render_update_state(model);
+    if is_busy {
+        ensure_update_progress_timer(model);
+    }
+}
+
+pub(crate) fn wake_update_event_drain() {
+    glib::MainContext::default().invoke(|| {
+        let model = ACTIVE_MODEL.with(|slot| slot.borrow().clone());
+        if let Some(model) = model
+            && !model.retired.get()
+        {
+            drain_update_events(&model);
+        }
+    });
+}
+
+pub(crate) fn wake_backup_check_drain() {
+    glib::MainContext::default().invoke(|| {
+        let model = ACTIVE_MODEL.with(|slot| slot.borrow().clone());
+        if let Some(model) = model
+            && !model.retired.get()
+        {
+            drain_backup_check_events(&model);
+        }
+    });
+}
+
+fn ensure_update_progress_timer(model: &AppRef) {
+    if model.update_progress_polling.replace(true) {
+        return;
+    }
+    let model = Rc::clone(model);
+    glib::timeout_add_local(Duration::from_millis(250), move || {
+        if model.retired.get() {
+            model.update_progress_polling.set(false);
+            return glib::ControlFlow::Break;
+        }
+        drain_update_events(&model);
+        if !model.update.borrow().view.busy {
+            model.update_progress_polling.set(false);
+            return glib::ControlFlow::Break;
+        }
+        glib::ControlFlow::Continue
+    });
 }
 
 fn drain_update_events(model: &AppRef) {

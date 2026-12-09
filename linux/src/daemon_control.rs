@@ -83,6 +83,13 @@ pub(crate) fn daemon_lock_pid() -> Option<u32> {
 }
 
 pub(crate) fn process_is_running(pid: u32) -> bool {
+    if pid == 0 {
+        return false;
+    }
+    #[cfg(target_os = "linux")]
+    if Path::new("/proc").is_dir() {
+        return Path::new(&format!("/proc/{pid}")).exists();
+    }
     Command::new("/bin/kill")
         .arg("-0")
         .arg(pid.to_string())

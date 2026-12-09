@@ -83,7 +83,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var externalStatusDirectorySource: DispatchSourceFileSystemObject?
     private var externalStatusFileDescriptor: CInt = -1
     private var externalStatusDirectoryDescriptor: CInt = -1
+    private var externalStatusFileInode: UInt64?
     private var externalStatusRefreshWorkItem: DispatchWorkItem?
+    private var externalStatusRefreshInFlight = false
+    private var externalStatusRefreshPending = false
+    private var lastExternalDaemonRefreshDigest: String?
+    private var lastAppliedNativeStateJson: String?
+    private var lastAppliedStatusPayloadKey: String?
+    private var lastPreparedFileProviderRuntimeKey: String?
     private var lastAppManagedDaemonStatusRefreshAt = Date.distantPast
     var updatePollTimer: Timer?
     var updateProgressTimer: Timer?
@@ -1656,7 +1663,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             NSLog("Iris Drive external daemon mode enabled; app will not spawn bundled idrive")
             setDaemonRunning(true)
             updateStatus("Sync on")
-            startStatusRefreshTimer(interval: 10.0)
+            startStatusRefreshTimer(interval: irisDriveAppManagedDaemonStatusRefreshMinimumInterval)
             startExternalDaemonStatusWatcher(paths: paths)
             refreshStatus()
             return
@@ -1714,7 +1721,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         )
         source.setEventHandler { [weak self] in
             guard let self else { return }
-            self.startExternalDaemonStatusFileWatcher(paths: paths)
+            let statusURL = paths.configDirectory.appendingPathComponent("daemon-status.json")
+            let currentInode = Self.fileInode(at: statusURL)
+            if self.externalStatusFileSource == nil || currentInode != self.externalStatusFileInode {
+                self.startExternalDaemonStatusFileWatcher(paths: paths)
+            }
             self.scheduleExternalDaemonStatusRefresh(paths: paths)
         }
         source.setCancelHandler { [weak self, descriptor] in
@@ -1728,13 +1739,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         source.resume()
     }
 
+    private static func fileInode(at url: URL) -> UInt64? {
+        var info = stat()
+        guard stat(url.path, &info) == 0 else { return nil }
+        return info.st_ino
+    }
+
     private func startExternalDaemonStatusFileWatcher(paths: IrisDriveRuntimePaths) {
+        let wasWatching = externalStatusFileSource != nil
         externalStatusFileSource?.cancel()
         externalStatusFileSource = nil
+        externalStatusFileInode = nil
         let statusURL = paths.configDirectory.appendingPathComponent("daemon-status.json")
         let descriptor = open(statusURL.path, O_EVTONLY)
         guard descriptor >= 0 else { return }
         externalStatusFileDescriptor = descriptor
+        externalStatusFileInode = Self.fileInode(at: statusURL)
         let source = DispatchSource.makeFileSystemObjectSource(
             fileDescriptor: descriptor,
             eventMask: [.write, .extend, .attrib, .rename, .delete],
@@ -1757,7 +1777,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         externalStatusFileSource = source
         source.resume()
-        NSLog("Iris Drive watching daemon status file: \(statusURL.path)")
+        if !wasWatching {
+            NSLog("Iris Drive watching daemon status file: \(statusURL.path)")
+        }
     }
 
     private func scheduleExternalDaemonStatusRefresh(paths: IrisDriveRuntimePaths) {
@@ -1907,9 +1929,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 guard !data.isEmpty, let text = String(data: data, encoding: .utf8) else {
                     return
                 }
-                NSLog("\(label): \(text.trimmingCharacters(in: .whitespacesAndNewlines))")
                 for line in text.split(whereSeparator: \.isNewline) {
-                    self.handleDaemonLogLine(String(line))
+                    let lineText = String(line)
+                    let trimmed = lineText.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if trimmed.first == "{" {
+                        self.handleDaemonLogLine(trimmed)
+                    } else if !trimmed.isEmpty {
+                        NSLog("\(label): \(trimmed)")
+                    }
                 }
             }
         }
@@ -2059,7 +2086,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applyNativeStateJson(_ json: String) throws {
-        applyNativeStatePayload(try nativeStatePayload(from: json))
+        let state = try nativeStatePayload(from: json)
+        DispatchQueue.main.async {
+            if self.lastAppliedNativeStateJson == json && IrisDriveStatus.shared.stateLoaded {
+                return
+            }
+            self.lastAppliedNativeStateJson = json
+            self.applyNativeStatePayload(state)
+        }
     }
 
     private func applyNativeStatePayload(_ state: [String: Any]) {
@@ -2252,7 +2286,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func applyStatusData(_ data: Data) {
-        applyStatusPayload(statusJSON(from: data))
+        let payload = statusJSON(from: data)
+        let key = Self.canonicalStableStatusKey(payload)
+        DispatchQueue.main.async {
+            if let key, self.lastAppliedStatusPayloadKey == key && IrisDriveStatus.shared.stateLoaded {
+                return
+            }
+            self.lastAppliedStatusPayloadKey = key
+            self.applyStatusPayload(payload)
+        }
     }
 
     private func applyStatusPayload(_ json: [String: Any]) {
@@ -2485,7 +2527,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 Self.applyDaemonSyncStatus(sync, to: status)
             }
         }
-        scheduleAppManagedDaemonStatusRefresh()
+        let eventName = json["event"] as? String
+        if let eventName,
+           eventName.hasSuffix("_error") || eventName == "shutdown" {
+            NSLog("idrive: \(eventName)")
+        }
+        if eventName != "heartbeat" && eventName != "fips_status" {
+            scheduleAppManagedDaemonStatusRefresh()
+        }
     }
 
     func updateStatus(_ message: String) {
@@ -2569,23 +2618,150 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func refreshExternalDaemonStatus(paths: IrisDriveRuntimePaths) {
-        DispatchQueue.global(qos: .utility).async {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { [weak self] in
+                self?.refreshExternalDaemonStatus(paths: paths)
+            }
+            return
+        }
+        if externalStatusRefreshInFlight {
+            externalStatusRefreshPending = true
+            return
+        }
+        externalStatusRefreshInFlight = true
+        let previousDigest = lastExternalDaemonRefreshDigest
+        let alreadyLoaded = IrisDriveStatus.shared.stateLoaded
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            guard let self else { return }
+            let digest = Self.externalDaemonStatusDigest(paths: paths)
+            if alreadyLoaded, let previousDigest, previousDigest == digest {
+                DispatchQueue.main.async {
+                    self.finishExternalDaemonStatusRefresh(paths: paths)
+                }
+                return
+            }
             let statusURL = paths.configDirectory.appendingPathComponent("daemon-status.json")
             do {
-                self.applyStatusData(try self.runIDrive(self.idriveExecutableURL(), arguments: ["status"], paths: paths))
+                let data = try self.runIDrive(
+                    self.idriveExecutableURL(),
+                    arguments: ["status"],
+                    paths: paths
+                )
+                DispatchQueue.main.async {
+                    self.lastExternalDaemonRefreshDigest = digest
+                }
+                self.applyStatusData(data)
             } catch {
                 do {
                     let data = try Data(contentsOf: statusURL)
                     guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
                     else {
+                        DispatchQueue.main.async {
+                            self.finishExternalDaemonStatusRefresh(paths: paths)
+                        }
                         return
+                    }
+                    DispatchQueue.main.async {
+                        self.lastExternalDaemonRefreshDigest = digest
                     }
                     self.applyExternalDaemonStatusPayload(json)
                 } catch {
                     NSLog("Iris Drive external daemon status refresh failed: \(error)")
                 }
             }
+            DispatchQueue.main.async {
+                self.finishExternalDaemonStatusRefresh(paths: paths)
+            }
         }
+    }
+
+    private func finishExternalDaemonStatusRefresh(paths: IrisDriveRuntimePaths) {
+        externalStatusRefreshInFlight = false
+        if externalStatusRefreshPending {
+            externalStatusRefreshPending = false
+            refreshExternalDaemonStatus(paths: paths)
+        }
+    }
+
+    private static let volatileStatusKeys: Set<String> = [
+        "updated_at",
+        "bytes_recv",
+        "bytes_sent",
+        "connection_label",
+        "packets_recv",
+        "packets_sent",
+        "ping_ms",
+        "srtt_ms",
+    ]
+
+    private static func stripVolatileStatusFields(_ value: Any) -> Any {
+        if let dict = value as? [String: Any] {
+            var cleaned = [String: Any]()
+            cleaned.reserveCapacity(dict.count)
+            for (key, entry) in dict where !volatileStatusKeys.contains(key) {
+                if key == "event", let text = entry as? String, text == "heartbeat" {
+                    continue
+                }
+                cleaned[key] = stripVolatileStatusFields(entry)
+            }
+            return cleaned
+        }
+        if let array = value as? [Any] {
+            return array.map(stripVolatileStatusFields)
+        }
+        return value
+    }
+
+    private static func canonicalStableStatusKey(_ payload: [String: Any]) -> String? {
+        let stripped = stripVolatileStatusFields(payload)
+        guard JSONSerialization.isValidJSONObject(stripped),
+              let data = try? JSONSerialization.data(withJSONObject: stripped, options: [.sortedKeys])
+        else {
+            return nil
+        }
+        return String(data: data, encoding: .utf8)
+    }
+
+    private static func fileStampString(at url: URL) -> String {
+        var info = stat()
+        guard stat(url.path, &info) == 0 else { return "missing" }
+        return "\(info.st_ino):\(info.st_size):\(info.st_mtimespec.tv_sec):\(info.st_mtimespec.tv_nsec)"
+    }
+
+    private static func daemonLockProcessAlive(at url: URL) -> Bool {
+        guard let text = try? String(contentsOf: url, encoding: .utf8),
+              let pid = pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)),
+              pid > 0
+        else {
+            return false
+        }
+        return kill(pid, 0) == 0 || errno == EPERM
+    }
+
+    private static func externalDaemonStatusDigest(paths: IrisDriveRuntimePaths) -> String {
+        let dir = paths.configDirectory
+        let watchedFiles = [
+            "config.toml",
+            "profile-roster-events.json",
+            "share-joins.json",
+            "share-index.json",
+            "provider-root.changed",
+            "daemon.lock",
+        ]
+        var parts = watchedFiles.map { name in
+            "\(name)=\(fileStampString(at: dir.appendingPathComponent(name)))"
+        }
+        let lockAlive = daemonLockProcessAlive(at: dir.appendingPathComponent("daemon.lock"))
+        parts.append("lock_alive=\(lockAlive)")
+        let statusURL = dir.appendingPathComponent("daemon-status.json")
+        if let data = try? Data(contentsOf: statusURL),
+           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let canonical = canonicalStableStatusKey(json) {
+            parts.append("status=\(canonical)")
+        } else {
+            parts.append("status=\(fileStampString(at: statusURL))")
+        }
+        return parts.joined(separator: "|")
     }
 
     private func applyExternalDaemonStatusPayload(_ json: [String: Any]) {
@@ -2630,13 +2806,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func prepareFileProviderRuntime(paths: IrisDriveRuntimePaths, idrive: URL?) {
+        let runtimeKey = "\(paths.configDirectory.path)|\(idrive?.path ?? "")|\(externalFileProviderRuntimeMode)"
+        if lastPreparedFileProviderRuntimeKey == runtimeKey {
+            return
+        }
         do {
             try ensureDirectory(paths.configDirectory)
             if externalFileProviderRuntimeMode {
+                lastPreparedFileProviderRuntimeKey = runtimeKey
                 NSLog("Iris Drive FileProvider runtime managed externally")
                 return
             }
             try writeFileProviderRuntime(paths: paths, idrive: idrive)
+            lastPreparedFileProviderRuntimeKey = runtimeKey
             NSLog("Iris Drive FileProvider runtime prepared")
         } catch {
             NSLog("Iris Drive FileProvider runtime preparation failed: \(error)")
@@ -2864,14 +3046,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         let providerRefreshKey = IrisDriveStatus.shared.providerRefreshKey
         guard !providerRefreshKey.isEmpty else { return }
-        let now = Date()
-        if providerRefreshKey == lastProviderSignalProbeKey
-            && now.timeIntervalSince(lastProviderSignalProbeAt) < irisDriveProviderSignalRepeatInterval {
+        if providerRefreshKey == lastProviderSignalProbeKey {
             return
         }
         guard !providerSignalSummaryInFlight else { return }
         lastProviderSignalProbeKey = providerRefreshKey
-        lastProviderSignalProbeAt = now
+        lastProviderSignalProbeAt = Date()
         providerSignalSummaryInFlight = true
         let idrive = idriveExecutableURL()
         DispatchQueue.global(qos: .utility).async { [weak self] in
@@ -2893,6 +3073,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             } catch {
                 DispatchQueue.main.async {
                     self.providerSignalSummaryInFlight = false
+                    self.lastProviderSignalProbeKey = nil
                     NSLog("Iris Drive FileProvider provider summary skipped: \(error)")
                 }
             }
@@ -2905,19 +3086,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     ) {
         let key = summary.changeKey
         guard !key.isEmpty else { return }
-        let now = Date()
-        let changed = key != lastExternalFileProviderSignalKey
-        guard changed
-            || now.timeIntervalSince(lastExternalFileProviderSignalAt) >= irisDriveProviderSignalRepeatInterval
-        else {
+        guard key != lastExternalFileProviderSignalKey else {
             return
         }
         lastExternalFileProviderSignalKey = key
-        lastExternalFileProviderSignalAt = now
+        lastExternalFileProviderSignalAt = Date()
         signalFileProviderDomain(directoryPaths: summary.directoryPaths)
-        if changed {
-            scheduleFileProviderReimport(reason: reason, key: key)
-        }
+        scheduleFileProviderReimport(reason: reason, key: key)
     }
 
     private func schedulePeerStatusRefresh() {

@@ -834,13 +834,33 @@ pub(crate) fn spawn_initial_publish(
     })
 }
 
+pub(crate) const DAEMON_HEARTBEAT_INTERVAL_SECS: u64 = 8;
+const DAEMON_HEARTBEAT_RECENT_WRITE_SKIP_SECS: u64 = 6;
+
+pub(crate) fn daemon_heartbeat_write_due(config_dir: &Path, now: std::time::SystemTime) -> bool {
+    let status_path = crate::status::daemon_status_path(config_dir);
+    let Ok(metadata) = std::fs::metadata(&status_path) else {
+        return true;
+    };
+    let Ok(modified) = metadata.modified() else {
+        return true;
+    };
+    now.duration_since(modified).map_or(true, |elapsed| {
+        elapsed >= std::time::Duration::from_secs(DAEMON_HEARTBEAT_RECENT_WRITE_SKIP_SECS)
+    })
+}
+
 pub(crate) fn spawn_daemon_heartbeat(config_dir: PathBuf) {
     let _ = std::thread::Builder::new()
         .name("idrive-status-heartbeat".to_string())
         .spawn(move || {
             loop {
-                write_daemon_status(&config_dir, json!({"event": "heartbeat"}));
-                std::thread::sleep(std::time::Duration::from_secs(2));
+                std::thread::sleep(std::time::Duration::from_secs(
+                    DAEMON_HEARTBEAT_INTERVAL_SECS,
+                ));
+                if daemon_heartbeat_write_due(&config_dir, std::time::SystemTime::now()) {
+                    write_daemon_status(&config_dir, json!({"event": "heartbeat"}));
+                }
             }
         });
 }

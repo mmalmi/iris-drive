@@ -4,6 +4,27 @@ Performance and integration experiments log. Omit identifying information
 (pubkeys, secrets, IPs, private hostnames, exact repo names, raw hashes)
 unless the user explicitly asks otherwise.
 
+## 2026-12-09 All-platform idle resource optimization and populated-drive perf gates
+
+Following the Windows Cloud Files fix, an all-platform idle audit found continuous background CPU, disk, and subprocess churn across the shared desktop daemon and every native desktop/mobile shell:
+
+1. **Shared desktop daemon (`crates/iris-drive-cli`, `crates/iris-drive-app-core`)**: `idrive` rewrote `daemon-status.json` via atomic temp-file rename roughly once per second (2 s heartbeat + 2 s FIPS probe that also printed ~12 KiB JSON to stdout), re-read and hashed `config.toml` and `profile-roster-events.json` five times per second across `app_key_link_timer` and `spawn_app_key_link_roster_sender`, and rebuilt relay/share subscriptions every second even when unchanged. Raised the heartbeat interval from 2 s to 8 s with a 6 s freshness skip (`daemon_heartbeat_write_due`), added `DesktopFipsStatusWriteCache` (60 s stable write floor stripping volatile counters/timestamps), added a 2 s settled-mtime fast path in `config_file_fingerprint_with_cached` (CLI and `app-core`), deduplicated `spawn_pending_device_approval_ack_replay`, and gated subscription rebuilds on `AppKeyLinkSubscriptionStamp`.
+2. **macOS shell (`macos/Sources/`)**: LaunchAgent / external-daemon mode spawned a full `idrive status` child process on every `daemon-status.json` write (~1/s) plus a 5 s timer, unconditionally re-ran `idrive provider list` + `NSFileProviderManager.signalEnumerator` every 60 s even when `changeKey` did not change, re-applied unchanged SwiftUI payloads, logged routine daemon JSON via `NSLog`, and polled `FolderMirrors` every 15 s when empty. Added an in-process `externalDaemonStatusDigest` + single-flight guard with a 60 s safety timer, deduplicated native/status payloads and `prepareFileProviderRuntime`, removed unconditional 60 s FileProvider re-signaling, stopped `FolderMirrors` timer when empty, and silenced routine JSON `NSLog` noise.
+3. **Windows shell (`windows/`)**: Ignored heartbeat-only `daemon-status.json` writes on the watcher thread (`IsNoOpDaemonStatusWrite`), deferred WPF `ListBox` rebuilds while hidden in the system tray (`deferredRenderWhileHidden`), and skipped unchanged `RenderStatus` passes (`lastRenderedStatusKey`).
+4. **Linux shell (`linux/src/`)**: Removed both permanent 150 ms GTK polling timers (`ui.rs` and `tray.rs`) in favor of event-driven `glib::MainContext::default().invoke(...)` plus an on-demand 250 ms timer only while an update is actively busy; replaced `/bin/kill -0` forks with `/proc/<pid>` stat checks; added periodic stamp + unchanged `NativeAppState` skipping and skipped UI refreshes while closed to tray.
+5. **Android shell (`android/`)**: Switched `NativeSyncSession.runBackgroundSyncOnce()` precheck from full `refreshState()` (full provider walk) to lightweight `NativeActions.refreshProfile()` before `restartSync()`, eliminating a duplicate provider walk every 60 s.
+6. **Populated-drive perf regression gates (`scripts/`)**: Added cumulative `KernelModeTime + UserModeTime` delta sampling and optional zero-write file-churn enforcement (`IRIS_DRIVE_IDLE_CPU_WATCH_FILES`) to `idle-cpu-gate-windows.ps1` and `idle-cpu-gate.sh`, switched `cross-vm-e2e.sh` Windows Cloud Files default from `off` to an isolated per-run `cloud-root` with `windows-cloud-local-state.json` write=0 enforcement, seeded 48 nested files in `macos-idle-cpu-smoke.sh`, `check-hosted-linux.mjs`, and new `windows-idle-cpu-smoke.ps1`, and added `scripts/check-idle-work-gates.sh` covering all five platforms.
+
+### Measured results (populated 48-file Drive, 20 s warmup + 30 s idle sample)
+
+| Platform & build | App avg CPU (peak) | Daemon avg CPU (peak) | Watched state-file writes | Notes |
+| --- | ---: | ---: | ---: | --- |
+| Windows 11 x86_64 Release (`windows-idle-cpu-smoke.ps1`) | — | **3.68%** (6.0% peak; 1.6% settled) | **0** (`windows-cloud-local-state.json`, `config.toml`) | Down from 32.7% daemon CPU & 10 writes / 20 s in `v0.1.61` |
+| Linux x86_64 Release (`iris-drive` GTK + `idrive`) | **0.23%** (1.0%) | **0.53%** (0.8%) | **0** (`config.toml`) | Zero permanent 150 ms timers; `8/8` GTK/unit tests pass |
+| macOS arm64 (`macos-idle-cpu-smoke.sh`, Debug bundle) | **0.03%** (0.2%) | 4.03% (6.54%, unoptimized Debug) | **0** (`config.toml`) | App down from ~3.1% continuous idle CPU in `0.1.58` (−99%) |
+| Android unit gate (`IrisDriveBackgroundSyncPolicyTest`) | — | — | — | Verifies `refresh_profile` precheck before `restart_sync` |
+| iOS (`scripts/check-ios-idle-work-gates.sh`) | — | — | — | Preserved (~0.35% Release idle CPU baseline) |
+
 ## 2026-12-09 Windows Cloud Files idle daemon CPU optimization
 
 On a populated Windows 11 Drive (48 local files / 263 KB, ~608k local CAS block files, `0/2` peers online), Release `idrive.exe` (`v0.1.61`) burned **32.7% of a CPU core continuously** while completely idle (exceeding the 10% Windows idle daemon gate by 3.3×) and rewrote `windows-cloud-local-state.json` every 2 seconds.

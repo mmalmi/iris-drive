@@ -1,7 +1,45 @@
 #[allow(clippy::wildcard_imports)]
 use super::*;
 
-pub(crate) fn connect_tray(model: &AppRef, window: &adw::ApplicationWindow) {
+    thread_local! {
+        static TRAY_COMMAND_QUEUE: RefCell<Option<(mpsc::Receiver<TrayCommand>, adw::ApplicationWindow)>> =
+            const { RefCell::new(None) };
+    }
+
+    pub(crate) fn drain_active_tray_commands() {
+        let mut commands = Vec::new();
+        let window = TRAY_COMMAND_QUEUE.with(|slot| {
+            let slot = slot.borrow();
+            let (receiver, window) = slot.as_ref()?;
+            while let Ok(command) = receiver.try_recv() {
+                commands.push(command);
+            }
+            Some(window.clone())
+        });
+        let Some(window) = window else {
+            return;
+        };
+        if commands.is_empty() {
+            return;
+        }
+        let model = ACTIVE_MODEL.with(|slot| slot.borrow().clone());
+        let Some(model) = model else {
+            return;
+        };
+        if model.retired.get() {
+            return;
+        }
+        for command in commands {
+            handle_tray_command(&model, &window, command);
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn wake_tray_command_drain() {
+        glib::MainContext::default().invoke(drain_active_tray_commands);
+    }
+
+    pub(crate) fn connect_tray(model: &AppRef, window: &adw::ApplicationWindow) {
     if tray_disabled() {
         model.tray_available.set(false);
         model.ui.tray_on_close.set_sensitive(false);
@@ -30,16 +68,8 @@ pub(crate) fn connect_tray(model: &AppRef, window: &adw::ApplicationWindow) {
         return;
     }
 
-    let model = Rc::clone(model);
-    let window = window.clone();
-    glib::timeout_add_local(Duration::from_millis(150), move || {
-        if model.retired.get() {
-            return glib::ControlFlow::Break;
-        }
-        while let Ok(command) = receiver.try_recv() {
-            handle_tray_command(&model, &window, command);
-        }
-        glib::ControlFlow::Continue
+    TRAY_COMMAND_QUEUE.with(|slot| {
+        *slot.borrow_mut() = Some((receiver, window.clone()));
     });
 }
 
@@ -81,6 +111,7 @@ pub(crate) fn show_window(model: &AppRef, window: &adw::ApplicationWindow) {
         return;
     }
 
+    model.closed_to_tray.set(false);
     window.set_visible(true);
     window.unminimize();
     window.present();
@@ -116,6 +147,9 @@ pub(crate) fn quit_application(model: &AppRef, window: &adw::ApplicationWindow) 
 }
 
 pub(crate) fn shutdown_tray(model: &AppRef) {
+    TRAY_COMMAND_QUEUE.with(|slot| {
+        *slot.borrow_mut() = None;
+    });
     let tray = model.tray.borrow_mut().take();
     model.tray_available.set(false);
     model.ui.tray_on_close.set_sensitive(false);
@@ -170,6 +204,7 @@ pub(crate) struct IrisDriveTray {
 impl IrisDriveTray {
     fn send(&self, command: TrayCommand) {
         let _ = self.sender.send(command);
+        wake_tray_command_drain();
     }
 }
 
@@ -270,6 +305,7 @@ pub(crate) fn tray_menu_item(
         icon_name: icon_name.to_string(),
         activate: Box::new(move |_| {
             let _ = sender.send(command);
+            wake_tray_command_drain();
         }),
         ..Default::default()
     }

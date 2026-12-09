@@ -81,17 +81,31 @@ internal class NativeSyncSession(context: Context) : AutoCloseable {
         AppState.fromJson(NativeCore.dispatchJson(nativeHandle, actionJson))
 
     fun runBackgroundSyncOnce(): AppState {
-        val refreshed = refreshState()
-        val state = when (BackgroundSyncPolicy.actionFor(refreshed)) {
-            BackgroundSyncAction.RestartSync -> dispatch(NativeActions.restartSync())
-            BackgroundSyncAction.RefreshOnly -> refreshed
-            BackgroundSyncAction.None -> refreshed
-        }
+        val state = runBackgroundSyncStep(
+            refreshProfile = { dispatch(NativeActions.refreshProfile()) },
+            restartSync = { dispatch(NativeActions.restartSync()) },
+        )
         state.profile?.takeIf { state.isSetupComplete && !state.isRevoked && state.sync.running }?.let {
             DriveFilePublication.publish(appContext.filesDir.absolutePath, it.profileId, isDriveNetworkAvailable(appContext))
         }
         AndroidCalendarAutoSync.syncIfEnabled(appContext, state)
         return state
+    }
+
+    internal companion object {
+        // Lightweight profile/sync-intent check avoids walking the full provider
+        // tree twice when RestartSync will run its own sync + provider refresh.
+        fun runBackgroundSyncStep(
+            refreshProfile: () -> AppState,
+            restartSync: () -> AppState,
+        ): AppState {
+            val precheck = refreshProfile()
+            return when (BackgroundSyncPolicy.actionFor(precheck)) {
+                BackgroundSyncAction.RestartSync -> restartSync()
+                BackgroundSyncAction.RefreshOnly -> precheck
+                BackgroundSyncAction.None -> precheck
+            }
+        }
     }
 
     override fun close() {

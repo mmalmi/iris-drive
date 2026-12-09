@@ -50,6 +50,8 @@ const marker = '        echo "LINUX_GUI_SMOKE_OK state=$expected_state"'
 if (smoke.split(marker).length !== 2) throw new Error('Canonical GUI readiness assertion changed')
 smoke = smoke.replace(marker, `        cp "$screenshot" "$IRIS_DRIVE_HOSTED_GUI_SCREENSHOT"
         IRIS_DRIVE_IDLE_CPU_WARMUP_SECS=30 IRIS_DRIVE_IDLE_CPU_DURATION_SECS=65 \\
+          IRIS_DRIVE_IDLE_CPU_WATCH_FILES="$IRIS_DRIVE_CONFIG_DIR/config.toml" \\
+          IRIS_DRIVE_IDLE_CPU_MAX_STATE_WRITES=0 \\
           IRIS_DRIVE_IDLE_CPU_COMMAND_MATCH="$repo" bash "$repo/scripts/idle-cpu-gate.sh" --platform linux || exit $?
 ${marker}`)
 const build = '  (cd "$repo/linux" && cargo build)'
@@ -65,6 +67,14 @@ env = { ...env, IRIS_DRIVE_REPO: fixture, IRIS_DRIVE_CONFIG_DIR: profile,
   IRIS_DRIVE_HOSTED_GUI_SCREENSHOT: join(output, 'gui.png') }
 run(cli, ['--version'])
 run(cli, ['--config-dir', profile, 'init', '--label', 'Linux release check'])
+const seedDir = join(output, 'seed-drive')
+for (let idx = 0; idx < 48; idx++) {
+  const folder = join(seedDir, `folder-${String(Math.floor(idx / 8)).padStart(2, '0')}`)
+  mkdirSync(folder, { recursive: true })
+  const payload = `iris-drive-linux-idle-seed-${idx}\n`.repeat(160).slice(0, 4096)
+  writeFileSync(join(folder, `file-${String(idx).padStart(3, '0')}.txt`), payload)
+}
+run(cli, ['--config-dir', profile, 'import', seedDir])
 const log = openSync(join(output, 'daemon.log'), 'wx')
 const daemon = spawn(cli, ['--config-dir', profile, 'daemon', '--watch-interval', '0', '--no-gateway'],
   { cwd: root, env, stdio: ['ignore', log, log] })

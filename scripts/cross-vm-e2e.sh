@@ -40,9 +40,10 @@ Environment:
   IRIS_DRIVE_E2E_FIPS_PORT_BASE    First UDP port for deterministic FIPS hints. Each label gets
                                   base + index (default: 32000 + pid modulo 10000).
   IRIS_DRIVE_E2E_WINDOWS_CLOUD_ROOT
-                                  Windows Cloud Files root for the daemon; defaults to "off" so
-                                  provider-bridge e2e runs do not import the VM user's real
-                                  ~/Iris Drive contents. Set to empty to use the production default.
+                                  Windows Cloud Files root for the daemon; defaults to "isolated"
+                                  (a per-run cloud-root directory inside the temp config dir) so
+                                  the real Cloud Files watcher is exercised without touching the
+                                  VM user's ~/Iris Drive. Set to "off" to disable or empty for default.
   IRIS_DRIVE_E2E_SIDELOAD_APPKEYS
                                   Copy the owner profile roster snapshot into temp peer configs after approval
                                   so VM file-sync tests do not depend on public relay timing (default: 1).
@@ -786,7 +787,7 @@ start_daemon() {
   fips_bootstrap="$(host_value "$label" fips_bootstrap)"
   fips_open_discovery="$(host_value "$label" fips_open_discovery)"
   if [[ "$kind" == "windows" ]]; then
-    windows_cloud_root="${IRIS_DRIVE_E2E_WINDOWS_CLOUD_ROOT:-off}"
+    windows_cloud_root="${IRIS_DRIVE_E2E_WINDOWS_CLOUD_ROOT:-isolated}"
     if [[ "${IRIS_DRIVE_E2E_WINDOWS_PROJECTION_MUTATIONS:-0}" == "1" && -z "${IRIS_DRIVE_E2E_WINDOWS_CLOUD_ROOT+x}" ]]; then
       windows_cloud_root=""
     fi
@@ -804,7 +805,14 @@ start_daemon() {
 \$log = $(ps_quote "$log")
 \$err = $(ps_quote "$err")
 \$pidFile = $(ps_quote "$pidfile")
-\$env:IRIS_DRIVE_WINDOWS_CLOUD_ROOT = $(ps_quote "$windows_cloud_root")
+\$cloudRootSetting = $(ps_quote "$windows_cloud_root")
+if (\$cloudRootSetting -eq 'isolated') {
+  \$cloudRootDir = Join-Path \$config 'cloud-root'
+  New-Item -ItemType Directory -Force -Path \$cloudRootDir | Out-Null
+  \$env:IRIS_DRIVE_WINDOWS_CLOUD_ROOT = \$cloudRootDir
+} else {
+  \$env:IRIS_DRIVE_WINDOWS_CLOUD_ROOT = \$cloudRootSetting
+}
 \$env:IRIS_DRIVE_FIPS_UDP_BIND_ADDR = $(ps_quote "${fips_port:+0.0.0.0:$fips_port}")
 \$env:IRIS_DRIVE_FIPS_UDP_EXTERNAL_ADDR = $(ps_quote "${fips_addr:+$fips_addr:$fips_port}")
 \$env:IRIS_DRIVE_FIPS_UDP_PUBLIC = 'false'
@@ -1740,6 +1748,12 @@ idle_cpu_gate_label() {
 \$env:IRIS_DRIVE_IDLE_CPU_DURATION_SECS = $(ps_quote "${IRIS_DRIVE_IDLE_CPU_DURATION_SECS:-60}")
 \$env:IRIS_DRIVE_IDLE_CPU_INTERVAL_SECS = $(ps_quote "${IRIS_DRIVE_IDLE_CPU_INTERVAL_SECS:-5}")
 \$env:IRIS_DRIVE_IDLE_CPU_DAEMON_MAX = $(ps_quote "${IRIS_DRIVE_IDLE_CPU_DAEMON_MAX:-10}")
+\$watchList = @((Join-Path $(ps_quote "$config") 'config.toml'))
+if ($(ps_quote "${IRIS_DRIVE_E2E_WINDOWS_CLOUD_ROOT:-isolated}") -ne 'off') {
+  \$watchList += (Join-Path $(ps_quote "$config") 'windows-cloud-local-state.json')
+}
+\$env:IRIS_DRIVE_IDLE_CPU_WATCH_FILES = (\$watchList -join ';')
+\$env:IRIS_DRIVE_IDLE_CPU_MAX_STATE_WRITES = $(ps_quote "${IRIS_DRIVE_IDLE_CPU_MAX_STATE_WRITES:-0}")
 & \$sampler
 exit \$LASTEXITCODE
 "
@@ -1755,6 +1769,8 @@ export IRIS_DRIVE_IDLE_CPU_WARMUP_SECS=$(sh_quote "${IRIS_DRIVE_IDLE_CPU_WARMUP_
 export IRIS_DRIVE_IDLE_CPU_DURATION_SECS=$(sh_quote "${IRIS_DRIVE_IDLE_CPU_DURATION_SECS:-60}")
 export IRIS_DRIVE_IDLE_CPU_INTERVAL_SECS=$(sh_quote "${IRIS_DRIVE_IDLE_CPU_INTERVAL_SECS:-5}")
 export IRIS_DRIVE_IDLE_CPU_DAEMON_MAX=$(sh_quote "${IRIS_DRIVE_IDLE_CPU_DAEMON_MAX:-10}")
+export IRIS_DRIVE_IDLE_CPU_WATCH_FILES=$(sh_quote "$config/config.toml")
+export IRIS_DRIVE_IDLE_CPU_MAX_STATE_WRITES=$(sh_quote "${IRIS_DRIVE_IDLE_CPU_MAX_STATE_WRITES:-0}")
 bash \"\$sampler\" --platform auto
 "
   fi

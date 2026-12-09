@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-struct MirroredFolder: Decodable, Identifiable {
-    struct Report: Decodable {
+struct MirroredFolder: Decodable, Identifiable, Equatable {
+    struct Report: Decodable, Equatable {
         let finished_at: TimeInterval
         let copied, unchanged, pending: Int
         let issues: [String]
@@ -26,16 +26,31 @@ final class FolderMirrors: ObservableObject {
     init(directory: String) { self.directory = directory }
 
     func start() {
-        timer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
+        ensureTimerRunning()
+    }
+
+    private func ensureTimerRunning() {
+        guard timer == nil else { return }
+        let scheduled = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+            guard let self else { return }
             guard IrisDriveStatus.shared.setupComplete, IrisDriveStatus.shared.daemonRunning else { return }
-            self?.refresh(schedule: true)
+            if self.loaded && self.folders.isEmpty {
+                self.timer?.invalidate()
+                self.timer = nil
+                return
+            }
+            self.refresh(schedule: true)
         }
+        scheduled.tolerance = 5
+        timer = scheduled
     }
 
     func refresh(schedule: Bool = false) {
         if IrisDriveScreenshotFixtures.enabled {
-            folders = IrisDriveScreenshotFixtures.mirroredFolders
-            loaded = true
+            if folders != IrisDriveScreenshotFixtures.mirroredFolders {
+                folders = IrisDriveScreenshotFixtures.mirroredFolders
+            }
+            if !loaded { loaded = true }
             return
         }
         guard !reading else { return }
@@ -49,10 +64,18 @@ final class FolderMirrors: ObservableObject {
             }
             DispatchQueue.main.async {
                 self.reading = false
-                self.loaded = true
+                if !self.loaded { self.loaded = true }
                 switch result {
                 case .success(let folders):
-                    self.folders = folders
+                    if self.folders != folders {
+                        self.folders = folders
+                    }
+                    if folders.isEmpty {
+                        self.timer?.invalidate()
+                        self.timer = nil
+                    } else {
+                        self.ensureTimerRunning()
+                    }
                     if schedule {
                         for folder in folders where folder.bookmark != nil && folder.due && !folder.running {
                             self.run(folder, scheduled: true)

@@ -551,6 +551,9 @@ pub(crate) fn build_ui(app: &adw::Application, present: bool) {
         tray_sync_running: Arc::new(AtomicBool::new(false)),
         closed_to_tray: Cell::new(false),
         launch_on_startup_synced: Cell::new(None),
+        last_rendered_state: RefCell::new(None),
+        last_periodic_refresh_stamp: RefCell::new(None),
+        update_progress_polling: Cell::new(false),
         retired: Cell::new(false),
         quit_requested: Cell::new(false),
     });
@@ -746,24 +749,12 @@ pub(crate) fn build_ui(app: &adw::Application, present: bool) {
 
     {
         let model = Rc::clone(&model);
-        glib::timeout_add_local(Duration::from_millis(150), move || {
-            if model.retired.get() {
-                return glib::ControlFlow::Break;
-            }
-            drain_backup_check_events(&model);
-            drain_update_events(&model);
-            glib::ControlFlow::Continue
-        });
-    }
-
-    {
-        let model = Rc::clone(&model);
         glib::timeout_add_seconds_local(5, move || {
             if model.retired.get() {
                 return glib::ControlFlow::Break;
             }
-            if model.ui.main_view.is_visible() {
-                refresh(&model);
+            if !model.closed_to_tray.get() && model.ui.main_view.is_visible() {
+                refresh_periodic(&model);
             }
             check_updates_if_due(&model);
             glib::ControlFlow::Continue

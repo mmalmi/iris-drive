@@ -126,4 +126,54 @@ class IrisDriveBackgroundSyncPolicyTest {
             ),
         )
     }
+
+    @Test
+    fun backgroundSyncStepUsesProfilePrecheckBeforeRestartSync() {
+        val calls = mutableListOf<String>()
+        val precheckState = AppState(
+            isSetupComplete = true,
+            sync = SyncState(running = true),
+        )
+        val syncedState = AppState(
+            isSetupComplete = true,
+            sync = SyncState(running = true, status = "synced"),
+        )
+
+        val result = NativeSyncSession.runBackgroundSyncStep(
+            refreshProfile = {
+                calls.add("refresh_profile")
+                precheckState
+            },
+            restartSync = {
+                calls.add("restart_sync")
+                syncedState
+            },
+        )
+
+        assertEquals(listOf("refresh_profile", "restart_sync"), calls)
+        assertEquals(syncedState, result)
+    }
+
+    @Test
+    fun backgroundSyncStepSkipsRestartSyncWhenPausedOrAwaiting() {
+        val calls = mutableListOf<String>()
+        val pausedState = AppState(
+            isSetupComplete = true,
+            sync = SyncState(running = false),
+        )
+
+        val result = NativeSyncSession.runBackgroundSyncStep(
+            refreshProfile = {
+                calls.add("refresh_profile")
+                pausedState
+            },
+            restartSync = {
+                calls.add("restart_sync")
+                pausedState
+            },
+        )
+
+        assertEquals(listOf("refresh_profile"), calls)
+        assertEquals(pausedState, result)
+    }
 }

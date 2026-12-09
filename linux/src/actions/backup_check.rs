@@ -49,15 +49,19 @@ fn start_backup_check(model: &AppRef, targets: Vec<String>, success: &str) {
                 checked: index,
                 total,
             });
+            wake_backup_check_drain();
             if let Err(error) = dispatch_desktop_action(NativeAppAction::CheckBackups { target }) {
                 let _ = sender.send(BackupCheckEvent::Finished(Err(error)));
+                wake_backup_check_drain();
                 return;
             }
             let _ = sender.send(BackupCheckEvent::Progress {
                 checked: index + 1,
                 total,
             });
+            wake_backup_check_drain();
         }
         let _ = sender.send(BackupCheckEvent::Finished(Ok(success)));
+        wake_backup_check_drain();
     });
 }

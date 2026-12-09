@@ -21,7 +21,7 @@ cleanup() {
         service uninstall --json >/dev/null 2>&1 || true
     fi
     pkill -f "$APP_PATH/Contents/MacOS/idrive.*daemon" >/dev/null 2>&1 || true
-    osascript -e 'tell application "Iris Drive" to quit' >/dev/null 2>&1 || true
+    pkill -TERM -f "$APP_PATH/Contents/MacOS/Iris Drive" >/dev/null 2>&1 || true
     rm -rf "$APP_BASE_DIR"
   fi
   [[ -z "$LOG_DIR" ]] || rm -rf "$LOG_DIR"
@@ -50,7 +50,27 @@ mkdir -p "$APP_BASE_DIR/Config"
 "$IDRIVE" --config-dir "$APP_BASE_DIR/Config" init --force \
   --label "macOS idle CPU gate" >/dev/null
 
-open -n --stdout "$LOG_DIR/app.stdout.log" --stderr "$LOG_DIR/app.stderr.log" \
+# Populate a deterministic nested file tree so the idle gate exercises a real
+# populated Drive rather than an empty profile.
+SEED_FILES="${IRIS_DRIVE_IDLE_CPU_SEED_FILES:-48}"
+if [[ "$SEED_FILES" -gt 0 ]]; then
+  SEED_DIR="$APP_BASE_DIR/Seed"
+  python3 - "$SEED_DIR" "$SEED_FILES" <<'PY'
+import os, sys
+from pathlib import Path
+root = Path(sys.argv[1])
+count = int(sys.argv[2])
+for idx in range(count):
+    folder = root / f"folder-{idx // 8:02d}"
+    folder.mkdir(parents=True, exist_ok=True)
+    payload = (f"iris-drive-macos-idle-seed-{idx}\n".encode() * 160)[:4096]
+    (folder / f"file-{idx:03d}.txt").write_bytes(payload)
+PY
+  "$IDRIVE" --config-dir "$APP_BASE_DIR/Config" import "$SEED_DIR" >/dev/null
+  rm -rf "$SEED_DIR"
+fi
+
+open -g -n --stdout "$LOG_DIR/app.stdout.log" --stderr "$LOG_DIR/app.stderr.log" \
   --env "IRIS_DRIVE_APP_BASE_DIR=$APP_BASE_DIR" \
   --env "IRIS_DRIVE_DISABLE_DAEMON_SERVICE=true" \
   --env "IRIS_DRIVE_DISABLE_LOGIN_AGENT_SYNC=true" \
@@ -60,6 +80,8 @@ echo "macOS app launched: $APP_PATH"
 
 IRIS_DRIVE_IDLE_CPU_REQUIRED_ROLES="${IRIS_DRIVE_RELEASE_GATE_MACOS_IDLE_CPU_ROLES:-app,daemon}" \
   IRIS_DRIVE_IDLE_CPU_WARMUP_SECS="${IRIS_DRIVE_RELEASE_GATE_MACOS_IDLE_CPU_WARMUP_SECS:-60}" \
+  IRIS_DRIVE_IDLE_CPU_WATCH_FILES="$APP_BASE_DIR/Config/config.toml" \
+  IRIS_DRIVE_IDLE_CPU_MAX_STATE_WRITES="${IRIS_DRIVE_IDLE_CPU_MAX_STATE_WRITES:-0}" \
   IRIS_DRIVE_IDLE_CPU_COMMAND_MATCH="$APP_PATH" \
   "$ROOT/scripts/idle-cpu-gate.sh" --platform macos
 

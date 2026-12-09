@@ -33,6 +33,8 @@ public partial class MainWindow : Window
     private FileSystemWatcher? statusWatcher;
     private Process? daemon;
     private IrisDriveStatusData? currentStatus;
+    private string? lastRenderedStatusKey;
+    private bool deferredRenderWhileHidden;
     private IrisDriveUpdateResult? latestUpdate;
     private bool preparingDriveFolder;
     private string? preparedDriveRefreshKey;
@@ -307,6 +309,7 @@ public partial class MainWindow : Window
         IrisDriveStatusData status,
         string? notice)
     {
+        lastRenderedStatusKey = null;
         SetupRoot.Visibility = Visibility.Visible;
         MainRoot.Visibility = Visibility.Collapsed;
         ShowSetupPanel(AwaitingPanel);
@@ -338,6 +341,7 @@ public partial class MainWindow : Window
 
     private void RenderRevokedDevice(IrisDriveStatusData status, string? notice)
     {
+        lastRenderedStatusKey = null;
         SetupRoot.Visibility = Visibility.Visible;
         MainRoot.Visibility = Visibility.Collapsed;
         ShowSetupPanel(RevokedPanel);
@@ -348,6 +352,24 @@ public partial class MainWindow : Window
 
     private void RenderStatus(IrisDriveStatusData status, bool syncRunning, string? notice)
     {
+        SyncLaunchOnStartup(status.LaunchOnStartup);
+        UpdateTrayText(syncRunning);
+        if (!IsVisible)
+        {
+            deferredRenderWhileHidden = true;
+            return;
+        }
+
+        var renderKey = $"{status.RawNativeJson}|{syncRunning}|{notice ?? ""}";
+        if (!deferredRenderWhileHidden &&
+            string.Equals(lastRenderedStatusKey, renderKey, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        lastRenderedStatusKey = renderKey;
+        deferredRenderWhileHidden = false;
+
         var shellStatus = syncRunning ? status.PrimaryStatusLabel : "Daemon offline";
         var pillStatus = syncRunning ? status.PrimaryStatusLabel : "Offline";
         DriveTitle.Text = status.DriveName;
@@ -404,6 +426,7 @@ public partial class MainWindow : Window
 
     private void RenderUnavailable(string message)
     {
+        lastRenderedStatusKey = null;
         DriveTitle.Text = "My Drive";
         DriveMessage.Text = "Unavailable";
         StatusPill.Text = "Paused";
@@ -1506,10 +1529,15 @@ public partial class MainWindow : Window
 
     private void UpdateTrayText(bool syncRunning)
     {
+        var changed = traySyncRunning != syncRunning;
         traySyncRunning = syncRunning;
         if (trayIcon is not null)
         {
-            trayIcon.Text = syncRunning ? "Iris Drive - running" : "Iris Drive - stopped";
+            var nextText = syncRunning ? "Iris Drive - running" : "Iris Drive - stopped";
+            if (changed || !string.Equals(trayIcon.Text, nextText, StringComparison.Ordinal))
+            {
+                trayIcon.Text = nextText;
+            }
         }
         UpdateTraySyncMenuItem(syncRunning);
     }

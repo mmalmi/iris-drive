@@ -31,29 +31,14 @@ fn share_recipient_evidence_json(config_dir: &Path, display_name: &str) -> Strin
     let config = AppConfig::load_or_default(config_path_in(config_dir)).unwrap();
     let state = config.profile.unwrap();
     let account = iris_drive_core::Profile::load(state, config_dir).unwrap();
-    let acceptance_event = iris_drive_core::build_nostr_identity_facet_acceptance_event(
-        account.app_key.keys(),
+    let evidence = iris_drive_core::share_recipient_profile_evidence_for_app_key(
         account.state.profile_id,
-        [iris_drive_core::NostrIdentityKeyPurpose::AppKey],
-        account
-            .state
-            .profile_roster_ops
-            .first()
-            .map(|op| op.op_id.clone()),
+        &account.state.profile_roster_ops,
+        account.app_key.keys(),
+        Some(display_name.to_owned()),
         20,
     )
     .unwrap();
-    let evidence = iris_drive_core::ShareRecipientProfileEvidence {
-        profile_id: account.state.profile_id,
-        representative_pubkey: Some(account.state.app_key_pubkey.clone()),
-        representative_npub: None,
-        display_name: Some(display_name.to_owned()),
-        roster_ops: account.state.profile_roster_ops,
-        acceptances: vec![
-            iris_drive_core::parse_nostr_identity_facet_acceptance_event(&acceptance_event)
-                .unwrap(),
-        ],
-    };
     serde_json::to_string(&evidence).unwrap()
 }
 

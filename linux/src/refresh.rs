@@ -1,7 +1,91 @@
 #[allow(clippy::wildcard_imports)]
 use super::*;
 
+fn file_stamp_token(path: &Path) -> String {
+    match std::fs::metadata(path) {
+        Ok(meta) => {
+            let modified = meta
+                .modified()
+                .ok()
+                .and_then(|ts| ts.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_nanos());
+            format!("{}:{modified}", meta.len())
+        }
+        Err(_) => "missing".to_string(),
+    }
+}
+
+fn strip_volatile_status_fields(value: serde_json::Value) -> serde_json::Value {
+    match value {
+        serde_json::Value::Object(map) => {
+            let mut out = serde_json::Map::new();
+            for (key, entry) in map {
+                if matches!(
+                    key.as_str(),
+                    "updated_at"
+                        | "bytes_recv"
+                        | "bytes_sent"
+                        | "connection_label"
+                        | "packets_recv"
+                        | "packets_sent"
+                        | "ping_ms"
+                        | "srtt_ms"
+                ) {
+                    continue;
+                }
+                if key == "event" && entry.as_str() == Some("heartbeat") {
+                    continue;
+                }
+                out.insert(key, strip_volatile_status_fields(entry));
+            }
+            serde_json::Value::Object(out)
+        }
+        serde_json::Value::Array(items) => {
+            serde_json::Value::Array(items.into_iter().map(strip_volatile_status_fields).collect())
+        }
+        other => other,
+    }
+}
+
+fn periodic_refresh_stamp(model: &AppRef) -> String {
+    let dir = app_config_dir();
+    let watched = [
+        "config.toml",
+        "profile-roster-events.json",
+        "share-joins.json",
+        "share-index.json",
+        "provider-root.changed",
+        "daemon.lock",
+    ];
+    let mut parts = watched
+        .into_iter()
+        .map(|name| format!("{name}={}", file_stamp_token(&dir.join(name))))
+        .collect::<Vec<_>>();
+    let running = daemon_is_running(model) || daemon_lock_is_running();
+    parts.push(format!("running={running}"));
+    let status_path = dir.join("daemon-status.json");
+    let status_token = std::fs::read_to_string(&status_path)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        .map(strip_volatile_status_fields)
+        .map(|val| val.to_string())
+        .unwrap_or_else(|| file_stamp_token(&status_path));
+    parts.push(format!("status={status_token}"));
+    parts.join("|")
+}
+
+pub(crate) fn refresh_periodic(model: &AppRef) {
+    let stamp = periodic_refresh_stamp(model);
+    if model.last_periodic_refresh_stamp.borrow().as_deref() == Some(stamp.as_str())
+        && model.last_rendered_state.borrow().is_some()
+    {
+        return;
+    }
+    refresh(model);
+}
+
 pub(crate) fn refresh(model: &AppRef) {
+    *model.last_periodic_refresh_stamp.borrow_mut() = Some(periodic_refresh_stamp(model));
     match desktop_state() {
         Ok(state) => {
             let initialized = state.ui.profile.is_some();
@@ -16,15 +100,18 @@ pub(crate) fn refresh(model: &AppRef) {
                 sync_running,
             );
             if !initialized {
+                *model.last_rendered_state.borrow_mut() = None;
                 render_setup(model);
                 return;
             }
             if revoked {
+                *model.last_rendered_state.borrow_mut() = None;
                 stop_daemon_processes(model);
                 render_revoked_device(model, &state);
                 return;
             }
             if awaiting_link_approval {
+                *model.last_rendered_state.borrow_mut() = None;
                 if matches!(
                     *model.setup_screen.borrow(),
                     SetupScreen::RestorePhrase
@@ -37,6 +124,17 @@ pub(crate) fn refresh(model: &AppRef) {
                 render_awaiting_approval(model, &state, sync_running);
                 return;
             }
+            if model
+                .last_rendered_state
+                .borrow()
+                .as_ref()
+                .is_some_and(|(prev_state, prev_running)| {
+                    *prev_running == sync_running && *prev_state == state
+                })
+            {
+                return;
+            }
+            *model.last_rendered_state.borrow_mut() = Some((state.clone(), sync_running));
             model.ui.drive_title.set_text(&drive_name(&state));
             let primary_status_label = primary_status_label_value(&state);
             let shell_status_label = if sync_running {
@@ -139,6 +237,7 @@ pub(crate) fn refresh(model: &AppRef) {
             render_update_state(model);
         }
         Err(error) => {
+            *model.last_rendered_state.borrow_mut() = None;
             set_view_mode(model, true, daemon_is_running(model));
             model.ui.drive_title.set_text("My Drive");
             model.ui.drive_message.set_text("Unavailable");

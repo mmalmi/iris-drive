@@ -119,10 +119,12 @@ pub fn check(
     config_dir: PathBuf,
     manual: bool,
     sender: Sender<UpdateEvent>,
+    on_done: impl FnOnce() + Send + 'static,
 ) {
     thread::spawn(move || {
         let result = check_blocking(&current_version, &config_dir);
         let _ = sender.send(UpdateEvent::Checked { manual, result });
+        on_done();
     });
 }
 

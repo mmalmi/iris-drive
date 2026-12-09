@@ -501,6 +501,117 @@ class ProcessIdleCpuTests(unittest.TestCase):
                 if scenario in ("disappear", "restart", "missing-counter", "null-counter"):
                     self.assertIn("during idle sample", result.stderr)
 
+    @unittest.skipIf(os.name == "nt", "POSIX shell sampler")
+    def test_posix_watch_files_catches_idle_state_file_churn(self):
+        for mutate in (False, True):
+            with self.subTest(mutate=mutate), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                watched = root / "config.toml"
+                watched.write_text("schema_version = 1\n")
+                wrapper = root / "python3"
+                wrapper.write_text(f"#!{sys.executable}\n" + textwrap.dedent("""\
+                    import os, sys, time
+                    from pathlib import Path
+                    clock = [0.0]
+                    tick = [0]
+                    time.monotonic = lambda: clock[0]
+                    def sleep(seconds):
+                        clock[0] += seconds
+                        tick[0] += 1
+                        if os.environ.get('IDLE_TEST_MUTATE') == '1' and tick[0] == 2:
+                            target = Path(os.environ['IRIS_DRIVE_IDLE_CPU_WATCH_FILES'])
+                            target.write_text(target.read_text() + '# churn\\n')
+                    time.sleep = sleep
+                    sys.argv = sys.argv[1:]
+                    source = sys.argv[1] if sys.argv[0] == '-c' else sys.stdin.read()
+                    exec(compile(source, '<idle-cpu-gate>', 'exec'))
+                    """))
+                process_reader = root / "ps"
+                process_reader.write_text(f"#!{sys.executable}\n" + textwrap.dedent("""\
+                    import sys
+                    parent = '1 ' if 'ppid=' in sys.argv[-1] else ''
+                    print(f'101 {parent}1.00 /fixture/idrive daemon')
+                    """))
+                wrapper.chmod(0o755)
+                process_reader.chmod(0o755)
+                environment = {k: v for k, v in os.environ.items() if not k.startswith("IRIS_DRIVE_IDLE_CPU_")}
+                environment.update(
+                    PATH=f"{root}{os.pathsep}{os.environ['PATH']}",
+                    IDLE_TEST_MUTATE="1" if mutate else "0",
+                    IRIS_DRIVE_IDLE_CPU_WARMUP_SECS="0",
+                    IRIS_DRIVE_IDLE_CPU_DURATION_SECS="10",
+                    IRIS_DRIVE_IDLE_CPU_INTERVAL_SECS="5",
+                    IRIS_DRIVE_IDLE_CPU_REQUIRED_ROLES="daemon",
+                    IRIS_DRIVE_IDLE_CPU_WATCH_FILES=str(watched),
+                    IRIS_DRIVE_IDLE_CPU_MAX_STATE_WRITES="0",
+                )
+                result = subprocess.run(
+                    ["bash", str(SCRIPTS / "idle-cpu-gate.sh"), "--platform", "macos"],
+                    env=environment, capture_output=True, text=True, timeout=10,
+                )
+                self.assertEqual(result.returncode == 0, not mutate, result.stdout + result.stderr)
+                summary = json.loads(result.stdout)
+                self.assertEqual(summary["file_writes"][str(watched)], 1 if mutate else 0)
+                if mutate:
+                    self.assertIn("file_writes:", result.stderr)
+
+    @unittest.skipUnless(POWERSHELL, "PowerShell is required for the Windows sampler")
+    def test_windows_cumulative_cpu_delta_and_file_write_churn(self):
+        for scenario in ("stable", "cumulative-burst", "file-churn"):
+            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as directory:
+                watched = Path(directory) / "windows-cloud-local-state.json"
+                watched.write_text("[]")
+                fixture = Path(directory) / "sample.ps1"
+                fixture.write_text(textwrap.dedent("""\
+                    param([string]$Gate, [string]$Scenario, [string]$Watched)
+                    $script:Tick = 0
+                    $script:Sample = 0
+                    function Get-Date {
+                        $script:Tick += 1
+                        return [datetime]::new(2026, 1, 1).AddSeconds($script:Tick * 5)
+                    }
+                    function Start-Sleep { param($Seconds) }
+                    function Get-CimInstance {
+                        param([string]$ClassName)
+                        if ($ClassName -eq 'Win32_Process') {
+                            $script:Sample += 1
+                            if ($Scenario -eq 'file-churn' -and $script:Sample -eq 2) {
+                                [IO.File]::WriteAllText($Watched, '[{"path":"a"}]')
+                            }
+                            $userTicks = if ($Scenario -eq 'cumulative-burst') { $script:Sample * 25000000 } else { 100000 }
+                            [pscustomobject]@{
+                                ProcessId = 101
+                                Name = 'idrive.exe'
+                                CommandLine = 'idrive.exe daemon'
+                                KernelModeTime = 0
+                                UserModeTime = $userTicks
+                            }
+                        } else {
+                            # Instantaneous counter reads 0% so only cumulative delta catches the burst.
+                            [pscustomobject]@{ IDProcess = 101; PercentProcessorTime = 0 }
+                        }
+                    }
+                    $env:IRIS_DRIVE_IDLE_CPU_REQUIRED_ROLES = 'daemon'
+                    $env:IRIS_DRIVE_IDLE_CPU_DAEMON_MAX = '10'
+                    $env:IRIS_DRIVE_IDLE_CPU_COMMAND_MATCH = ''
+                    $env:IRIS_DRIVE_IDLE_CPU_WATCH_FILES = $Watched
+                    $env:IRIS_DRIVE_IDLE_CPU_MAX_STATE_WRITES = '0'
+                    & $Gate -WarmupSecs 0 -DurationSecs 15 -IntervalSecs 5
+                    exit $LASTEXITCODE
+                    """))
+                result = subprocess.run(
+                    [POWERSHELL, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                     "-File", str(fixture), str(SCRIPTS / "idle-cpu-gate-windows.ps1"),
+                     scenario, str(watched)],
+                    capture_output=True, text=True, timeout=15,
+                )
+                self.assertEqual(result.returncode == 0, scenario == "stable",
+                                 result.stdout + result.stderr)
+                if scenario == "cumulative-burst":
+                    self.assertIn("avg CPU", result.stderr)
+                elif scenario == "file-churn":
+                    self.assertIn("file_writes:", result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

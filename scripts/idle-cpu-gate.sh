@@ -111,6 +111,18 @@ default_required = {
 required_env = os.environ.get("IRIS_DRIVE_IDLE_CPU_REQUIRED_ROLES", "").strip()
 required = {item for item in required_env.replace(",", " ").split() if item} or default_required
 command_match = "" if platform == "ios" else os.environ.get("IRIS_DRIVE_IDLE_CPU_COMMAND_MATCH", "").strip()
+watch_files_raw = os.environ.get("IRIS_DRIVE_IDLE_CPU_WATCH_FILES", "").strip()
+watch_files = [item.strip() for item in watch_files_raw.replace(",", ":").split(":") if item.strip()] if watch_files_raw else []
+max_state_writes = int(os.environ.get("IRIS_DRIVE_IDLE_CPU_MAX_STATE_WRITES", "0"))
+
+def file_stamp(path: str):
+    try:
+        st = os.stat(path)
+        return (st.st_ino, st.st_size, st.st_mtime_ns)
+    except FileNotFoundError:
+        return None
+    except OSError as error:
+        return f"error:{error}"
 
 def executable_basename(command: str) -> str:
     try:
@@ -206,6 +218,8 @@ seen = {role: set() for role in thresholds}
 deadline = time.monotonic() + duration
 previous_time = time.monotonic()
 previous = snapshot()
+watch_stamps = {path: file_stamp(path) for path in watch_files}
+watch_writes = {path: 0 for path in watch_files}
 required_pids = {role: {pid for pid, process in previous.items() if process["role"] == role}
                  for role in required}
 failures = []
@@ -213,6 +227,11 @@ while time.monotonic() < deadline:
     time.sleep(interval)
     now = time.monotonic()
     current = snapshot()
+    for path in watch_files:
+        stamp = file_stamp(path)
+        if stamp != watch_stamps[path]:
+            watch_writes[path] += 1
+            watch_stamps[path] = stamp
     for role, pids in required_pids.items():
         if not pids or pids != {pid for pid, process in current.items() if process["role"] == role}:
             failures.append(f"{role}: required process set changed or missing during idle sample")
@@ -258,7 +277,15 @@ for role in sorted(required | set(samples)):
     if avg > limit:
         failures.append(f"{role}: avg CPU {avg:.2f}% > {limit:.2f}%")
 
+for path in watch_files:
+    writes = watch_writes[path]
+    if writes > max_state_writes:
+        failures.append(f"file_writes: {path} changed {writes} times during idle sample (limit {max_state_writes})")
+
 result = {"platform": platform, "required_roles": sorted(required), "roles": summary}
+if watch_files:
+    result["file_writes"] = watch_writes
+    result["max_state_writes"] = max_state_writes
 if platform == "ios":
     result["method"] = "host-process-delta"
 print(json.dumps(result, indent=2, sort_keys=True))

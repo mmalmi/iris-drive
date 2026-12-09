@@ -361,6 +361,10 @@ pub(crate) fn cmd_daemon(
         app_key_link_timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut sent_app_key_link_requests = BTreeMap::new();
         let mut app_key_link_request_config_cache = AppConfigLoadCache::default();
+        let mut app_key_link_subscription_fingerprint = None;
+        let fips_status_write_cache = Arc::new(std::sync::Mutex::new(
+            DesktopFipsStatusWriteCache::default(),
+        ));
         let mut acked_app_key_link_rosters = BTreeSet::new();
         let acked_app_key_link_tx = spawn_app_key_link_roster_sender(
             config_dir, &client, fips_blocks.clone(), &daemon_tasks,
@@ -737,6 +741,7 @@ pub(crate) fn cmd_daemon(
                         spawn_fips_status_probe(
                             config_dir.to_path_buf(),
                             fips_blocks.clone(),
+                            Arc::clone(&fips_status_write_cache),
                         ),
                     );
                 }
@@ -885,11 +890,11 @@ pub(crate) fn cmd_daemon(
                     }
                 }
                 _ = app_key_link_timer.tick() => {
-                    spawn_pending_device_approval_ack_replay(config_dir, &relays, &daemon_tasks);
                     match refresh_app_key_link_relay_subscriptions_for_config(
                         &client,
                         config_dir,
                         &mut app_key_link_request_config_cache,
+                        &mut app_key_link_subscription_fingerprint,
                         &mut app_key_link_relay_subscriptions,
                         &mut published_writer,
                         &daemon_tasks,
@@ -916,7 +921,12 @@ pub(crate) fn cmd_daemon(
                             json!({"event": "app_key_link_request_send_error", "error": format!("{error:#}")})
                         ),
                     }
-                    spawn_pending_device_approval_ack_replay(config_dir, &relays, &daemon_tasks);
+                    spawn_pending_device_approval_ack_replay(
+                        config_dir,
+                        &relays,
+                        &mut app_key_link_request_config_cache,
+                        &daemon_tasks,
+                    );
                 }
                 recv = async {
                     if let Some(rx) = direct_app_message_rx.as_mut() {

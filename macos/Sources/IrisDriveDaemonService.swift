@@ -196,7 +196,7 @@ extension AppDelegate {
             if IrisDriveStatus.shared.setupComplete {
                 self.prepareFileProviderRuntime(paths: paths, idrive: idrive)
             }
-            self.startStatusRefreshTimer(interval: 5.0)
+            self.startStatusRefreshTimer(interval: irisDriveAppManagedDaemonStatusRefreshMinimumInterval)
             self.startExternalDaemonStatusWatcher(paths: paths)
             self.refreshStatus()
         }
