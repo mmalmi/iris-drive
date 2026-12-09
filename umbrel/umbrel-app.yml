@@ -5,7 +5,7 @@ storage:
 category: files
 name: Iris Drive
 icon: https://raw.githubusercontent.com/mmalmi/iris-drive/master/umbrel/icon.svg
-version: "v0.1.61"
+version: "v0.1.62"
 tagline: Encrypted peer-to-peer file sync on Nostr
 description: >-
   Iris Drive turns your Umbrel into an always-on encrypted node for your

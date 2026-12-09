@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.1.62 - 2026-12-09
+
+- Fixed Windows Cloud Files idle CPU spike (32.7% → 1.6% steady-state) and
+  eliminated every-2-second `windows-cloud-local-state.json` rewrites by
+  short-circuiting unchanged periodic rescans and skipping byte-identical state
+  writes.
+- Reduced desktop daemon idle churn across Windows, macOS, and Linux: raised
+  status heartbeats from 2 s to 8 s with a freshness skip, added a 60 s stable
+  FIPS status write cache, cached settled config fingerprints without repeated
+  re-hashing, and gated relay/share subscription refreshes on config/share
+  stamps.
+- Optimized native shells across all platforms: eliminated idle `idrive status`
+  subprocess polling, unconditional 60 s FileProvider re-signaling, and empty
+  `FolderMirrors` polling on macOS; ignored heartbeat-only status writes and
+  deferred hidden-tray WPF rebuilds on Windows; replaced permanent 150 ms GTK
+  polling timers with event-driven main-loop wakeups and `/proc` PID checks on
+  Linux; and switched Android background sync prechecks to lightweight
+  `refresh_profile`.
+- Added populated-drive idle CPU and zero-write state-file regression gates
+  across Windows, macOS, Linux, Android, and iOS (`scripts/check-idle-work-gates.sh`,
+  `scripts/windows-idle-cpu-smoke.ps1`, cumulative Windows CPU delta sampling,
+  and seeded drives in macOS/Linux idle smoke tests).
+
 ## 0.1.61 - 2026-12-08
 
 - Unified Drive Nostr publishing onto `nostr-pubsub`'s `NostrPubsubRouter`
