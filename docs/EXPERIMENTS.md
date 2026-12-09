@@ -4,6 +4,30 @@ Performance and integration experiments log. Omit identifying information
 (pubkeys, secrets, IPs, private hostnames, exact repo names, raw hashes)
 unless the user explicitly asks otherwise.
 
+## 2026-12-09 Windows Cloud Files idle daemon CPU optimization
+
+On a populated Windows 11 Drive (48 local files / 263 KB, ~608k local CAS block files, `0/2` peers online), Release `idrive.exe` (`v0.1.61`) burned **32.7% of a CPU core continuously** while completely idle (exceeding the 10% Windows idle daemon gate by 3.3×) and rewrote `windows-cloud-local-state.json` every 2 seconds.
+
+### Root cause
+
+`start_windows_cloud_root_watch` fires a periodic `WindowsCloudRootChange::Rescan` every 2 seconds (`WINDOWS_CLOUD_LOCAL_STATE_VALIDATE_INTERVAL_SECS = 2`). Each tick unconditionally acquired `ConfigMutationLock`, opened `Daemon`, rebuilt `primary_merged_root`, walked the provider hashtree three times (`prune_ignored_provider_paths` plus two `windows_cloud_provider_expected_entries` passes), read and SHA-256 hashed every local non-placeholder file in the sync root via `snapshot_windows_cloud_local_state`, and unconditionally overwrote `windows-cloud-local-state.json` on disk even when byte-identical (waking Windows Defender real-time scanning every 2 seconds).
+
+### Changes applied
+
+- Added `WindowsCloudIdleValidationCache` (`crates/iris-drive-cli/src/daemon/windows_cloud_watch.rs`) threaded through `runtime.rs` to short-circuit periodic idle validation ticks before `ConfigMutationLock`/`Daemon::open` whenever config/state file stamps (`config.toml`, `windows-cloud-local-state.json`, `windows-cloud-provider-paths.json`, `windows-cloud-cleanup-deletes.json`), top-level sync-root entries (with a 2 s settle window), and tracked local paths are unchanged and no stale cleanup retries are pending.
+- Skipped redundant `prune_ignored_provider_paths` walks on unchanged already-pruned roots and reused `expected_entries` when the provider root did not change during a pass.
+- Updated `write_windows_cloud_local_state` (`windows_cloud_state.rs`) to skip disk writes when serialized `windows-cloud-local-state.json` bytes are unchanged.
+- Added unit and end-to-end regression tests in `crates/iris-drive-cli/src/daemon/tests_part2.rs`.
+
+### Measured before/after (Windows 11 x86_64 Release `idrive.exe`, 10 s warmup + 20 s idle steady state)
+
+| Metric | Before (`v0.1.61`) | After | Change |
+| --- | ---: | ---: | ---: |
+| Steady-state CPU (20 s window) | 6.55 s (**32.7%** of 1 core) | **0.31 s (1.6% of 1 core)** | **21.1× lower** (−95.3%) |
+| Startup CPU (0–10 s) | 3.05 s | **2.19 s** | −28.2% |
+| Hottest thread (20 s window) | 2.58 s (12.9%) + 3.55 s transient blocking threads | **0.08 s (0.4%)** | **32× lower** (−96.9%) |
+| `windows-cloud-local-state.json` writes / 20 s | 10 | **0** | −100% |
+
 ## 2026-12-07 iOS foreground CPU and resource optimization
 
 Keeping the iOS app open in the foreground against a multi-device roster heated devices and spun up to 3.7 cores on an Apple Silicon iOS Simulator. Profiling Release iOS Simulator builds with a repeatable 5-device foreground harness (two online `idrive` peer daemons, two offline approved devices, and the foreground Release iOS app sharing 197 files / 16.4 MB / ~269 CAS blocks and two shared folders; 20 s warmup followed by a 65 s sample window plus a 25 s symbolicated stack sample) exposed seven distinct root causes:

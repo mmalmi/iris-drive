@@ -216,17 +216,223 @@ fn windows_cloud_changes_from_event(
     }
 }
 
-#[allow(clippy::too_many_lines)]
+const WINDOWS_CLOUD_RECENT_STAT_SETTLE_SECS: u64 = 2;
+
+#[derive(Debug, Clone, Eq, PartialEq)]
+struct WindowsCloudFileStatStamp {
+    exists: bool,
+    len: u64,
+    modified: Option<std::time::SystemTime>,
+}
+
+#[derive(Debug, Clone, Eq, PartialEq)]
+struct WindowsCloudTopLevelStamp {
+    name: String,
+    is_dir: bool,
+    is_reparse: bool,
+    len: u64,
+    modified: Option<std::time::SystemTime>,
+}
+
+#[derive(Debug, Clone, Default)]
+struct WindowsCloudIdleValidationCache {
+    config_stamps: Option<[WindowsCloudFileStatStamp; 4]>,
+    top_level_entries: Option<Vec<WindowsCloudTopLevelStamp>>,
+    tracked_paths: Vec<String>,
+    has_pending_stale_cleanup: bool,
+    clean_pruned_root: Option<Cid>,
+}
+
+impl WindowsCloudIdleValidationCache {
+    fn can_skip_periodic_validate(
+        &self,
+        config_dir: &Path,
+        sync_root: &Path,
+        changes: &[WindowsCloudRootChange],
+    ) -> bool {
+        self.can_skip_periodic_validate_at(
+            config_dir,
+            sync_root,
+            changes,
+            std::time::SystemTime::now(),
+        )
+    }
+
+    fn can_skip_periodic_validate_at(
+        &self,
+        config_dir: &Path,
+        sync_root: &Path,
+        changes: &[WindowsCloudRootChange],
+        now: std::time::SystemTime,
+    ) -> bool {
+        if changes.is_empty()
+            || !changes
+                .iter()
+                .all(|change| *change == windows_cloud_periodic_validate_change())
+        {
+            return false;
+        }
+        if self.has_pending_stale_cleanup {
+            return false;
+        }
+        let (Some(cached_config_stamps), Some(cached_top_level)) = (
+            self.config_stamps.as_ref(),
+            self.top_level_entries.as_ref(),
+        ) else {
+            return false;
+        };
+        let current_config_stamps = windows_cloud_config_state_stamps(config_dir);
+        if &current_config_stamps != cached_config_stamps {
+            return false;
+        }
+        let settle_cutoff = now
+            .checked_sub(std::time::Duration::from_secs(
+                WINDOWS_CLOUD_RECENT_STAT_SETTLE_SECS,
+            ))
+            .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+        if current_config_stamps
+            .iter()
+            .any(|stamp| stamp.exists && windows_cloud_modified_is_unsettled(stamp.modified, settle_cutoff))
+        {
+            return false;
+        }
+        let Ok((current_top_level, has_unsettled_top_level)) =
+            windows_cloud_top_level_stamps(sync_root, settle_cutoff)
+        else {
+            return false;
+        };
+        if has_unsettled_top_level || &current_top_level != cached_top_level {
+            return false;
+        }
+        for path in &self.tracked_paths {
+            let full_path = windows_cloud_full_path(sync_root, path);
+            if std::fs::symlink_metadata(&full_path).is_err() {
+                return false;
+            }
+        }
+        true
+    }
+
+    fn record_completed_pass(
+        &mut self,
+        config_dir: &Path,
+        sync_root: &Path,
+        expected_entries: &[WindowsCloudExpectedEntry],
+        written_state: &[WindowsCloudLocalStateEntry],
+        clean_pruned_root: Option<Cid>,
+    ) {
+        let expected_paths: BTreeSet<&str> = expected_entries
+            .iter()
+            .map(|entry| entry.path.as_str())
+            .collect();
+        self.has_pending_stale_cleanup = written_state.iter().any(|entry| {
+            normalize_provider_path(&entry.path).is_ok_and(|path| {
+                !iris_drive_core::path_has_ignored_component(&path)
+                    && !expected_paths.contains(path.as_str())
+            })
+        });
+        self.tracked_paths = written_state
+            .iter()
+            .filter_map(|entry| normalize_provider_path(&entry.path).ok())
+            .filter(|path| !iris_drive_core::path_has_ignored_component(path))
+            .collect();
+        self.config_stamps = Some(windows_cloud_config_state_stamps(config_dir));
+        self.top_level_entries = windows_cloud_top_level_stamps(
+            sync_root,
+            std::time::SystemTime::UNIX_EPOCH,
+        )
+        .ok()
+        .map(|(entries, _)| entries);
+        self.clean_pruned_root = clean_pruned_root;
+    }
+}
+
+fn windows_cloud_modified_is_unsettled(
+    modified: Option<std::time::SystemTime>,
+    settle_cutoff: std::time::SystemTime,
+) -> bool {
+    modified.is_some_and(|modified| modified >= settle_cutoff)
+}
+
+fn windows_cloud_file_stat_stamp(path: &Path) -> WindowsCloudFileStatStamp {
+    match std::fs::metadata(path) {
+        Ok(metadata) => WindowsCloudFileStatStamp {
+            exists: true,
+            len: metadata.len(),
+            modified: metadata.modified().ok(),
+        },
+        Err(_) => WindowsCloudFileStatStamp {
+            exists: false,
+            len: 0,
+            modified: None,
+        },
+    }
+}
+
+fn windows_cloud_config_state_stamps(config_dir: &Path) -> [WindowsCloudFileStatStamp; 4] {
+    [
+        windows_cloud_file_stat_stamp(&config_path_in(config_dir)),
+        windows_cloud_file_stat_stamp(&config_dir.join(WINDOWS_CLOUD_LOCAL_STATE_FILE)),
+        windows_cloud_file_stat_stamp(&config_dir.join("windows-cloud-provider-paths.json")),
+        windows_cloud_file_stat_stamp(&config_dir.join(WINDOWS_CLOUD_CLEANUP_DELETE_FILE)),
+    ]
+}
+
+fn windows_cloud_top_level_stamps(
+    sync_root: &Path,
+    settle_cutoff: std::time::SystemTime,
+) -> Result<(Vec<WindowsCloudTopLevelStamp>, bool)> {
+    let mut entries = Vec::new();
+    let mut has_unsettled = false;
+    if !sync_root.is_dir() {
+        return Ok((entries, false));
+    }
+    for entry in
+        std::fs::read_dir(sync_root).with_context(|| format!("reading {}", sync_root.display()))?
+    {
+        let entry = entry?;
+        let path = entry.path();
+        let metadata = match std::fs::symlink_metadata(&path) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => {
+                return Err(error)
+                    .with_context(|| format!("reading metadata for {}", path.display()));
+            }
+        };
+        let is_dir = metadata.is_dir();
+        let is_reparse = windows_cloud_metadata_is_reparse_point(&metadata);
+        let modified = metadata.modified().ok();
+        if (!is_reparse || is_dir) && windows_cloud_modified_is_unsettled(modified, settle_cutoff) {
+            has_unsettled = true;
+        }
+        entries.push(WindowsCloudTopLevelStamp {
+            name: entry.file_name().to_string_lossy().into_owned(),
+            is_dir,
+            is_reparse,
+            len: if is_dir { 0 } else { metadata.len() },
+            modified,
+        });
+    }
+    entries.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok((entries, has_unsettled))
+}
+
+#[allow(clippy::too_many_lines, clippy::too_many_arguments)]
 async fn import_windows_cloud_root_changes_and_publish(
     client: &nostr_sdk::Client,
     config_dir: &Path,
     sync_root: &Path,
     changes: Vec<WindowsCloudRootChange>,
+    idle_cache: &mut WindowsCloudIdleValidationCache,
     direct_roots: &mut DirectRootExchange,
     fips_blocks: Option<&FsFipsBlockSync>,
     daemon_tasks: &DaemonTaskSet,
 ) -> Result<WindowsCloudImportOutcome> {
     let changes = windows_cloud_changes_with_event_rescan(changes);
+    if idle_cache.can_skip_periodic_validate(config_dir, sync_root, &changes) {
+        return Ok(WindowsCloudImportOutcome::Unchanged);
+    }
     let config_lock = ConfigMutationLock::acquire(config_dir).await?;
     let daemon = Daemon::open(config_dir).context("opening daemon for Windows Cloud Files root")?;
     let visible = iris_drive_core::primary_merged_root(daemon.tree(), daemon.config())
@@ -239,12 +445,14 @@ async fn import_windows_cloud_root_changes_and_publish(
     let protected_local_mutations = windows_cloud_protected_local_mutation_paths(&changes);
     let mut changed_paths = BTreeSet::new();
     let mut tombstone_paths = BTreeSet::new();
-    for path in prune_ignored_provider_paths(&provider).await? {
-        changed_paths.insert(path);
+    if idle_cache.clean_pruned_root.as_ref() != Some(&before) {
+        for path in prune_ignored_provider_paths(&provider).await? {
+            changed_paths.insert(path);
+        }
     }
+    let expected_root = provider.current_root().await;
     let expected_entries =
-        windows_cloud_provider_expected_entries(daemon.tree(), &provider.current_root().await)
-            .await?;
+        windows_cloud_provider_expected_entries(daemon.tree(), &expected_root).await?;
     let expected_paths: BTreeSet<String> = expected_entries
         .iter()
         .map(|entry| entry.path.clone())
@@ -338,18 +546,29 @@ async fn import_windows_cloud_root_changes_and_publish(
     }
 
     let root = provider.current_root().await;
-    let current_entries = windows_cloud_provider_expected_entries(daemon.tree(), &root).await?;
+    let current_entries = if root == expected_root {
+        expected_entries
+    } else {
+        windows_cloud_provider_expected_entries(daemon.tree(), &root).await?
+    };
     let snapshot_protected_paths = BTreeSet::new();
     drop(provider);
     drop(daemon);
 
     if root == before {
-        write_windows_cloud_local_state(
+        let written_state = write_windows_cloud_local_state(
             config_dir,
             sync_root,
             &current_entries,
             &previous_local_state,
             &snapshot_protected_paths,
+        );
+        idle_cache.record_completed_pass(
+            config_dir,
+            sync_root,
+            &current_entries,
+            &written_state,
+            Some(expected_root),
         );
         return Ok(WindowsCloudImportOutcome::Unchanged);
     }
@@ -379,12 +598,19 @@ async fn import_windows_cloud_root_changes_and_publish(
     // Write synced local-state only after the config root has advanced. If this
     // cache wins the race against provider list, the Windows app can mistake a
     // fresh local mutation for stale projection residue and prune it.
-    write_windows_cloud_local_state(
+    let written_state = write_windows_cloud_local_state(
         config_dir,
         sync_root,
         &current_entries,
         &previous_local_state,
         &snapshot_protected_paths,
+    );
+    idle_cache.record_completed_pass(
+        config_dir,
+        sync_root,
+        &current_entries,
+        &written_state,
+        None,
     );
 
     Ok(WindowsCloudImportOutcome::Changed {

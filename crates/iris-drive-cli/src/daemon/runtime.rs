@@ -367,6 +367,7 @@ pub(crate) fn cmd_daemon(
         );
         let mut last_provider_root_key = current_app_key_root_key(config_dir, &config);
         let mut provider_root_publish_cache = ProviderRootPublishCache::default();
+        let mut windows_cloud_idle_cache = WindowsCloudIdleValidationCache::default();
 
         loop {
             tokio::select! {
@@ -476,12 +477,13 @@ pub(crate) fn cmd_daemon(
                         match import_windows_cloud_root_changes_and_publish(
                             &client,
                             config_dir,
-	                            root,
-	                            changes,
-	                            &mut direct_roots,
-	                            fips_blocks.as_deref(),
-	                            &daemon_tasks,
-	                        )
+                            root,
+                            changes,
+                            &mut windows_cloud_idle_cache,
+                            &mut direct_roots,
+                            fips_blocks.as_deref(),
+                            &daemon_tasks,
+                        )
                         .await
                         {
                             Ok(WindowsCloudImportOutcome::Changed { root_cid, paths }) => {

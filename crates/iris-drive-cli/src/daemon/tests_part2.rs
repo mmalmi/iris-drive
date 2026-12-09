@@ -889,6 +889,340 @@ async fn windows_cloud_upsert_skips_stale_cached_placeholder() {
 }
 
 #[test]
+fn windows_cloud_local_state_write_skips_disk_write_when_unchanged() {
+    let config_dir = tempfile::tempdir().unwrap();
+    let sync_root = tempfile::tempdir().unwrap();
+    let file_path = sync_root.path().join("note.txt");
+    std::fs::write(&file_path, b"hello").unwrap();
+    let entries = vec![WindowsCloudExpectedEntry {
+        path: "note.txt".to_string(),
+        kind: "file",
+        size: 5,
+        version: "v1".to_string(),
+    }];
+
+    write_windows_cloud_local_state(
+        config_dir.path(),
+        sync_root.path(),
+        &entries,
+        &[],
+        &BTreeSet::new(),
+    );
+    let state_path = config_dir.path().join(WINDOWS_CLOUD_LOCAL_STATE_FILE);
+    let sentinel = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&state_path)
+        .unwrap()
+        .set_modified(sentinel)
+        .unwrap();
+
+    write_windows_cloud_local_state(
+        config_dir.path(),
+        sync_root.path(),
+        &entries,
+        &[],
+        &BTreeSet::new(),
+    );
+    assert_eq!(
+        std::fs::metadata(&state_path).unwrap().modified().unwrap(),
+        sentinel,
+        "unchanged local state must not rewrite windows-cloud-local-state.json"
+    );
+
+    std::fs::write(&file_path, b"updated").unwrap();
+    write_windows_cloud_local_state(
+        config_dir.path(),
+        sync_root.path(),
+        &entries,
+        &[],
+        &BTreeSet::new(),
+    );
+    assert_ne!(
+        std::fs::metadata(&state_path).unwrap().modified().unwrap(),
+        sentinel,
+        "changed local state must rewrite windows-cloud-local-state.json"
+    );
+}
+
+#[test]
+fn windows_cloud_idle_cache_skips_unchanged_periodic_validate_and_invalidates_on_changes() {
+    let config_dir = tempfile::tempdir().unwrap();
+    let sync_root = tempfile::tempdir().unwrap();
+    let config_path = config_path_in(config_dir.path());
+    std::fs::write(&config_path, b"version = 1\n").unwrap();
+    std::fs::create_dir_all(sync_root.path().join("nested")).unwrap();
+    let tracked_file = sync_root.path().join("nested").join("tracked.txt");
+    std::fs::write(&tracked_file, b"ok").unwrap();
+    let top_file = sync_root.path().join("top.txt");
+    std::fs::write(&top_file, b"top").unwrap();
+
+    let entries = vec![
+        WindowsCloudExpectedEntry {
+            path: "nested".to_string(),
+            kind: "directory",
+            size: 0,
+            version: "dir-v1".to_string(),
+        },
+        WindowsCloudExpectedEntry {
+            path: "nested/tracked.txt".to_string(),
+            kind: "file",
+            size: 2,
+            version: "file-v1".to_string(),
+        },
+        WindowsCloudExpectedEntry {
+            path: "top.txt".to_string(),
+            kind: "file",
+            size: 3,
+            version: "top-v1".to_string(),
+        },
+    ];
+    let written = write_windows_cloud_local_state(
+        config_dir.path(),
+        sync_root.path(),
+        &entries,
+        &[],
+        &BTreeSet::new(),
+    );
+    let periodic = vec![windows_cloud_periodic_validate_change()];
+    let settled_now = std::time::SystemTime::now() + std::time::Duration::from_secs(30);
+
+    let mut cache = WindowsCloudIdleValidationCache::default();
+    assert!(!cache.can_skip_periodic_validate_at(
+        config_dir.path(),
+        sync_root.path(),
+        &periodic,
+        settled_now,
+    ));
+
+    cache.record_completed_pass(config_dir.path(), sync_root.path(), &entries, &written, None);
+    assert!(cache.can_skip_periodic_validate_at(
+        config_dir.path(),
+        sync_root.path(),
+        &periodic,
+        settled_now,
+    ));
+
+    // Recent unsettled top-level write must not fast-skip yet.
+    assert!(!cache.can_skip_periodic_validate_at(
+        config_dir.path(),
+        sync_root.path(),
+        &periodic,
+        std::time::SystemTime::now(),
+    ));
+
+    // Non-periodic batches must never fast-skip.
+    assert!(!cache.can_skip_periodic_validate_at(
+        config_dir.path(),
+        sync_root.path(),
+        &[WindowsCloudRootChange::Upsert("top.txt".to_string())],
+        settled_now,
+    ));
+    assert!(!cache.can_skip_periodic_validate_at(
+        config_dir.path(),
+        sync_root.path(),
+        &[
+            windows_cloud_periodic_validate_change(),
+            WindowsCloudRootChange::Upsert("top.txt".to_string()),
+        ],
+        settled_now,
+    ));
+    assert!(!cache.can_skip_periodic_validate_at(
+        config_dir.path(),
+        sync_root.path(),
+        &[WindowsCloudRootChange::Rescan {
+            full: true,
+            recover_cached_deletes: false,
+            recursive_recent: false,
+        }],
+        settled_now,
+    ));
+
+    // Deleting a tracked nested file invalidates immediately.
+    std::fs::remove_file(&tracked_file).unwrap();
+    assert!(!cache.can_skip_periodic_validate_at(
+        config_dir.path(),
+        sync_root.path(),
+        &periodic,
+        settled_now,
+    ));
+    std::fs::write(&tracked_file, b"ok").unwrap();
+    cache.record_completed_pass(config_dir.path(), sync_root.path(), &entries, &written, None);
+    assert!(cache.can_skip_periodic_validate_at(
+        config_dir.path(),
+        sync_root.path(),
+        &periodic,
+        settled_now,
+    ));
+
+    // Adding a new top-level file invalidates immediately.
+    let added = sync_root.path().join("new.txt");
+    std::fs::write(&added, b"new").unwrap();
+    assert!(!cache.can_skip_periodic_validate_at(
+        config_dir.path(),
+        sync_root.path(),
+        &periodic,
+        settled_now,
+    ));
+    std::fs::remove_file(&added).unwrap();
+    cache.record_completed_pass(config_dir.path(), sync_root.path(), &entries, &written, None);
+    assert!(cache.can_skip_periodic_validate_at(
+        config_dir.path(),
+        sync_root.path(),
+        &periodic,
+        settled_now,
+    ));
+
+    // Updating config.toml invalidates immediately.
+    std::fs::write(&config_path, b"version = 2\nextra = true\n").unwrap();
+    assert!(!cache.can_skip_periodic_validate_at(
+        config_dir.path(),
+        sync_root.path(),
+        &periodic,
+        settled_now,
+    ));
+
+    // Pending stale cleanup entry disables fast-skip until cleared.
+    let mut cache_with_stale = WindowsCloudIdleValidationCache::default();
+    let mut written_with_stale = written.clone();
+    written_with_stale.push(WindowsCloudLocalStateEntry {
+        path: "stale.txt".to_string(),
+        kind: "file".to_string(),
+        size: 1,
+        sha256: Some("deadbeef".to_string()),
+        provider_version: None,
+    });
+    cache_with_stale.record_completed_pass(
+        config_dir.path(),
+        sync_root.path(),
+        &entries,
+        &written_with_stale,
+        None,
+    );
+    assert!(!cache_with_stale.can_skip_periodic_validate_at(
+        config_dir.path(),
+        sync_root.path(),
+        &periodic,
+        settled_now,
+    ));
+}
+
+#[tokio::test]
+async fn windows_cloud_periodic_validate_fast_skips_when_idle_and_imports_on_change() {
+    let config_dir = tempfile::tempdir().unwrap();
+    let sync_root = tempfile::tempdir().unwrap();
+    let profile = Profile::create(config_dir.path(), None).unwrap();
+    let config = AppConfig {
+        profile: Some(profile.state.clone()),
+        drives: vec![Drive::primary(profile.state.root_scope_id())],
+        ..AppConfig::default()
+    };
+    config.save(config_path_in(config_dir.path())).unwrap();
+    let initial_file = sync_root.path().join("hello.txt");
+    std::fs::write(&initial_file, b"hello").unwrap();
+
+    let client = nostr_sdk::Client::default();
+    let mut idle_cache = WindowsCloudIdleValidationCache::default();
+    let mut direct_roots = DirectRootExchange::default();
+    let daemon_tasks = DaemonTaskSet::default();
+
+    // First full rescan imports hello.txt and populates the idle cache.
+    let first = import_windows_cloud_root_changes_and_publish(
+        &client,
+        config_dir.path(),
+        sync_root.path(),
+        vec![WindowsCloudRootChange::Rescan {
+            full: true,
+            recover_cached_deletes: false,
+            recursive_recent: false,
+        }],
+        &mut idle_cache,
+        &mut direct_roots,
+        None,
+        &daemon_tasks,
+    )
+    .await
+    .unwrap();
+    assert!(matches!(first, WindowsCloudImportOutcome::Changed { .. }));
+    daemon_tasks.abort_all().await;
+
+    // Backdate files so they are past the 2s settle window, then record settled stamps
+    // via one full unchanged pass.
+    let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+    let set_old = |path: &Path| {
+        if path.is_file() {
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(path)
+                .unwrap()
+                .set_modified(old)
+                .unwrap();
+        }
+    };
+    set_old(&initial_file);
+    set_old(&config_path_in(config_dir.path()));
+    let state_path = config_dir.path().join(WINDOWS_CLOUD_LOCAL_STATE_FILE);
+    set_old(&state_path);
+
+    let settle_pass = import_windows_cloud_root_changes_and_publish(
+        &client,
+        config_dir.path(),
+        sync_root.path(),
+        vec![windows_cloud_periodic_validate_change()],
+        &mut idle_cache,
+        &mut direct_roots,
+        None,
+        &daemon_tasks,
+    )
+    .await
+    .unwrap();
+    assert!(matches!(settle_pass, WindowsCloudImportOutcome::Unchanged));
+    assert_eq!(
+        std::fs::metadata(&state_path).unwrap().modified().unwrap(),
+        old
+    );
+
+    // While holding ConfigMutationLock, an idle periodic validate must still return
+    // immediately via the fast path without opening Daemon or acquiring the lock.
+    let held_lock = ConfigMutationLock::acquire(config_dir.path()).await.unwrap();
+    let fast_skip = tokio::time::timeout(
+        std::time::Duration::from_millis(500),
+        import_windows_cloud_root_changes_and_publish(
+            &client,
+            config_dir.path(),
+            sync_root.path(),
+            vec![windows_cloud_periodic_validate_change()],
+            &mut idle_cache,
+            &mut direct_roots,
+            None,
+            &daemon_tasks,
+        ),
+    )
+    .await
+    .expect("idle periodic validate must fast-skip without waiting on ConfigMutationLock")
+    .unwrap();
+    assert!(matches!(fast_skip, WindowsCloudImportOutcome::Unchanged));
+    drop(held_lock);
+
+    // Deleting the tracked file invalidates the idle cache and removes it from the drive.
+    std::fs::remove_file(&initial_file).unwrap();
+    let deleted = import_windows_cloud_root_changes_and_publish(
+        &client,
+        config_dir.path(),
+        sync_root.path(),
+        vec![windows_cloud_periodic_validate_change()],
+        &mut idle_cache,
+        &mut direct_roots,
+        None,
+        &daemon_tasks,
+    )
+    .await
+    .unwrap();
+    assert!(matches!(deleted, WindowsCloudImportOutcome::Changed { .. }));
+    daemon_tasks.abort_all().await;
+}
+
+#[test]
 fn shared_writer_roots_get_distinct_followups_and_retries_after_restart() {
     use iris_drive_core::sharing::{ShareRecipient, ShareRole, create_shared_folder};
     let dir = tempfile::tempdir().unwrap();

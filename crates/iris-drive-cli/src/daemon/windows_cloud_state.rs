@@ -398,14 +398,18 @@ fn write_windows_cloud_local_state(
     entries: &[WindowsCloudExpectedEntry],
     previous_state: &[WindowsCloudLocalStateEntry],
     protected_paths: &BTreeSet<String>,
-) {
+) -> Vec<WindowsCloudLocalStateEntry> {
     let state =
         snapshot_windows_cloud_local_state(sync_root, entries, previous_state, protected_paths);
     let value = json!({ "entries": windows_cloud_local_state_json_entries(&state, entries) });
     if let Ok(raw) = serde_json::to_string(&value) {
-        let _ = std::fs::create_dir_all(config_dir);
-        let _ = std::fs::write(config_dir.join(WINDOWS_CLOUD_LOCAL_STATE_FILE), raw);
+        let path = config_dir.join(WINDOWS_CLOUD_LOCAL_STATE_FILE);
+        if std::fs::read_to_string(&path).ok().as_deref() != Some(raw.as_str()) {
+            let _ = std::fs::create_dir_all(config_dir);
+            let _ = std::fs::write(path, raw);
+        }
     }
+    state
 }
 
 fn windows_cloud_local_state_json_entries(
