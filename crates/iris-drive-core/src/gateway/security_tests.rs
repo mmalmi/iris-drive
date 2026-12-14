@@ -313,3 +313,135 @@ fn gateway_preserves_object_key_in_query_cookie_and_nhash() {
     let invalid: Uri = format!("/?k=03{}", "00".repeat(32)).parse().unwrap();
     assert!(cid_with_request_key(Cid::public([0; 32]), &invalid, &HeaderMap::new()).is_err());
 }
+
+#[tokio::test]
+async fn gateway_enforces_iris_frame_policy_with_exact_publisher_and_port() {
+    use axum::routing::get;
+
+    let cfg_dir = tempdir().unwrap();
+    init_account_config(cfg_dir.path());
+    let daemon = Daemon::open(cfg_dir.path()).unwrap();
+
+    let policy_json = r#"{
+        "version": 1,
+        "default": "none",
+        "paths": {
+            "/bridge.html": { "samePublisherApps": ["torrents", "social", "wallet", "bad.app", "*"] },
+            "/embed.html": { "samePublisherApps": ["torrents"] }
+        }
+    }"#;
+    let base = format!("/htree/{IRIS_SITES_PORTAL_NPUB}/wallet");
+    let app = axum::Router::new()
+        .route(
+            &format!("{base}/index.html"),
+            get(|| async {
+                (
+                    [(CONTENT_TYPE, "text/html; charset=utf-8")],
+                    "<!doctype html><title>Wallet</title>",
+                )
+            }),
+        )
+        .route(
+            &format!("{base}/bridge.html"),
+            get(|| async {
+                (
+                    [(CONTENT_TYPE, "text/html; charset=utf-8")],
+                    "<!doctype html><title>Bridge</title>",
+                )
+            }),
+        )
+        .route(
+            &format!("{base}/embed.html"),
+            get(|| async {
+                (
+                    [(CONTENT_TYPE, "text/html; charset=utf-8")],
+                    "<!doctype html><title>Embed</title>",
+                )
+            }),
+        )
+        .route(
+            &format!("{base}/assets/bridge.js"),
+            get(|| async {
+                (
+                    [(CONTENT_TYPE, "application/javascript")],
+                    "console.log('bridge');",
+                )
+            }),
+        )
+        .route(
+            &format!("{base}/iris-frame-policy.json"),
+            get(move || async move { ([(CONTENT_TYPE, "application/json")], policy_json) }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let htree_addr = listener.local_addr().unwrap().to_string();
+    let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+    let htree_handle = tokio::spawn(async move {
+        let _ = axum::serve(listener, app)
+            .with_graceful_shutdown(async move {
+                let _ = rx.await;
+            })
+            .await;
+    });
+
+    let server = GatewayServer::bind_with_tree_and_htree_daemon(
+        cfg_dir.path(),
+        daemon.tree_handle(),
+        htree_addr,
+        GatewayBind::loopback_v4(0),
+    )
+    .await
+    .unwrap();
+    let port = server.local_addr().port();
+    let wallet_host = format!("wallet.{IRIS_SITES_PORTAL_NPUB}.iris.localhost:{port}");
+
+    // Root / and /index.html deny framing completely.
+    for path in ["/", "/index.html"] {
+        let response = http_get(server.local_addr(), &wallet_host, path).await;
+        assert!(
+            response.starts_with("HTTP/1.1 200 OK"),
+            "{path}: {response}"
+        );
+        assert!(
+            response.contains("content-security-policy: frame-ancestors 'none'\r\n"),
+            "{path}: {response}"
+        );
+        assert!(
+            response.contains("x-frame-options: DENY\r\n"),
+            "{path}: {response}"
+        );
+        assert!(
+            response.contains("cross-origin-opener-policy: same-origin\r\n"),
+            "{path}: {response}"
+        );
+    }
+
+    // /bridge.html allows exact same-publisher + exact port whitelisted apps only (no self, no invalid labels).
+    let bridge = http_get(server.local_addr(), &wallet_host, "/bridge.html").await;
+    assert!(bridge.starts_with("HTTP/1.1 200 OK"), "{bridge}");
+    let expected_csp = format!(
+        "content-security-policy: frame-ancestors http://torrents.{IRIS_SITES_PORTAL_NPUB}.iris.localhost:{port} http://social.{IRIS_SITES_PORTAL_NPUB}.iris.localhost:{port}\r\n"
+    );
+    assert!(bridge.contains(&expected_csp), "{bridge}");
+    assert!(!bridge.contains("x-frame-options:"), "{bridge}");
+    assert!(
+        bridge.contains("cross-origin-resource-policy: cross-origin\r\n"),
+        "{bridge}"
+    );
+
+    // /embed.html allows its configured subset.
+    let embed = http_get(server.local_addr(), &wallet_host, "/embed.html").await;
+    assert!(embed.starts_with("HTTP/1.1 200 OK"), "{embed}");
+    let expected_embed_csp = format!(
+        "content-security-policy: frame-ancestors http://torrents.{IRIS_SITES_PORTAL_NPUB}.iris.localhost:{port}\r\n"
+    );
+    assert!(embed.contains(&expected_embed_csp), "{embed}");
+
+    // Non-HTML assets remain untouched.
+    let asset = http_get(server.local_addr(), &wallet_host, "/assets/bridge.js").await;
+    assert!(asset.starts_with("HTTP/1.1 200 OK"), "{asset}");
+    assert!(!asset.contains("content-security-policy:"), "{asset}");
+
+    server.shutdown().await.unwrap();
+    let _ = tx.send(());
+    let _ = htree_handle.await;
+}

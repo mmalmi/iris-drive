@@ -37,6 +37,7 @@ use crate::paths::{config_path_in, key_path_in};
 use crate::{Daemon, PRIMARY_DRIVE_ID};
 
 mod caldav;
+mod frame_policy;
 mod paths;
 mod proxy;
 mod response;
@@ -44,6 +45,8 @@ mod security;
 
 #[allow(clippy::wildcard_imports)]
 use self::caldav::*;
+#[allow(clippy::wildcard_imports)]
+use self::frame_policy::*;
 pub use self::paths::encode_immutable_host_label;
 #[allow(clippy::wildcard_imports)]
 use self::paths::*;

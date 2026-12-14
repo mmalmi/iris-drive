@@ -79,14 +79,69 @@ pub(super) async fn proxy_htree_daemon_request(
         .bytes()
         .await
         .map_err(|e| (StatusCode::BAD_GATEWAY, format!("hashtree daemon: {e}")))?;
-    try_finish_response(
+    let mut response = try_finish_response(
         builder,
         if method == Method::HEAD {
             Body::empty()
         } else {
             Body::from(bytes)
         },
-    )
+    )?;
+    if request_allows_html(&request)
+        && (status.is_success() || status == StatusCode::NOT_MODIFIED)
+        && let Some(virtual_host) = parse_virtual_iris_localhost_host(headers)
+        && let Some((policy_target, served_path)) = htree_daemon_frame_policy_target(&request)
+        && is_html_document_response(response.headers(), &served_path)
+    {
+        let policy_url = format!("http://{htree_daemon_addr}{policy_target}");
+        if let Ok(policy_response) = client.get(policy_url).send().await
+            && policy_response.status().is_success()
+        {
+            let resolved = match policy_response.bytes().await {
+                Ok(policy_bytes) => {
+                    resolve_frame_policy(&policy_bytes, &served_path, &virtual_host)
+                }
+                Err(_) => ResolvedFramePolicy::Deny,
+            };
+            apply_frame_policy_headers(response.headers_mut(), &resolved);
+        }
+    }
+    Ok(response)
+}
+
+fn htree_daemon_frame_policy_target(request: &HtreeProxyRequest) -> Option<(String, String)> {
+    let HtreeProxyRequest::Tree {
+        root,
+        path_segments,
+        key_query,
+        ..
+    } = request
+    else {
+        return None;
+    };
+    let mut target = match root {
+        HtreeProxyRoot::Nhash(nhash) => {
+            format!(
+                "/htree/{}/{IRIS_FRAME_POLICY_FILENAME}",
+                percent_encode_path_segment(nhash)
+            )
+        }
+        HtreeProxyRoot::Mutable { npub, tree_name } => format!(
+            "/htree/{}/{}/{IRIS_FRAME_POLICY_FILENAME}",
+            percent_encode_path_segment(npub),
+            percent_encode_path_segment(tree_name)
+        ),
+    };
+    if let Some(key) = key_query.as_deref() {
+        target.push_str("?k=");
+        target.push_str(&percent_encode_path_segment(key));
+    }
+    let served_path = if path_segments.is_empty() {
+        "index.html".to_string()
+    } else {
+        path_segments.join("/")
+    };
+    Some((target, served_path))
 }
 
 #[derive(Deserialize)]
@@ -210,7 +265,7 @@ async fn serve_public_blossom_tree_path(
     let cid = resolve_public_blossom_path(client, servers, store.clone(), &tree, &root, &path)
         .await?
         .ok_or_else(|| (StatusCode::NOT_FOUND, "not found".to_string()))?;
-    let bytes = read_public_blossom_file(client, servers, store, &tree, &cid).await?;
+    let bytes = read_public_blossom_file(client, servers, store.clone(), &tree, &cid).await?;
     let mime_type = mime_guess::from_path(&path)
         .first_or_octet_stream()
         .essence_str()
@@ -222,33 +277,55 @@ async fn serve_public_blossom_tree_path(
         ));
     }
     let etag = etag_for(&cid);
-    if headers
+    let mut response = if headers
         .get(IF_NONE_MATCH)
         .and_then(|value| value.to_str().ok())
         .is_some_and(|value| value.split(',').any(|part| part.trim() == etag))
     {
-        return try_finish_response(
+        try_finish_response(
             response_builder(StatusCode::NOT_MODIFIED, method == Method::HEAD).header(ETAG, etag),
             Body::empty(),
-        );
+        )?
+    } else {
+        let mut builder = response_builder(StatusCode::OK, method == Method::HEAD)
+            .header(CONTENT_TYPE, mime_type)
+            .header(CONTENT_LENGTH, bytes.len().to_string())
+            .header(CACHE_CONTROL, cache_control(CachePolicy::Mutable))
+            .header(ETAG, etag)
+            .header(X_CONTENT_TYPE_OPTIONS, "nosniff");
+        if !allow_html {
+            builder = builder.header("content-security-policy", "sandbox");
+        }
+        try_finish_response(
+            builder,
+            if method == Method::HEAD {
+                Body::empty()
+            } else {
+                Body::from(bytes)
+            },
+        )?
+    };
+    if allow_html
+        && let Some(virtual_host) = parse_virtual_iris_localhost_host(headers)
+        && is_html_document_response(response.headers(), &path)
+        && let Ok(Some(policy_cid)) = resolve_public_blossom_path(
+            client,
+            servers,
+            store.clone(),
+            &tree,
+            &root,
+            IRIS_FRAME_POLICY_FILENAME,
+        )
+        .await
+    {
+        let resolved =
+            match read_public_blossom_file(client, servers, store, &tree, &policy_cid).await {
+                Ok(policy_bytes) => resolve_frame_policy(&policy_bytes, &path, &virtual_host),
+                Err(_) => ResolvedFramePolicy::Deny,
+            };
+        apply_frame_policy_headers(response.headers_mut(), &resolved);
     }
-    let mut builder = response_builder(StatusCode::OK, method == Method::HEAD)
-        .header(CONTENT_TYPE, mime_type)
-        .header(CONTENT_LENGTH, bytes.len().to_string())
-        .header(CACHE_CONTROL, cache_control(CachePolicy::Mutable))
-        .header(ETAG, etag)
-        .header(X_CONTENT_TYPE_OPTIONS, "nosniff");
-    if !allow_html {
-        builder = builder.header("content-security-policy", "sandbox");
-    }
-    try_finish_response(
-        builder,
-        if method == Method::HEAD {
-            Body::empty()
-        } else {
-            Body::from(bytes)
-        },
-    )
+    Ok(response)
 }
 
 async fn resolve_public_blossom_path(
