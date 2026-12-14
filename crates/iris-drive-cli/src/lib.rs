@@ -39,6 +39,7 @@ mod commands;
 mod daemon;
 mod drive;
 mod friend_backups;
+mod gateway_p2p;
 mod mirrors;
 mod mount;
 mod profile;
@@ -250,6 +251,7 @@ where
             EventCmd::DriveRoot => cmd_event_drive_root(&config_dir),
         },
         Command::Relays { command } => cmd_relays(&config_dir, command),
+        Command::GatewayP2p { command } => gateway_p2p::cmd_gateway_p2p(&config_dir, command),
         Command::BlossomServers(sub) => cmd_blossom_servers(&config_dir, sub),
         Command::Backups(sub) => cmd_backups(&config_dir, sub),
         Command::Publish { relay, timeout } => cmd_publish(&config_dir, &relay, timeout),

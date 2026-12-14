@@ -168,6 +168,7 @@ pub(crate) fn cmd_status(config_dir: &std::path::Path) -> Result<()> {
                 "published_app_key_roots": published_app_key_roots,
                 "relay_statuses": normalized_relay_statuses(&config, daemon_status.as_ref()),
                 "fips": fips_diagnostics,
+                "gateway_p2p": gateway_p2p::gateway_p2p_status(config_dir),
             },
             "settings": settings_status(&config),
             "daemon": daemon_status,

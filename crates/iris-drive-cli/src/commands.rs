@@ -220,6 +220,12 @@ pub(crate) enum Command {
         #[command(subcommand)]
         command: Option<RelaysCmd>,
     },
+    /// View or configure embedded gateway P2P and background peer-budget limits.
+    #[command(name = "gateway-p2p")]
+    GatewayP2p {
+        #[command(subcommand)]
+        command: Option<gateway_p2p::GatewayP2pCmd>,
+    },
     /// List or modify configured Blossom HTTP blob servers used for
     /// block replication.
     #[command(subcommand)]
