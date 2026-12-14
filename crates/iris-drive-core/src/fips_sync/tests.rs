@@ -12,5 +12,6 @@ mod peer_announcements;
 mod peer_refresh;
 mod pubsub_router;
 mod release_head_replay;
+mod webrtc_multihop;
 
 mod settings;
