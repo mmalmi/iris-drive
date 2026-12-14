@@ -4,7 +4,6 @@ use std::sync::Mutex;
 
 use anyhow::Context;
 use hashtree_provider::{HashTreeProviderFs, ProviderFs};
-use iris_drive_core::config::DEFAULT_RELAYS;
 use iris_drive_core::paths::{config_path_in, key_path_in};
 use iris_drive_core::provider::{
     compose_provider_path, create_provider_dir, list_provider_dir_entries, list_provider_entries,
@@ -785,7 +784,7 @@ async fn publish_prepared_app_key_root(
         return Ok(result);
     }
 
-    let blossom_upload = if provider_root_blossom_upload_enabled(&prepared.config)? {
+    let blossom_upload = if provider_root_blossom_upload_enabled(&prepared.config) {
         Some(
             upload_current_app_key_root_to_blossom(
                 config_dir,
@@ -799,15 +798,12 @@ async fn publish_prepared_app_key_root(
         None
     };
 
-    let relays = if prepared.config.relays.is_empty() {
-        default_relays()
-    } else {
-        prepared.config.relays.clone()
-    };
+    let relays = &prepared.config.relays;
     #[cfg(test)]
     {
         // Unit tests create throwaway profiles with production defaults. Keep
-        // them hermetic; a test that publishes configures a loopback relay.
+        // them hermetic; a test that publishes configures a loopback relay or
+        // explicitly clears relays for FIPS-only publishing.
         if !relays
             .iter()
             .all(|relay| relay.starts_with("ws://127.0.0.1:") || relay.starts_with("ws://[::1]:"))
@@ -818,7 +814,7 @@ async fn publish_prepared_app_key_root(
             }));
         }
     }
-    let client = iris_drive_core::relay_sync::connect(&relays).await?;
+    let client = iris_drive_core::relay_sync::connect(relays).await?;
     let result =
         iris_drive_core::relay_sync::DriveEventPublisher::for_config_dir(config_dir, &client)
             .publish_prebuilt_drive_root(&prepared.event)
@@ -834,23 +830,21 @@ async fn publish_prepared_app_key_root(
     }))
 }
 
-fn provider_root_blossom_upload_enabled(config: &AppConfig) -> anyhow::Result<bool> {
+fn provider_root_blossom_upload_enabled(config: &AppConfig) -> bool {
     if config.blossom_servers.is_empty() {
-        anyhow::bail!(
-            "cannot publish provider root before its blocks are available: no Blossom servers configured"
-        );
+        return false;
     }
     #[cfg(test)]
     {
         // Unit tests create throwaway profiles with production defaults. Keep
         // them hermetic; focused upload tests use an explicit loopback server.
-        Ok(config.blossom_servers.iter().all(|server| {
+        config.blossom_servers.iter().all(|server| {
             server.starts_with("http://127.0.0.1:") || server.starts_with("http://[::1]:")
-        }))
+        })
     }
     #[cfg(not(test))]
     {
-        Ok(true)
+        true
     }
 }
 
@@ -932,13 +926,6 @@ fn provider_import_error_message_is_retryable(message: &str) -> bool {
     message.contains("block not found")
         || message.contains("missing block")
         || message.contains("No such file or directory")
-}
-
-fn default_relays() -> Vec<String> {
-    DEFAULT_RELAYS
-        .iter()
-        .map(|relay| (*relay).to_owned())
-        .collect()
 }
 
 #[cfg(test)]

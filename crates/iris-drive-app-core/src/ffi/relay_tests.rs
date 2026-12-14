@@ -174,3 +174,50 @@ fn replace_blossom_servers_commits_one_normalized_exact_set() {
         1
     );
 }
+
+#[test]
+fn explicit_empty_relays_and_blossom_servers_do_not_revert_to_defaults() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = FfiApp::new(dir.path().display().to_string(), "test".to_owned());
+
+    // Unset config still loads default relays and default Blossom backups.
+    let initial = app.state();
+    assert_ne!(initial.ui.relays.len(), 0);
+    assert_ne!(initial.ui.backups.len(), 0);
+
+    // Explicit empty relays must stay empty in UI, on disk, across refresh and restart.
+    let state = app.dispatch(NativeAppAction::ReplaceRelays { urls: Vec::new() });
+    assert!(state.error.is_empty(), "{}", state.error);
+    assert_eq!(state.ui.relays, Vec::<String>::new());
+    assert_eq!(state.ui.relay_statuses.len(), 0);
+    let saved = AppConfig::load_or_default(config_path_in(dir.path())).unwrap();
+    assert_eq!(saved.relays, Vec::<String>::new());
+    assert_eq!(
+        super::normalized_config_relays(&saved.relays).unwrap(),
+        Vec::<String>::new()
+    );
+
+    // Explicit empty Blossom servers must stay empty too.
+    let state = app.dispatch(NativeAppAction::ReplaceBlossomServers { urls: Vec::new() });
+    assert!(state.error.is_empty(), "{}", state.error);
+    assert_eq!(state.ui.backups.len(), 0);
+    let saved = AppConfig::load_or_default(config_path_in(dir.path())).unwrap();
+    assert_eq!(saved.blossom_servers, Vec::<String>::new());
+
+    let refreshed = app.refresh();
+    assert_eq!(refreshed.ui.relays, Vec::<String>::new());
+    assert_eq!(refreshed.ui.relay_statuses.len(), 0);
+    assert_eq!(refreshed.ui.backups.len(), 0);
+
+    drop(app);
+    let restarted = FfiApp::new(dir.path().display().to_string(), "test".to_owned());
+    let restarted_state = restarted.state();
+    assert_eq!(restarted_state.ui.relays, Vec::<String>::new());
+    assert_eq!(restarted_state.ui.relay_statuses.len(), 0);
+    assert_eq!(restarted_state.ui.backups.len(), 0);
+
+    // Explicit ResetRelays still restores defaults when asked.
+    let reset = restarted.dispatch(NativeAppAction::ResetRelays);
+    assert!(reset.error.is_empty(), "{}", reset.error);
+    assert_ne!(reset.ui.relays.len(), 0);
+}

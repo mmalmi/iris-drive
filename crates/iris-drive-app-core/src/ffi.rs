@@ -1468,11 +1468,7 @@ impl NativeAppRuntime {
         self.state.ui.launch_on_startup = config.launch_on_startup;
         self.state.ui.sites_portal_url.clear();
         self.state.ui.caldav_url.clear();
-        self.state.ui.relays = if config.relays.is_empty() {
-            default_relays()
-        } else {
-            config.relays.clone()
-        };
+        self.state.ui.relays.clone_from(&config.relays);
         self.state.ui.relay_statuses = default_relay_statuses(&self.state.ui.relays);
         self.state.ui.backups = backup_ui_rows_for_config(&config);
         #[cfg(any(test, not(any(target_os = "ios", target_os = "android"))))]
@@ -2079,12 +2075,8 @@ async fn run_app_key_link_exchange_async(
 
     let device = iris_drive_core::AppKey::load(key_path_in(config_dir))
         .map_err(|error| format!("loading app key: {error}"))?;
-    let relays = if startup_config.relays.is_empty() {
-        default_relays()
-    } else {
-        normalized_config_relays(&startup_config.relays)
-            .map_err(|error| format!("normalizing relays: {error}"))?
-    };
+    let relays = normalized_config_relays(&startup_config.relays)
+        .map_err(|error| format!("normalizing relays: {error}"))?;
     let daemon = iris_drive_core::Daemon::open(config_dir)
         .map_err(|error| format!("opening block store: {error}"))?;
     let local = daemon.tree().get_store().clone();
@@ -2130,11 +2122,14 @@ async fn run_connected_app_key_exchange(
     let relay_client = iris_drive_core::relay_sync::connect(relays)
         .await
         .map_err(|error| format!("connecting app-key-link relays: {error}"))?;
-    for relay_filter in relay_filters {
-        relay_client
-            .subscribe(relay_filter, None)
-            .await
-            .map_err(|error| format!("subscribing app-key-link relays: {error}"))?;
+    let mut relay_notifications_open = !relays.is_empty();
+    if relay_notifications_open {
+        for relay_filter in relay_filters {
+            relay_client
+                .subscribe(relay_filter, None)
+                .await
+                .map_err(|error| format!("subscribing app-key-link relays: {error}"))?;
+        }
     }
     let mut relay_notifications = relay_client.notifications();
     // How much of the Drive this device holds, for the profile's other devices.
@@ -2143,9 +2138,11 @@ async fn run_connected_app_key_exchange(
         relay_client.clone(),
         stop.clone(),
     );
-    iris_drive_core::relay_sync::subscribe_device_approval_events(&relay_client, account_state)
-        .await
-        .map_err(|error| format!("subscribing to device approval events: {error}"))?;
+    if relay_notifications_open {
+        iris_drive_core::relay_sync::subscribe_device_approval_events(&relay_client, account_state)
+            .await
+            .map_err(|error| format!("subscribing to device approval events: {error}"))?;
+    }
     let mut relay_subscriptions =
         iris_drive_core::relay_sync::AppKeyLinkRelaySubscriptionState::from_profile(account_state);
     iris_drive_core::relay_sync::refresh_app_key_link_relay_subscriptions(
@@ -2355,7 +2352,7 @@ async fn run_connected_app_key_exchange(
                     Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                 }
             }
-            notification = relay_notifications.recv() => {
+            notification = relay_notifications.recv(), if relay_notifications_open => {
                 match notification {
                     Ok(nostr_sdk::RelayPoolNotification::Event { event, .. }) => {
                         handle_native_drive_event(
@@ -2369,13 +2366,16 @@ async fn run_connected_app_key_exchange(
                         .await?;
                     }
                     Ok(nostr_sdk::RelayPoolNotification::Shutdown) => {
+                        relay_notifications_open = false;
                         tracing::warn!("native app-key-link relay notifications shut down");
                     }
                     Ok(_) => {}
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
                         tracing::warn!(skipped, "native app-key-link relay receiver lagged");
                     }
-                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => {
+                        relay_notifications_open = false;
+                    }
                 }
             }
         }
@@ -3466,13 +3466,10 @@ fn default_relay_statuses(relays: &[String]) -> Vec<UiRelayStatus> {
 }
 
 fn backup_ui_rows_for_config(config: &AppConfig) -> Vec<UiBackup> {
-    let targets = effective_backup_targets(config);
-
-    if targets.is_empty() {
-        return default_backups();
-    }
-
-    targets.iter().map(ui_backup_from_target).collect()
+    effective_backup_targets(config)
+        .iter()
+        .map(ui_backup_from_target)
+        .collect()
 }
 
 fn ui_backup_from_target(target: &BackupTarget) -> UiBackup {

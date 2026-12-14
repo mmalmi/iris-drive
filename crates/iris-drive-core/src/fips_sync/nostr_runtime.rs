@@ -22,8 +22,41 @@ use super::replay_store::{DriveReplaySource, ReleaseHeads};
 use super::{FipsBlockSync, FipsSyncError};
 
 const DELIVERY_CAPACITY: usize = 256;
-const SUBSCRIPTION_RETRY_INTERVAL: Duration = Duration::from_millis(500);
+const SUBSCRIPTION_RETRY_INITIAL: Duration = Duration::from_millis(500);
+const SUBSCRIPTION_RETRY_MAX: Duration = Duration::from_secs(30);
 const RECENT_EVENT_IDS: usize = 256;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SubscriptionRetryBackoff {
+    next_delay: Duration,
+}
+
+impl SubscriptionRetryBackoff {
+    const fn new() -> Self {
+        Self {
+            next_delay: SUBSCRIPTION_RETRY_INITIAL,
+        }
+    }
+
+    fn next_delay(&mut self) -> Duration {
+        let delay = self.next_delay;
+        self.next_delay = self
+            .next_delay
+            .saturating_mul(2)
+            .min(SUBSCRIPTION_RETRY_MAX);
+        delay
+    }
+
+    const fn reset(&mut self) {
+        self.next_delay = SUBSCRIPTION_RETRY_INITIAL;
+    }
+
+    fn reset_if_healthy(&mut self, open_duration: Duration) {
+        if open_duration >= SUBSCRIPTION_RETRY_MAX {
+            self.reset();
+        }
+    }
+}
 /// The account's device roster (7368) and Drive's roots, notes and device
 /// reports (30078). The account's devices exchange them over the FIPS feed,
 /// as the web devices do, so they keep syncing when relays do not answer.
@@ -255,14 +288,20 @@ impl DriveNostrPubsubRuntime {
         let receiver_task = tokio::spawn(async move {
             let mut recent_order = VecDeque::new();
             let mut recent_ids = HashSet::new();
+            let mut retry_backoff = SubscriptionRetryBackoff::new();
             loop {
+                if task_deliveries.is_closed() {
+                    return;
+                }
                 // The adapter replays this subscription when peers arrive or
                 // reconnect. Keep queued deliveries and dedup across link churn.
                 let Ok(mut subscription) = task_client.subscribe(filters.clone()).await else {
-                    tokio::time::sleep(SUBSCRIPTION_RETRY_INTERVAL).await;
+                    tokio::time::sleep(retry_backoff.next_delay()).await;
                     continue;
                 };
+                let subscribed_at = tokio::time::Instant::now();
                 while let Some(delivery) = subscription.recv().await {
+                    retry_backoff.reset();
                     if delivery.event.as_event().kind == nostr_sdk::Kind::Custom(ADVERT_KIND)
                         && let Err(error) = observe_announcement(
                             &endpoint,
@@ -295,7 +334,11 @@ impl DriveNostrPubsubRuntime {
                         return;
                     }
                 }
-                tokio::time::sleep(SUBSCRIPTION_RETRY_INTERVAL).await;
+                retry_backoff.reset_if_healthy(subscribed_at.elapsed());
+                if task_deliveries.is_closed() {
+                    return;
+                }
+                tokio::time::sleep(retry_backoff.next_delay()).await;
             }
         });
         // The feed is open before any Drive event is passed into it, so its
@@ -472,13 +515,16 @@ async fn run_drive_feed(
 ) {
     let mut recent_order = VecDeque::new();
     let mut recent_ids = HashSet::new();
+    let mut retry_backoff = SubscriptionRetryBackoff::new();
     loop {
+        let opened_at = tokio::time::Instant::now();
         loop {
             tokio::select! {
                 delivery = feed.recv() => {
                     let Some(delivery) = delivery else {
                         break;
                     };
+                    retry_backoff.reset();
                     let event = delivery.event.into_event();
                     let event_id = event.id.to_string();
                     if !recent_ids.insert(event_id.clone()) {
@@ -508,10 +554,14 @@ async fn run_drive_feed(
                 }
             }
         }
+        retry_backoff.reset_if_healthy(opened_at.elapsed());
         // A closed feed reopens with an empty window; the next announcement
         // passes this device's events into it again.
         loop {
-            tokio::time::sleep(SUBSCRIPTION_RETRY_INTERVAL).await;
+            if deliveries.is_closed() || peers.has_changed().is_err() {
+                return;
+            }
+            tokio::time::sleep(retry_backoff.next_delay()).await;
             let admitted = peers.borrow_and_update().clone();
             if let Ok(reopened) = client
                 .subscribe_feed(drive_feed_filter(), Some(admitted))
@@ -610,4 +660,48 @@ fn bounded_routed_peers(peers: Vec<PeerIdentity>, max_connected_peers: usize) ->
         .into_values()
         .take(max_connected_peers.min(63))
         .collect()
+}
+
+#[cfg(test)]
+mod backoff_tests {
+    use super::*;
+
+    #[test]
+    fn subscription_retry_backoff_doubles_and_caps_at_max() {
+        let mut backoff = SubscriptionRetryBackoff::new();
+        let sequence: Vec<Duration> = (0..8).map(|_| backoff.next_delay()).collect();
+        assert_eq!(
+            sequence,
+            vec![
+                Duration::from_millis(500),
+                Duration::from_secs(1),
+                Duration::from_secs(2),
+                Duration::from_secs(4),
+                Duration::from_secs(8),
+                Duration::from_secs(16),
+                Duration::from_secs(30),
+                Duration::from_secs(30),
+            ]
+        );
+    }
+
+    #[test]
+    fn subscription_retry_backoff_resets_on_delivery_or_healthy_window_only() {
+        let mut backoff = SubscriptionRetryBackoff::new();
+        assert_eq!(backoff.next_delay(), Duration::from_millis(500));
+        assert_eq!(backoff.next_delay(), Duration::from_secs(1));
+
+        // Immediate close after subscribe must not reset backoff.
+        backoff.reset_if_healthy(Duration::from_millis(100));
+        assert_eq!(backoff.next_delay(), Duration::from_secs(2));
+
+        // Delivery resets immediately.
+        backoff.reset();
+        assert_eq!(backoff.next_delay(), Duration::from_millis(500));
+        assert_eq!(backoff.next_delay(), Duration::from_secs(1));
+
+        // Sustained healthy subscription window resets backoff too.
+        backoff.reset_if_healthy(SUBSCRIPTION_RETRY_MAX);
+        assert_eq!(backoff.next_delay(), Duration::from_millis(500));
+    }
 }

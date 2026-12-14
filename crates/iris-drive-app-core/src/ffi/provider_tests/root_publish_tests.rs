@@ -342,3 +342,68 @@ async fn photo_backup_retries_queued_originals_after_restart() {
     assert!(stored.contains(&expected_root) && stored.contains(&expected_photo));
     server.abort();
 }
+
+#[test]
+fn provider_write_allows_empty_blossom_servers_and_preserves_empty_relays() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = FfiApp::new(dir.path().display().to_string(), "test".to_owned());
+    let _ = app.dispatch(NativeAppAction::CreateProfile {
+        app_key_label: "Mac".to_owned(),
+    });
+    mark_daemon_live(dir.path());
+
+    // 1. Empty Blossom servers + explicit loopback relay publishes without bailing on Blossom.
+    let relay = crate::ffi::test_relay::TestRelay::spawn();
+    relay.use_for(dir.path());
+    let mut config = AppConfig::load_or_default(config_path_in(dir.path())).unwrap();
+    config.blossom_servers.clear();
+    config.save(config_path_in(dir.path())).unwrap();
+
+    let source = dir.path().join("no-blossom.txt");
+    std::fs::write(&source, b"fips or relay without blossom").unwrap();
+    let result = super::super::native_provider_write_json(
+        &dir.path().display().to_string(),
+        "no-blossom.txt",
+        &source.display().to_string(),
+    );
+    assert!(
+        result["error"].as_str().unwrap_or_default().is_empty(),
+        "unexpected provider write error: {result:#}"
+    );
+    assert_eq!(
+        result["publish"]["published_drive_root"], true,
+        "empty blossom_servers should not block root publish: {result:#}"
+    );
+    assert_eq!(result["publish"]["blossom_total_hashes"], 0);
+    assert_eq!(result["publish"]["blossom_uploaded"], 0);
+
+    // 2. Empty Blossom servers + empty relays does NOT fall back to default relays or bail on Blossom.
+    let mut config = AppConfig::load_or_default(config_path_in(dir.path())).unwrap();
+    config.relays.clear();
+    config.blossom_servers.clear();
+    config.save(config_path_in(dir.path())).unwrap();
+
+    let zero_source = dir.path().join("zero-relay.txt");
+    std::fs::write(&zero_source, b"zero relay local commit").unwrap();
+    let zero_result = super::super::native_provider_write_json(
+        &dir.path().display().to_string(),
+        "zero-relay.txt",
+        &zero_source.display().to_string(),
+    );
+    assert!(
+        zero_result["error"].as_str().unwrap_or_default().is_empty(),
+        "unexpected local write error: {zero_result:#}"
+    );
+    assert_eq!(zero_result["publish"]["published_drive_root"], false);
+    let publish_error = zero_result["publish"]["error"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(
+        !publish_error.contains("unit tests publish only to loopback relays"),
+        "empty relays silently reverted to public defaults: {zero_result:#}"
+    );
+    assert!(
+        !publish_error.contains("no Blossom servers"),
+        "empty blossom_servers must not bail before publish: {zero_result:#}"
+    );
+}

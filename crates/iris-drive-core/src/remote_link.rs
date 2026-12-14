@@ -422,12 +422,10 @@ async fn resolve_target_root(
             let own_keys = AppKey::load(key_path_in(config_dir))
                 .ok()
                 .map(|app_key| app_key.keys().clone());
-            let relays = if config.relays.is_empty() {
-                AppConfig::default().relays
-            } else {
-                config.relays.clone()
-            };
-            let client = crate::relay_sync::connect(&relays)
+            if config.relays.is_empty() {
+                bail!("Shared link cannot be resolved: no relays configured");
+            }
+            let client = crate::relay_sync::connect(&config.relays)
                 .await
                 .context("connecting to relays to open link")?;
             let result = resolve_mutable_root_with_client(
@@ -445,21 +443,23 @@ async fn resolve_target_root(
     }
 }
 
+fn remote_blossom_client(
+    config_dir: &Path,
+    config: &AppConfig,
+) -> hashtree_blossom::BlossomClient {
+    let keys = AppKey::load(key_path_in(config_dir)).map_or_else(
+        |_| nostr_sdk::Keys::generate(),
+        |app_key| app_key.keys().clone(),
+    );
+    crate::blossom_sync_client(keys, &config.blossom_servers)
+}
+
 fn remote_tree(
     config_dir: &Path,
     config: &AppConfig,
     daemon: &Daemon,
 ) -> HashTree<WriteBackBlossomStore<hashtree_fs::FsBlobStore>> {
-    let keys = AppKey::load(key_path_in(config_dir)).map_or_else(
-        |_| nostr_sdk::Keys::generate(),
-        |app_key| app_key.keys().clone(),
-    );
-    let servers = if config.blossom_servers.is_empty() {
-        AppConfig::default().blossom_servers
-    } else {
-        config.blossom_servers.clone()
-    };
-    let blossom = crate::blossom_sync_client(keys, &servers);
+    let blossom = remote_blossom_client(config_dir, config);
     let store = Arc::new(WriteBackBlossomStore::new(
         daemon.tree().get_store(),
         blossom,
@@ -776,5 +776,108 @@ mod tests {
             }
             RemoteLinkKind::Mutable { .. } => panic!("expected nhash"),
         }
+    }
+
+    #[tokio::test]
+    async fn explicit_empty_relays_do_not_fall_back_to_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let default_cfg = AppConfig::load_or_default(config_path_in(dir.path())).unwrap();
+        assert!(
+            !default_cfg.relays.is_empty(),
+            "missing config file should still use default relays"
+        );
+
+        let profile = crate::Profile::create(dir.path(), Some("Test".to_owned())).unwrap();
+        let mut cfg = AppConfig {
+            profile: Some(profile.state),
+            ..AppConfig::default()
+        };
+        cfg.relays.clear();
+        cfg.blossom_servers.clear();
+        cfg.save(config_path_in(dir.path())).unwrap();
+
+        let npub = crate::gateway::IRIS_SITES_PORTAL_NPUB;
+        let url = format!("https://drive.iris.to/#/{npub}/My%20Trip");
+        let err = inspect_remote_link(dir.path(), &url, "", Duration::from_secs(5))
+            .await
+            .expect_err("explicit empty relays must not fall back to public relays");
+        assert!(
+            err.to_string().contains("no relays configured"),
+            "unexpected error for empty relays: {err:#}"
+        );
+    }
+
+    #[tokio::test]
+    async fn explicit_empty_blossom_servers_do_not_fall_back_to_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let default_cfg = AppConfig::load_or_default(config_path_in(dir.path())).unwrap();
+        let default_client = remote_blossom_client(dir.path(), &default_cfg);
+        assert!(
+            !default_client.read_servers().is_empty(),
+            "missing config file should still use default Blossom servers"
+        );
+
+        let profile = crate::Profile::create(dir.path(), Some("Test".to_owned())).unwrap();
+        let mut cfg = AppConfig {
+            profile: Some(profile.state),
+            ..AppConfig::default()
+        };
+        cfg.relays.clear();
+        cfg.blossom_servers.clear();
+        cfg.save(config_path_in(dir.path())).unwrap();
+
+        let loaded = AppConfig::load_or_default(config_path_in(dir.path())).unwrap();
+        let empty_client = remote_blossom_client(dir.path(), &loaded);
+        assert!(
+            empty_client.read_servers().is_empty() && empty_client.write_servers().is_empty(),
+            "explicit empty Blossom servers must stay empty"
+        );
+
+        // Local nhash still resolves without Blossom servers.
+        let daemon = Daemon::open(dir.path()).unwrap();
+        let (local_cid, _) = daemon.tree().put(b"local-only").await.unwrap();
+        let local_nhash = nhash_encode_full(&NHashData {
+            hash: local_cid.hash,
+            decrypt_key: local_cid.key,
+        })
+        .unwrap();
+        let view = inspect_remote_link(dir.path(), &local_nhash, "", Duration::from_secs(5))
+            .await
+            .expect("local nhash should open with zero Blossom servers");
+        assert_eq!(view.kind, "file");
+        assert!(view.size >= 10);
+        let local_out = dir.path().join("local.bin");
+        let materialized = materialize_remote_link_file(
+            dir.path(),
+            &local_nhash,
+            "",
+            &local_out,
+            Duration::from_secs(5),
+        )
+        .await
+        .expect("local nhash should materialize with zero Blossom servers");
+        assert_eq!(materialized.size, 10);
+        assert_eq!(std::fs::read(&local_out).unwrap(), b"local-only");
+
+        // Missing nhash fails cleanly without hitting public Blossom defaults.
+        let missing_nhash = nhash_encode_full(&NHashData {
+            hash: [0x5a; 32],
+            decrypt_key: None,
+        })
+        .unwrap();
+        let out = dir.path().join("missing.bin");
+        let err = materialize_remote_link_file(
+            dir.path(),
+            &missing_nhash,
+            "",
+            &out,
+            Duration::from_secs(5),
+        )
+        .await
+        .expect_err("missing nhash should fail locally with zero Blossom servers");
+        assert!(
+            err.to_string().contains("could not be downloaded"),
+            "unexpected error for missing nhash: {err:#}"
+        );
     }
 }

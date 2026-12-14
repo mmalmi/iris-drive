@@ -2544,9 +2544,9 @@ dependencies = [
 
 [[package]]
 name = "hashtree-core"
-version = "0.3.7"
+version = "0.3.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0ba5dff56eec9c5b258d9734f1b1dabb30bf2b19da785deed728aa6a58807cd4"
+checksum = "875bf048a8933983c360a0e959ba61adb4758dac919b384b6cf518d1d7b6d3c4"
 dependencies = [
  "aes-gcm 0.11.1",
  "async-trait",
@@ -2593,9 +2593,9 @@ dependencies = [
 
 [[package]]
 name = "hashtree-fips-transport"
-version = "0.5.8"
+version = "0.5.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ebb52098b710831b0750aac2c436f2ce324dab289117df72b38ecf0b77b2ae70"
+checksum = "9e312b3686e00096580b8c35ed372d023dbe228d1e7b137e82d2ae1e9c40d56d"
 dependencies = [
  "async-trait",
  "hashtree-core",
