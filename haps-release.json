@@ -11,7 +11,14 @@
       "commands": {
         "iris-drive": "Iris Drive.app/Contents/MacOS/Iris Drive"
       },
-      "app": "Iris Drive.app"
+      "app": "Iris Drive.app",
+      "installer_assets": [
+        {
+          "asset": "iris-drive-{tag}-macos-arm64.dmg",
+          "kind": "archive",
+          "optional": true
+        }
+      ]
     },
     {
       "name": "iris-drive",
@@ -25,7 +32,19 @@
         "name": "Iris Drive",
         "command": "iris-drive",
         "icon": "usr/share/icons/hicolor/scalable/apps/iris-drive.svg"
-      }
+      },
+      "installer_assets": [
+        {
+          "asset": "iris-drive-{tag}-linux-x64.AppImage",
+          "kind": "appimage",
+          "optional": true
+        },
+        {
+          "asset": "iris-drive-{tag}-linux-x64.deb",
+          "kind": "deb",
+          "optional": true
+        }
+      ]
     },
     {
       "name": "iris-drive",
@@ -42,7 +61,14 @@
         "uri_schemes": [
           "iris-drive"
         ]
-      }
+      },
+      "installer_assets": [
+        {
+          "asset": "iris-drive-{tag}-windows-x64-setup.exe",
+          "kind": "nsis",
+          "optional": true
+        }
+      ]
     },
     {
       "name": "idrive",

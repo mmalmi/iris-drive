@@ -6,7 +6,8 @@ use anyhow::{Context, Result, anyhow};
 use iris_drive_core::config::AppConfig;
 use iris_drive_core::updater::{
     ProductUpdateConfig, ProductUpdateMode, ProductUpdateResult, check_product_update,
-    create_update_workspace, download_product_update, product_update_config,
+    create_update_workspace, download_product_update, is_haps_managed_install,
+    product_update_config,
 };
 
 use super::{UpdateArgs, config_path_in};
@@ -28,6 +29,12 @@ pub(crate) fn cmd_update(config_dir: &Path, args: UpdateArgs) -> Result<()> {
 }
 
 async fn run_update(update_config: ProductUpdateConfig, args: UpdateArgs) -> Result<()> {
+    if !args.check && !args.download_only && !args.app && args.path.is_none() && is_haps_managed_install() {
+        anyhow::bail!(
+            "This idrive binary is managed by Haps; run `haps update idrive` instead of self-updating in place."
+        );
+    }
+
     let mode = if args.app {
         ProductUpdateMode::App
     } else {

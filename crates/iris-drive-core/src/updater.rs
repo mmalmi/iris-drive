@@ -4,15 +4,16 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 pub use hashtree_updater::{
     DownloadCallback, DownloadEvent, ProductUpdateMode, ProductUpdateResult, SECURE_SOURCE_NAME,
-    UpdateAsset, UpdateAutoCheckPolicy, UpdateManifest,
+    UpdateAsset, UpdateAutoCheckPolicy, UpdateManifest, is_haps_managed_executable,
+    is_haps_managed_install,
 };
 use hashtree_updater::{
     DownloadOptions, HashtreeUpdater, ProductAssetPolicy, ProductUpdateSelection,
     PubsubRootResolver, SecurePubsubBlossomConfig, UpdateEventCache, UpdateRef, UpdateStore,
     build_secure_pubsub_store_updater, build_update_store, current_archive_target, dedupe_nonempty,
     env_csv, platform_app_asset_suffixes, preferred_product_asset, product_result_from_selection,
-    select_product_update, selected_download_path, update_ref_from_override,
-    write_downloaded_asset,
+    select_product_update_unified, select_product_update_with_fallback, selected_download_path,
+    update_ref_from_override, write_downloaded_asset,
 };
 
 use crate::config::{AppConfig, DEFAULT_BLOSSOM_SERVERS};
@@ -24,6 +25,10 @@ pub(crate) mod pubsub;
 use crate::paths::config_path_in;
 use crate::update_announcement::{load_update_event_cache, persist_update_event_cache};
 
+pub const HAPS_APP_UPDATE_REF: &str =
+    "haps://npub1xdhnr9mrv47kkrn95k6cwecearydeh8e895990n3acntwvmgk2dsdeeycm/iris-drive";
+pub const HAPS_CLI_UPDATE_REF: &str =
+    "haps://npub1xdhnr9mrv47kkrn95k6cwecearydeh8e895990n3acntwvmgk2dsdeeycm/idrive";
 pub const HTREE_UPDATE_REF: &str = "htree://npub1xdhnr9mrv47kkrn95k6cwecearydeh8e895990n3acntwvmgk2dsdeeycm/releases%2Firis-drive/latest";
 
 const UPDATE_CONNECT_TIMEOUT_SECS: u64 = 4;
@@ -239,24 +244,59 @@ async fn secure_selection(
     mode: ProductUpdateMode,
     config: ProductUpdateConfig,
 ) -> Result<PeerUpdateSelection> {
-    let reference = product_update_reference(config.update_ref.as_deref())?;
-    let updater = build_secure_updater(&config, &reference).await?;
-    let key = reference.resolver_key();
+    let explicit_override = explicit_update_override(config.update_ref.as_deref())?;
+    let fallback_ref = UpdateRef::parse(HTREE_UPDATE_REF)?;
+    let primary_ref = match explicit_override.clone() {
+        Some(reference) => reference,
+        None => UpdateRef::parse(match mode {
+            ProductUpdateMode::App => HAPS_APP_UPDATE_REF,
+            ProductUpdateMode::Cli => HAPS_CLI_UPDATE_REF,
+        })?,
+    };
+    let updater = build_secure_updater(&config, &primary_ref, &fallback_ref).await?;
     let resolver = updater.resolver().clone();
-    let selection = select_product_update(
-        updater,
-        reference.clone(),
-        current_version,
-        mode,
-        &asset_policy(),
-    )
-    .await;
-    if let Some(directory) = config.config_dir.as_deref()
-        && let Some(event) = resolver.latest_event(&key).await?
-    {
-        let mut cache = UpdateEventCache::new(&reference)?;
-        cache.ingest_event(event)?;
-        persist_update_event_cache(directory, &cache).map_err(anyhow::Error::msg)?;
+    let selection = if let Some(reference) = explicit_override.clone() {
+        select_product_update_unified(
+            updater,
+            reference,
+            current_version,
+            mode,
+            &asset_policy(),
+        )
+        .await
+    } else {
+        select_product_update_with_fallback(
+            updater,
+            primary_ref.clone(),
+            fallback_ref.clone(),
+            current_version,
+            mode,
+            &asset_policy(),
+        )
+        .await
+    };
+    if let Some(directory) = config.config_dir.as_deref() {
+        // Persist rollback watermark for the observed primary (or legacy) ref.
+        let watermark_ref = if explicit_override.is_some() {
+            &primary_ref
+        } else if resolver
+            .latest_event(&fallback_ref.resolver_key())
+            .await?
+            .is_some()
+            && resolver
+                .latest_event(&primary_ref.resolver_key())
+                .await?
+                .is_none()
+        {
+            &fallback_ref
+        } else {
+            &primary_ref
+        };
+        if let Some(event) = resolver.latest_event(&watermark_ref.resolver_key()).await? {
+            let mut cache = UpdateEventCache::new(watermark_ref)?;
+            cache.ingest_event(event)?;
+            persist_update_event_cache(directory, &cache).map_err(anyhow::Error::msg)?;
+        }
     }
     selection.with_context(|| {
         format!(
@@ -264,6 +304,19 @@ async fn secure_selection(
             asset_policy().noun(mode)
         )
     })
+}
+
+fn explicit_update_override(override_ref: Option<&str>) -> Result<Option<UpdateRef>> {
+    let env_ref = std::env::var("IRIS_DRIVE_UPDATE_HTREE_REF")
+        .ok()
+        .filter(|value| !value.trim().is_empty());
+    let raw = override_ref
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .or(env_ref.as_deref());
+    raw.map(UpdateRef::parse)
+        .transpose()
+        .map_err(Into::into)
 }
 
 pub(crate) fn product_update_reference(override_ref: Option<&str>) -> Result<UpdateRef> {
@@ -277,7 +330,8 @@ pub(crate) fn product_update_reference(override_ref: Option<&str>) -> Result<Upd
 
 async fn build_secure_updater(
     config: &ProductUpdateConfig,
-    reference: &UpdateRef,
+    primary_ref: &UpdateRef,
+    fallback_ref: &UpdateRef,
 ) -> Result<PeerUpdateUpdater> {
     let provider = tokio::time::timeout(
         Duration::from_secs(UPDATE_CONNECT_TIMEOUT_SECS),
@@ -311,9 +365,12 @@ async fn build_secure_updater(
         Duration::from_secs(UPDATE_MANIFEST_TIMEOUT_SECS),
     );
     if let Some(directory) = config.config_dir.as_deref() {
-        let cache = load_update_event_cache(directory, reference).map_err(anyhow::Error::msg)?;
-        for event in cache.resolver_events() {
-            updater.resolver().ingest_event(event).await?;
+        for reference in [primary_ref, fallback_ref] {
+            if let Ok(cache) = load_update_event_cache(directory, reference) {
+                for event in cache.resolver_events() {
+                    let _ = updater.resolver().ingest_event(event).await;
+                }
+            }
         }
     }
     Ok(updater)
