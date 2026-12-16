@@ -5,9 +5,9 @@ use std::process::Command;
 use anyhow::{Context, Result, anyhow};
 use iris_drive_core::config::AppConfig;
 use iris_drive_core::updater::{
-    ProductUpdateConfig, ProductUpdateMode, ProductUpdateResult, check_product_update,
-    create_update_workspace, download_product_update, is_haps_managed_install,
-    product_update_config,
+    ProductUpdateConfig, ProductUpdateMode, ProductUpdateResult, apply_haps_managed_update,
+    check_product_update, create_update_workspace, current_haps_install, download_product_update,
+    is_haps_managed_install, product_update_config,
 };
 
 use super::{UpdateArgs, config_path_in};
@@ -29,12 +29,6 @@ pub(crate) fn cmd_update(config_dir: &Path, args: UpdateArgs) -> Result<()> {
 }
 
 async fn run_update(update_config: ProductUpdateConfig, args: UpdateArgs) -> Result<()> {
-    if !args.check && !args.download_only && !args.app && args.path.is_none() && is_haps_managed_install() {
-        anyhow::bail!(
-            "This idrive binary is managed by Haps; run `haps update idrive` instead of self-updating in place."
-        );
-    }
-
     let mode = if args.app {
         ProductUpdateMode::App
     } else {
@@ -52,6 +46,36 @@ async fn run_update(update_config: ProductUpdateConfig, args: UpdateArgs) -> Res
     if !check.available && !args.force {
         print_up_to_date(&check, args.json)?;
         return Ok(());
+    }
+
+    if !args.download_only && !args.app && args.path.is_none() {
+        if current_haps_install().is_some() {
+            let applied =
+                apply_haps_managed_update(None).context("applying Haps-managed idrive update")?;
+            let installed_path = applied
+                .command_path(Some("idrive"))
+                .unwrap_or(&applied.install_dir)
+                .to_path_buf();
+            if args.json {
+                let mut result = check;
+                result.tag = applied.tag;
+                result.latest_version = applied.version;
+                result.path = Some(installed_path.display().to_string());
+                print_update_json(&result)?;
+            } else {
+                println!(
+                    "updated idrive via Haps at {} from {PRODUCT_VERSION} to {}",
+                    installed_path.display(),
+                    applied.tag
+                );
+            }
+            return Ok(());
+        }
+        if is_haps_managed_install() {
+            anyhow::bail!(
+                "This idrive binary is managed by Haps; run `haps update idrive` instead of self-updating in place."
+            );
+        }
     }
 
     let temp_dir = create_update_workspace(None)?;

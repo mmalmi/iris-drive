@@ -8,8 +8,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use iris_drive_core::updater::{
-    DownloadCallback, DownloadEvent, ProductUpdateConfig, VerifiedAppDownload, VerifiedAppRelease,
-    download_verified_app_update_blocking, product_update_config_for_dir,
+    DownloadCallback, DownloadEvent, ProductUpdateConfig, ProductUpdateMode, VerifiedAppDownload,
+    VerifiedAppRelease, apply_haps_managed_update, check_product_update_blocking,
+    current_haps_install, detect_haps_install, download_verified_app_update_blocking,
+    product_update_config_for_dir,
 };
 
 use super::flow::{
@@ -28,6 +30,46 @@ impl UpdateBackend for SystemBackend {
         request: &UpdateRequest,
         progress: ProgressSink,
     ) -> Result<DownloadResult, StepError> {
+        let config = request
+            .data_dir_path()
+            .map_or_else(ProductUpdateConfig::default, |dir| {
+                product_update_config_for_dir(&dir)
+            });
+        if current_haps_install().is_some() {
+            let check = check_product_update_blocking(
+                request.resolved_current_version(),
+                ProductUpdateMode::App,
+                config,
+            )
+            .map_err(|error| StepError::new(UpdateFailure::NotFound, format!("{error:#}")))?;
+            if !check.available {
+                return Ok(DownloadResult::UpToDate { tag: check.tag });
+            }
+            progress(Progress::Found {
+                tag: check.tag.clone(),
+            });
+            let applied = apply_haps_managed_update(None).map_err(|error| {
+                StepError::new(UpdateFailure::InstallFailed, format!("{error:#}"))
+            })?;
+            let launch_target = applied
+                .app_path
+                .clone()
+                .or_else(|| {
+                    applied
+                        .command_path(Some("iris-drive"))
+                        .map(Path::to_path_buf)
+                })
+                .ok_or_else(|| {
+                    StepError::new(
+                        UpdateFailure::InstallFailed,
+                        "Haps update succeeded but reported no launchable app path",
+                    )
+                })?;
+            return Ok(DownloadResult::Downloaded {
+                tag: check.tag,
+                path: launch_target,
+            });
+        }
         let found = Arc::new(AtomicBool::new(false));
         let on_found = {
             let found = Arc::clone(&found);
@@ -57,11 +99,6 @@ impl UpdateBackend for SystemBackend {
                 total: size,
             });
         });
-        let config = request
-            .data_dir_path()
-            .map_or_else(ProductUpdateConfig::default, |dir| {
-                product_update_config_for_dir(&dir)
-            });
         let download_dir = download_dir();
         match download_verified_app_update_blocking(
             request.resolved_current_version(),
@@ -89,6 +126,9 @@ impl UpdateBackend for SystemBackend {
     }
 
     fn verify(&self, download: &Path, _tag: &str) -> Result<PathBuf, StepError> {
+        if current_haps_install().is_some() && detect_haps_install(download).is_some() {
+            return platform::verify_haps_target(download);
+        }
         platform::verify(download)
     }
 
@@ -98,6 +138,9 @@ impl UpdateBackend for SystemBackend {
         _tag: &str,
         request: &UpdateRequest,
     ) -> Result<InstallOutcome, StepError> {
+        if current_haps_install().is_some() && detect_haps_install(verified).is_some() {
+            return platform::relaunch_haps_target(verified, request);
+        }
         platform::install(verified, request)
     }
 
@@ -276,6 +319,40 @@ fi
 echo "iris-drive updater: opening updated app"
 [ -n "${IRIS_DRIVE_UPDATE_SKIP_OPEN:-}" ] || /usr/bin/open "$current_app"
 "#;
+
+    pub fn verify_haps_target(app: &Path) -> Result<PathBuf, StepError> {
+        validate_macos_app(app, current_app_bundle().as_deref())?;
+        Ok(app.to_path_buf())
+    }
+
+    pub fn relaunch_haps_target(
+        new_app: &Path,
+        request: &UpdateRequest,
+    ) -> Result<InstallOutcome, StepError> {
+        let previous_team = current_app_bundle()
+            .as_deref()
+            .and_then(team_identifier)
+            .unwrap_or_default();
+        let config_dir = request
+            .data_dir_path()
+            .map(|dir| dir.display().to_string())
+            .unwrap_or_default();
+        let log_path = std::env::temp_dir().join("iris-drive-install-update.log");
+        Command::new("/bin/sh")
+            .args(["-c", RELAUNCH_SCRIPT, "iris-drive-relaunch-update"])
+            .arg(new_app)
+            .arg(std::process::id().to_string())
+            .arg(&config_dir)
+            .arg(&log_path)
+            .arg(&previous_team)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .process_group(0)
+            .spawn()
+            .map_err(|error| install_failed(format!("Could not start the relauncher: {error}")))?;
+        Ok(InstallOutcome::Restart)
+    }
 
     pub fn verify(download: &Path) -> Result<PathBuf, StepError> {
         let name = file_name(download);
@@ -678,6 +755,63 @@ Start-Process -FilePath $App
 exit $installer.ExitCode
 ";
 
+    const RELAUNCH_HAPS_SCRIPT: &str = r"param([int]$AppPid, [string]$App)
+$deadline = (Get-Date).AddSeconds(60)
+while (Get-Process -Id $AppPid -ErrorAction SilentlyContinue) {
+  if ((Get-Date) -gt $deadline) { exit 1 }
+  Start-Sleep -Milliseconds 200
+}
+Start-Process -FilePath $App
+";
+
+    pub fn verify_haps_target(app: &Path) -> Result<PathBuf, StepError> {
+        if !app.is_file() {
+            return Err(damaged(format!(
+                "Updated Haps executable is missing at {}",
+                app.display()
+            )));
+        }
+        Ok(app.to_path_buf())
+    }
+
+    pub fn relaunch_haps_target(
+        new_app: &Path,
+        _request: &UpdateRequest,
+    ) -> Result<InstallOutcome, StepError> {
+        if !env_is_truthy("IRIS_DRIVE_UPDATE_SKIP_OPEN") {
+            let script = std::env::temp_dir().join(format!(
+                "iris-drive-haps-relaunch-{}.ps1",
+                std::process::id()
+            ));
+            fs::write(&script, RELAUNCH_HAPS_SCRIPT)
+                .map_err(|error| install_failed(error.to_string()))?;
+            Command::new("powershell.exe")
+                .args([
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-WindowStyle",
+                    "Hidden",
+                    "-File",
+                ])
+                .arg(&script)
+                .arg("-AppPid")
+                .arg(std::process::id().to_string())
+                .arg("-App")
+                .arg(new_app)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP)
+                .spawn()
+                .map_err(|error| {
+                    install_failed(format!("Could not start the relauncher: {error}"))
+                })?;
+        }
+        Ok(InstallOutcome::Restart)
+    }
+
     pub fn verify(download: &Path) -> Result<PathBuf, StepError> {
         let name = file_name(download);
         if !name.to_ascii_lowercase().ends_with(".exe") {
@@ -757,6 +891,41 @@ pub(super) mod platform {
             .and_then(OsStr::to_str)
             .unwrap_or_default()
             .to_ascii_lowercase()
+    }
+
+    pub fn verify_haps_target(app: &Path) -> Result<PathBuf, StepError> {
+        if !app.is_file() {
+            return Err(damaged(format!(
+                "Updated Haps executable is missing at {}",
+                app.display()
+            )));
+        }
+        Ok(app.to_path_buf())
+    }
+
+    pub fn relaunch_haps_target(
+        new_app: &Path,
+        _request: &UpdateRequest,
+    ) -> Result<InstallOutcome, StepError> {
+        use std::os::unix::process::CommandExt;
+        const SCRIPT: &str = r#"pid="$1"; app="$2"
+tries=0
+while kill -0 "$pid" 2>/dev/null && [ "$tries" -lt 600 ]; do
+  sleep 0.1
+  tries=$((tries + 1))
+done
+[ -n "${IRIS_DRIVE_UPDATE_SKIP_OPEN:-}" ] || exec "$app""#;
+        std::process::Command::new("/bin/sh")
+            .args(["-c", SCRIPT, "iris-drive-haps-relaunch"])
+            .arg(std::process::id().to_string())
+            .arg(new_app)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .process_group(0)
+            .spawn()
+            .map_err(|error| install_failed(format!("Could not start the relauncher: {error}")))?;
+        Ok(InstallOutcome::Restart)
     }
 
     pub fn verify(download: &Path) -> Result<PathBuf, StepError> {

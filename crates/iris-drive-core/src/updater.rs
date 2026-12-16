@@ -3,9 +3,10 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 pub use hashtree_updater::{
-    DownloadCallback, DownloadEvent, ProductUpdateMode, ProductUpdateResult, SECURE_SOURCE_NAME,
-    UpdateAsset, UpdateAutoCheckPolicy, UpdateManifest, is_haps_managed_executable,
-    is_haps_managed_install,
+    DownloadCallback, DownloadEvent, HapsInstallInfo, HapsManagedUpdateResult, ProductUpdateMode,
+    ProductUpdateResult, SECURE_SOURCE_NAME, UpdateAsset, UpdateAutoCheckPolicy, UpdateManifest,
+    apply_haps_managed_update, current_haps_install, detect_haps_install, haps_release_event_id,
+    is_haps_managed_executable, is_haps_managed_install,
 };
 use hashtree_updater::{
     DownloadOptions, HashtreeUpdater, ProductAssetPolicy, ProductUpdateSelection,
