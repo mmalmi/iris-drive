@@ -152,6 +152,25 @@ export interface UiStorageBuckets {
   error: string;
 }
 
+export interface UiPaidCacheStatus {
+  enabled: boolean;
+  active: boolean;
+  max_disk_gb: number;
+  ciphertext_only: boolean;
+  forward: boolean;
+  paying_only: boolean;
+  cashu_mints: string[];
+  tariff_msat_per_mb: number;
+  peer_credit_sell_sat: number;
+  cashu_helper_available: boolean;
+  cached_hashes: number;
+  cached_bytes: number;
+  paid_hits: number;
+  earned_msat: number;
+  warning: string;
+  error: string;
+}
+
 export interface UiStorageLeasePlan {
   server_url: string;
   provider_id: string;
@@ -263,6 +282,7 @@ export interface UiState {
   friend_backups: UiFriendBackups;
   storage_leases?: UiStorageLeases;
   storage_buckets?: UiStorageBuckets;
+  paid_cache?: UiPaidCacheStatus;
   paths: { data_dir: string; config_path: string; blocks_dir: string };
   sync: { running: boolean; status: string; status_label: string };
   fips: UiFipsStatus;

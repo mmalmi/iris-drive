@@ -269,6 +269,7 @@ fn action_requires_daemon_restart(action: &NativeAppAction) -> bool {
             | NativeAppAction::SetCacheBucketSize { .. }
             | NativeAppAction::UpsertStorageBucket { .. }
             | NativeAppAction::RemoveStorageBucket { .. }
+            | NativeAppAction::SetPaidCacheConfig { .. }
     )
 }
 

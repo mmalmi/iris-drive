@@ -148,6 +148,16 @@ pub enum NativeAppAction {
     RemoveStorageBucket {
         name: String,
     },
+    SetPaidCacheConfig {
+        enabled: bool,
+        max_disk_gb: u64,
+        ciphertext_only: bool,
+        forward: bool,
+        paying_only: bool,
+        cashu_mints: Vec<String>,
+        tariff_msat_per_mb: u64,
+        peer_credit_sell_sat: u64,
+    },
     StartSync,
     StopSync,
     SyncApprovalAcks,

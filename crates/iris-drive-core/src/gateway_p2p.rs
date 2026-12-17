@@ -219,6 +219,9 @@ pub struct GatewayP2pConfig {
     /// peer credit). Absent by default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paid_retrieval: Option<toml::Table>,
+    /// Opt-in "Earn with spare storage" paid-demand cache configuration.
+    #[serde(default)]
+    pub paid_cache: crate::paid_cache::PaidCacheConfig,
 }
 
 impl Default for GatewayP2pConfig {
@@ -250,6 +253,7 @@ impl GatewayP2pConfig {
             allowed_write_npubs: Vec::new(),
             background_budget: GatewayPeerBudgetConfig::default_for_os(os),
             paid_retrieval: None,
+            paid_cache: crate::paid_cache::PaidCacheConfig::default(),
         }
     }
 
@@ -295,6 +299,7 @@ impl GatewayP2pConfig {
         }
         self.static_peers.retain(|peer| !peer.npub.is_empty());
         self.allowed_write_npubs = dedupe_trimmed(&self.allowed_write_npubs);
+        self.paid_cache.normalize();
     }
 
     pub fn validate(&self) -> Result<()> {
@@ -344,13 +349,17 @@ impl GatewayP2pConfig {
         if let Some(table) = self.paid_retrieval.as_ref() {
             for key in table.keys() {
                 ensure!(
-                    matches!(key.as_str(), "credit" | "provider" | "client"),
-                    "unsupported paid_retrieval section `{key}` (expected credit, provider, or client)"
+                    matches!(
+                        key.as_str(),
+                        "credit" | "provider" | "client" | "cache_ciphertext_only"
+                    ),
+                    "unsupported paid_retrieval section `{key}` (expected credit, provider, client, or cache_ciphertext_only)"
                 );
             }
             let _ = serde_json::to_value(table)
                 .context("encoding paid_retrieval settings for embedded gateway")?;
         }
+        self.paid_cache.validate()?;
         self.background_budget.validate()?;
         Ok(())
     }

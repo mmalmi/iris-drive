@@ -1,6 +1,7 @@
 <script lang="ts">
   import { formatBytes } from '../lib/format';
   import type { DaemonRuntimeStatus, UiState } from '../lib/types';
+  import PaidCacheCard from './PaidCacheCard.svelte';
   import StorageBucketsCard from './StorageBucketsCard.svelte';
 
   let {
@@ -120,6 +121,8 @@
 </div>
 
 <StorageBucketsCard buckets={ui.storage_buckets} {busy} {onAction} />
+
+<PaidCacheCard paidCache={ui.paid_cache} {busy} {onAction} />
 
 <div class="card">
   <div class="card-header">

@@ -2162,9 +2162,9 @@ dependencies = [
 
 [[package]]
 name = "git-remote-htree"
-version = "0.4.21"
+version = "0.4.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3deb3e73174aca83ad00dad46cf46ca8839a789032dc92f725478152f1719a36"
+checksum = "5cfcf6a077584bc8c422c6f501276111f9c9954fe1c7a3ab4bb82f95d8fdcf00"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2197,6 +2197,7 @@ dependencies = [
  "tokio-tungstenite 0.26.2",
  "tracing",
  "tracing-subscriber",
+ "zeroize",
 ]
 
 [[package]]
@@ -2429,9 +2430,9 @@ dependencies = [
 
 [[package]]
 name = "hashtree-bittorrent"
-version = "0.2.8"
+version = "0.2.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "059aab391e357c340d6d56dc4696517270ad29977d40ae24c5a7fbdea4efb4a8"
+checksum = "9d12d4faa9fd90ac6ebad01f2907deb9017d13aca64213f25ab597b8a4f7ee99"
 dependencies = [
  "async-trait",
  "futures",
@@ -2451,9 +2452,9 @@ dependencies = [
 
 [[package]]
 name = "hashtree-blossom"
-version = "0.3.9"
+version = "0.3.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7bcb3f8405eb07991197e7b14406f14bc8cc0da3c05fbfbd11bfe103a85cd62d"
+checksum = "c332ec2f8b8926d32c11aee06b97dbf5bcf2f5a06ddf4bf63858cb56c292cb7d"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2490,9 +2491,9 @@ dependencies = [
 
 [[package]]
 name = "hashtree-cli"
-version = "0.5.30"
+version = "0.5.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1f1dd7fd4988badcb4c60ade003f260d2963e2ef9f11d432be4d46730b73e153"
+checksum = "471cdb773bf6975fb37fef9b32b23beacb2a1701f139f7543f217797dc8c8c68"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2542,6 +2543,7 @@ dependencies = [
  "rand 0.8.8",
  "reqwest",
  "rmp-serde",
+ "rpassword",
  "rusqlite",
  "rustls",
  "secp256k1 0.29.1",
@@ -2560,13 +2562,14 @@ dependencies = [
  "tracing-subscriber",
  "uuid",
  "webpki-roots 1.0.10",
+ "zeroize",
 ]
 
 [[package]]
 name = "hashtree-client"
-version = "0.2.13"
+version = "0.2.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "368037bdff7d4d0a00ffe540723b518abe27cb7294968cc4a7bf71ffca54560b"
+checksum = "f6e8b103d258bf9abd7927649d46c1f653abbb7ca0bde25151aafcded00dc234"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2601,9 +2604,9 @@ dependencies = [
 
 [[package]]
 name = "hashtree-config"
-version = "0.2.88"
+version = "0.2.89"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "44dffd18370a25036e6c016e83198aa93aa0324ac6904cb150a1201b35f8088b"
+checksum = "cadf26341c5e15849debbc62ee4062b088908efc7efe8f85a04e759db88ec00a"
 dependencies = [
  "anyhow",
  "dirs",
@@ -2634,9 +2637,9 @@ dependencies = [
 
 [[package]]
 name = "hashtree-embedded"
-version = "0.4.23"
+version = "0.4.25"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "02049a9eff0311cb00d9d584c0c7584e8a4d21aa0eeeeaa1e272e226c3768035"
+checksum = "bf146e27b150ccbac70145ccef3d6d512deac79b3e555799fb0092aa8484b3b0"
 dependencies = [
  "anyhow",
  "hashtree-cli",
@@ -2662,9 +2665,9 @@ dependencies = [
 
 [[package]]
 name = "hashtree-fips-transport"
-version = "0.5.12"
+version = "0.5.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eeccda864934ab5abbd45622c0238ef8784a2d871042bb1bea651093c949e1e6"
+checksum = "127ced1d0886a58578f1cbc1f362201ed43558341a84fbba6f8f5ed4b0c1ba22"
 dependencies = [
  "async-trait",
  "hashtree-core",
@@ -2679,9 +2682,9 @@ dependencies = [
 
 [[package]]
 name = "hashtree-fs"
-version = "0.3.12"
+version = "0.3.13"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "54b0c3d557a0fbc31546037bf5902876464a3bfc402e6e67285867d03725659e"
+checksum = "0f2316d9f1de2bda65ed5233be41dc31c1e4c49859a22d69dd9d18d3684b3c09"
 dependencies = [
  "async-trait",
  "hashtree-core",
@@ -2759,9 +2762,9 @@ dependencies = [
 
 [[package]]
 name = "hashtree-lmdb"
-version = "0.3.11"
+version = "0.3.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c78cb6c399275233ab9c1a5a1fd331281d895682bdaceecf9c1f0d30e3853e32"
+checksum = "0a85ca624537dee62ba9e685a808d1f6c0dce4ed563cecf16590e7cf8724ec84"
 dependencies = [
  "async-trait",
  "hashtree-core",
@@ -2788,9 +2791,9 @@ dependencies = [
 
 [[package]]
 name = "hashtree-network"
-version = "0.4.7"
+version = "0.4.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6703a076f73d39140554d2fbbe3978ca17f10cb24880b6f8443ea61e169ccd85"
+checksum = "71b799f77a06305b2893ce00e3db41856c7c365bccf0692740f8fa4a460a89c4"
 dependencies = [
  "async-trait",
  "futures",
@@ -2850,9 +2853,9 @@ dependencies = [
 
 [[package]]
 name = "hashtree-nvpn-exit"
-version = "0.1.0"
+version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1fd20a97a0dc50ca218a2921c613f1baaf1a5de8faf24940c157f765a0355b89"
+checksum = "2d750fe50e036cf0563bf37b87c2754fe94c1a431a24ee6b3c4f2219020d34ae"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2879,9 +2882,9 @@ dependencies = [
 
 [[package]]
 name = "hashtree-paid-retrieval"
-version = "0.1.9"
+version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2c8443dccb2fcfb2fccb39843b4bd488f2ad9ae09608414cbfb6c82faac0fc97"
+checksum = "54d915dacbc1f6ffa9a1bf8c36f6d10f356e9a0b2eaf1e09af7253a20e08fc8a"
 dependencies = [
  "async-trait",
  "cashu-service",
@@ -2931,9 +2934,9 @@ dependencies = [
 
 [[package]]
 name = "hashtree-resolver"
-version = "0.3.7"
+version = "0.3.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a97af6c113282bebdce8f4ff6c9c90e8ef615cffbddca1ac1f8765c6f0328afc"
+checksum = "3d6ad1b33de1edba1af9a05e7f4e1a150fd24c71f5c7571725c0aebdb10957ab"
 dependencies = [
  "async-trait",
  "hashtree-core",
@@ -2948,9 +2951,9 @@ dependencies = [
 
 [[package]]
 name = "hashtree-updater"
-version = "0.3.13"
+version = "0.3.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e572124d933ff7ed6fd29050d6688a29e7bd1e3b5d82b19ce77ba0c27fcc3035"
+checksum = "f483e132747a83fc48d1c6cf42cad9399f231af8f6c9da8e020593e131fa7092"
 dependencies = [
  "async-trait",
  "flate2",
@@ -5746,6 +5749,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "rpassword"
+version = "7.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1fa2c5d9304b618df61ff17f3d3485c6e1854a3d94902a49abbb8d43dfbe0464"
+dependencies = [
+ "libc",
+ "rtoolbox",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "rtcp"
 version = "0.17.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5772,6 +5786,16 @@ dependencies = [
  "nix 0.30.1",
  "thiserror 1.0.69",
  "tokio",
+]
+
+[[package]]
+name = "rtoolbox"
+version = "0.0.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9a1efe12a1469752d0e6ff5ebec0b6ef4924cc5c4c71046b0ec730040535819d"
+dependencies = [
+ "libc",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

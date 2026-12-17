@@ -3,6 +3,9 @@
 
 use std::path::Path;
 
+use iris_drive_core::paid_cache::{
+    PaidCacheConfig, paid_cache_overview, save_paid_cache_config,
+};
 use iris_drive_core::storage_buckets::{
     CustomStorageBucket, StorageBucketRole, StorageReadScope, remove_custom_bucket,
     set_cache_bucket_size, storage_buckets_overview, upsert_custom_bucket,
@@ -10,7 +13,7 @@ use iris_drive_core::storage_buckets::{
 
 use super::NativeAppRuntime;
 use crate::actions::NativeAppAction;
-use crate::state::{UiStorageBucket, UiStorageBuckets};
+use crate::state::{UiPaidCacheStatus, UiStorageBucket, UiStorageBuckets};
 
 impl NativeAppRuntime {
     pub(super) fn handle_storage_action(&mut self, action: NativeAppAction) {
@@ -80,6 +83,31 @@ impl NativeAppRuntime {
                     self.state.error = format!("removing storage bucket: {error:#}");
                 }
             }
+            NativeAppAction::SetPaidCacheConfig {
+                enabled,
+                max_disk_gb,
+                ciphertext_only,
+                forward,
+                paying_only,
+                cashu_mints,
+                tariff_msat_per_mb,
+                peer_credit_sell_sat,
+            } => {
+                let next = PaidCacheConfig {
+                    enabled,
+                    max_disk_gb,
+                    ciphertext_only,
+                    forward,
+                    paying_only,
+                    cashu_mints,
+                    tariff_msat_per_mb,
+                    peer_credit_sell_sat: (peer_credit_sell_sat > 0)
+                        .then_some(peer_credit_sell_sat),
+                };
+                if let Err(error) = save_paid_cache_config(Path::new(&self.data_dir), next) {
+                    self.state.error = format!("updating paid cache settings: {error:#}");
+                }
+            }
             _ => {}
         }
     }
@@ -118,6 +146,37 @@ pub(super) fn storage_buckets_ui(config_dir: &Path, visible_drive_bytes: u64) ->
         Err(error) => UiStorageBuckets {
             error: format!("loading storage buckets: {error:#}"),
             ..UiStorageBuckets::default()
+        },
+    }
+}
+
+#[cfg_attr(
+    all(not(test), any(target_os = "ios", target_os = "android")),
+    allow(dead_code)
+)]
+pub(super) fn paid_cache_ui(config_dir: &Path) -> UiPaidCacheStatus {
+    match paid_cache_overview(config_dir) {
+        Ok(overview) => UiPaidCacheStatus {
+            enabled: overview.config.enabled,
+            active: overview.active,
+            max_disk_gb: overview.config.max_disk_gb,
+            ciphertext_only: overview.config.ciphertext_only,
+            forward: overview.config.forward,
+            paying_only: overview.config.paying_only,
+            cashu_mints: overview.config.cashu_mints,
+            tariff_msat_per_mb: overview.config.tariff_msat_per_mb,
+            peer_credit_sell_sat: overview.config.peer_credit_sell_sat.unwrap_or(0),
+            cashu_helper_available: overview.cashu_helper_available,
+            cached_hashes: overview.stats.cached_hashes,
+            cached_bytes: overview.stats.cached_bytes,
+            paid_hits: overview.stats.paid_hits,
+            earned_msat: overview.stats.earned_msat,
+            warning: overview.warning.unwrap_or_default(),
+            error: String::new(),
+        },
+        Err(error) => UiPaidCacheStatus {
+            error: format!("loading paid cache settings: {error:#}"),
+            ..UiPaidCacheStatus::default()
         },
     }
 }
@@ -177,5 +236,50 @@ mod tests {
         });
         assert!(removed.error.is_empty(), "{}", removed.error);
         assert_eq!(removed.ui.storage_buckets.buckets.len(), 3);
+    }
+
+    #[test]
+    fn paid_cache_action_persists_settings_and_validates_mints() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = FfiApp::new(dir.path().display().to_string(), "test".to_owned());
+        let created = app.dispatch(NativeAppAction::CreateProfile {
+            app_key_label: "Paid cache test".to_owned(),
+        });
+        assert!(created.error.is_empty(), "{}", created.error);
+        assert!(!created.ui.paid_cache.enabled);
+        assert!(created.ui.paid_cache.ciphertext_only);
+
+        let updated = app.dispatch(NativeAppAction::SetPaidCacheConfig {
+            enabled: true,
+            max_disk_gb: 40,
+            ciphertext_only: true,
+            forward: true,
+            paying_only: false,
+            cashu_mints: vec!["https://mint.minibits.cash/Bitcoin".to_owned()],
+            tariff_msat_per_mb: 150,
+            peer_credit_sell_sat: 1,
+        });
+        assert!(updated.error.is_empty(), "{}", updated.error);
+        assert!(updated.ui.paid_cache.enabled);
+        assert_eq!(updated.ui.paid_cache.max_disk_gb, 40);
+        assert!(updated.ui.paid_cache.ciphertext_only);
+        assert_eq!(
+            updated.ui.paid_cache.cashu_mints,
+            vec!["https://mint.minibits.cash/Bitcoin".to_owned()]
+        );
+        assert_eq!(updated.ui.paid_cache.tariff_msat_per_mb, 150);
+        assert_eq!(updated.ui.paid_cache.peer_credit_sell_sat, 1);
+
+        let invalid = app.dispatch(NativeAppAction::SetPaidCacheConfig {
+            enabled: true,
+            max_disk_gb: 10,
+            ciphertext_only: true,
+            forward: true,
+            paying_only: false,
+            cashu_mints: vec!["ftp://invalid.example".to_owned()],
+            tariff_msat_per_mb: 100,
+            peer_credit_sell_sat: 0,
+        });
+        assert_ne!(invalid.error, "");
     }
 }

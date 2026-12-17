@@ -26,6 +26,7 @@ pub mod fips_status;
 pub mod fips_sync;
 pub mod friend_backup;
 pub mod gateway_p2p;
+pub mod paid_cache;
 pub mod private_trash;
 pub mod profile;
 

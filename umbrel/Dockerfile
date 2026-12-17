@@ -53,6 +53,22 @@ RUN --mount=type=cache,id=iris-drive-umbrel-cargo-registry-${TARGETPLATFORM},tar
     && mkdir -p /out \
     && cp /work/target/release/idrive-web /out/idrive-web
 
+FROM debian:bookworm-slim@sha256:99c0b25c46d0214d5a2091092e7908907dcaecd6a962cde0ac700acee222b6f3 AS cashu-amd64
+ADD --checksum=sha256:888e99b1334fd16fda83a91cc292c1c083c54bd6fbf2d89ca4e7930555f22d28 \
+    https://github.com/mmalmi/hashtree/releases/download/v0.5.31/hashtree-x86_64-unknown-linux-musl.tar.gz /tmp/hashtree.tar.gz
+
+FROM debian:bookworm-slim@sha256:99c0b25c46d0214d5a2091092e7908907dcaecd6a962cde0ac700acee222b6f3 AS cashu-arm64
+ADD --checksum=sha256:d72e5b3207516080ded4e7f8740458ab9da4f14d4afd111728858314c0a9998a \
+    https://github.com/mmalmi/hashtree/releases/download/v0.5.31/hashtree-aarch64-unknown-linux-musl.tar.gz /tmp/hashtree.tar.gz
+
+FROM cashu-${TARGETARCH} AS cashu-bin
+RUN mkdir -p /tmp/unpack /out \
+    && tar -xzf /tmp/hashtree.tar.gz -C /tmp/unpack \
+    && bin="$(find /tmp/unpack -type f -name htree-cashu | head -n 1)" \
+    && test -n "$bin" \
+    && install -m 0755 "$bin" /out/htree-cashu \
+    && rm -rf /tmp/unpack /tmp/hashtree.tar.gz
+
 FROM debian:bookworm-slim@sha256:99c0b25c46d0214d5a2091092e7908907dcaecd6a962cde0ac700acee222b6f3 AS runtime
 LABEL org.opencontainers.image.source="https://github.com/mmalmi/iris-drive" \
       org.opencontainers.image.description="Iris Drive Umbrel app image" \
@@ -67,6 +83,7 @@ RUN --mount=type=bind,from=bookworm-index,target=/snapshot \
 
 COPY --from=rust-builder /out/idrive-web /usr/local/bin/idrive-web
 RUN ln -s /usr/local/bin/idrive-web /usr/local/bin/idrive
+COPY --from=cashu-bin /out/htree-cashu /usr/local/bin/htree-cashu
 COPY --from=web-builder /work/web/control-panel/dist /usr/share/iris-drive/web
 
 ENV HOME=/data/home \

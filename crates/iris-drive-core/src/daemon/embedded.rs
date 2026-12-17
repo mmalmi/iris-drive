@@ -76,18 +76,28 @@ pub(crate) fn embedded_browser_settings_in(config_dir: &Path, config: &AppConfig
     let storage_max_size_gb = crate::storage_buckets::StorageBucketsConfig::load(config_dir)
         .map_or(1, |buckets| buckets.embedded_storage_max_size_gb());
     let gateway_p2p = GatewayP2pConfig::load(config_dir).unwrap_or_default();
-    embedded_browser_settings_with_options(config, storage_max_size_gb, &gateway_p2p)
+    let cashu_ready = crate::paid_cache::cashu_helper_available();
+    let credit_ready = crate::paid_cache::credit_journal_available(config_dir);
+    embedded_browser_settings_with_rails(
+        config,
+        storage_max_size_gb,
+        &gateway_p2p,
+        cashu_ready,
+        credit_ready,
+    )
 }
 
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn embedded_browser_settings(config: &AppConfig) -> Value {
-    embedded_browser_settings_with_options(config, 1, &GatewayP2pConfig::default())
+    embedded_browser_settings_with_rails(config, 1, &GatewayP2pConfig::default(), false, false)
 }
 
-pub(crate) fn embedded_browser_settings_with_options(
+pub(crate) fn embedded_browser_settings_with_rails(
     config: &AppConfig,
     storage_max_size_gb: u64,
     gateway_p2p: &GatewayP2pConfig,
+    cashu_helper_available: bool,
+    credit_journal_available: bool,
 ) -> Value {
     let env_webrtc = optional_bool_env("IRIS_DRIVE_FIPS_ENABLE_WEBRTC");
     let env_lan = optional_bool_env("IRIS_DRIVE_FIPS_ENABLE_LAN_DISCOVERY");
@@ -167,10 +177,17 @@ pub(crate) fn embedded_browser_settings_with_options(
         })
         .collect::<Vec<_>>();
 
+    let effective_storage_max_size_gb = if gateway_p2p.paid_cache.enabled {
+        storage_max_size_gb
+            .max(gateway_p2p.paid_cache.max_disk_gb)
+            .max(1)
+    } else {
+        storage_max_size_gb.max(1)
+    };
     let mut map = Map::new();
     map.insert(
         "storageMaxSizeGb".to_owned(),
-        json!(storage_max_size_gb.max(1)),
+        json!(effective_storage_max_size_gb),
     );
     map.insert("socialGraphDbMaxSizeGb".to_owned(), json!(1));
     map.insert("spamboxDbMaxSizeGb".to_owned(), json!(0));
@@ -232,8 +249,21 @@ pub(crate) fn embedded_browser_settings_with_options(
         "peerBudget".to_owned(),
         gateway_p2p.background_budget.to_embedded_json(),
     );
-    if let Some(paid_retrieval) = gateway_p2p.paid_retrieval_json() {
+    if let Some(paid_retrieval) = gateway_p2p.paid_cache.to_embedded_paid_retrieval_json(
+        gateway_p2p.paid_retrieval_json(),
+        cashu_helper_available,
+        credit_journal_available,
+    ) {
         map.insert("paidRetrieval".to_owned(), paid_retrieval);
+    }
+    if gateway_p2p.paid_cache.enabled && !gateway_p2p.paid_cache.cashu_mints.is_empty() {
+        map.insert(
+            "cashuAcceptedMints".to_owned(),
+            json!(gateway_p2p.paid_cache.cashu_mints),
+        );
+    }
+    if let Some(torrent_seeder) = gateway_p2p.paid_cache.to_embedded_torrent_seeder_json() {
+        map.insert("torrentSeeder".to_owned(), torrent_seeder);
     }
     map.insert("socialGraphCrawlDepth".to_owned(), json!(0));
     map.insert("syncEnabled".to_owned(), json!(false));

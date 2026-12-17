@@ -17,7 +17,7 @@ pub(crate) enum GatewayP2pCmd {
     /// Disable embedded gateway P2P connectivity.
     Disable,
     /// Update gateway P2P, serverless mode, static peers, or peer resource budgets.
-    Set(GatewayP2pSetArgs),
+    Set(Box<GatewayP2pSetArgs>),
     /// Restore platform default gateway P2P and peer-budget settings.
     Reset,
 }
@@ -82,6 +82,33 @@ pub(crate) struct GatewayP2pSetArgs {
     /// Clear all extra allowed write npubs before applying `--allow-write-npub`.
     #[arg(long)]
     clear_allowed_write_npubs: bool,
+    /// Opt into earning sats with spare ciphertext cache storage.
+    #[arg(long)]
+    paid_cache: Option<bool>,
+    /// Maximum disk space for cached paid hashes, in GB (1..=10000).
+    #[arg(long)]
+    paid_cache_gb: Option<u64>,
+    /// Enforce strict ciphertext-only paid cache storage (default: true).
+    #[arg(long)]
+    paid_cache_ciphertext_only: Option<bool>,
+    /// Enable budget-gated multihop HTL forwarding for paid cache misses.
+    #[arg(long)]
+    paid_cache_forward: Option<bool>,
+    /// Serve cached paid blobs only to paying peers over FIPS.
+    #[arg(long)]
+    paid_cache_paying_only: Option<bool>,
+    /// Add a Cashu mint URL for paid cache earning.
+    #[arg(long = "paid-cache-mint", value_name = "URL")]
+    paid_cache_mints: Vec<String>,
+    /// Clear existing paid-cache Cashu mints before applying `--paid-cache-mint`.
+    #[arg(long)]
+    clear_paid_cache_mints: bool,
+    /// Paid cache price in millisats per MiB (default: 100).
+    #[arg(long)]
+    paid_cache_msat_per_mb: Option<u64>,
+    /// Optional peer-credit price per blob in sats (0 disables peer credit).
+    #[arg(long)]
+    paid_cache_credit_sat: Option<u64>,
 }
 
 pub(crate) fn gateway_p2p_status(config_dir: &Path) -> Value {
@@ -101,6 +128,7 @@ pub(crate) fn gateway_p2p_status(config_dir: &Path) -> Value {
             "static_peer_count": config.static_peers.len(),
             "allowed_write_npub_count": config.allowed_write_npubs.len(),
             "paid_retrieval_configured": config.paid_retrieval.is_some(),
+            "paid_cache": config.paid_cache,
             "background_budget": config.background_budget,
         }),
         Err(error) => json!({
@@ -212,6 +240,33 @@ fn apply_set_args(config_dir: &Path, args: &GatewayP2pSetArgs) -> Result<Gateway
         for npub in &args.allow_write_npubs {
             cfg.allowed_write_npubs.push(npub.trim().to_owned());
         }
+        if let Some(value) = args.paid_cache {
+            cfg.paid_cache.enabled = value;
+        }
+        if let Some(value) = args.paid_cache_gb {
+            cfg.paid_cache.max_disk_gb = value;
+        }
+        if let Some(value) = args.paid_cache_ciphertext_only {
+            cfg.paid_cache.ciphertext_only = value;
+        }
+        if let Some(value) = args.paid_cache_forward {
+            cfg.paid_cache.forward = value;
+        }
+        if let Some(value) = args.paid_cache_paying_only {
+            cfg.paid_cache.paying_only = value;
+        }
+        if args.clear_paid_cache_mints {
+            cfg.paid_cache.cashu_mints.clear();
+        }
+        for mint in &args.paid_cache_mints {
+            cfg.paid_cache.cashu_mints.push(mint.trim().to_owned());
+        }
+        if let Some(value) = args.paid_cache_msat_per_mb {
+            cfg.paid_cache.tariff_msat_per_mb = value;
+        }
+        if let Some(value) = args.paid_cache_credit_sat {
+            cfg.paid_cache.peer_credit_sell_sat = (value > 0).then_some(value);
+        }
         Ok(())
     })
 }
@@ -265,6 +320,15 @@ mod tests {
             clear_peers: false,
             allow_write_npubs: vec![peer_npub.to_owned()],
             clear_allowed_write_npubs: false,
+            paid_cache: Some(true),
+            paid_cache_gb: Some(50),
+            paid_cache_ciphertext_only: Some(true),
+            paid_cache_forward: Some(true),
+            paid_cache_paying_only: Some(false),
+            paid_cache_mints: vec!["https://mint.minibits.cash/Bitcoin".to_owned()],
+            clear_paid_cache_mints: false,
+            paid_cache_msat_per_mb: Some(200),
+            paid_cache_credit_sat: Some(1),
         };
         let saved = apply_set_args(dir.path(), &args).unwrap();
         assert!(saved.serverless);
@@ -277,10 +341,21 @@ mod tests {
             vec!["127.0.0.1:2121".to_owned()]
         );
         assert_eq!(saved.allowed_write_npubs, vec![peer_npub.to_owned()]);
+        assert!(saved.paid_cache.enabled);
+        assert_eq!(saved.paid_cache.max_disk_gb, 50);
+        assert!(saved.paid_cache.ciphertext_only);
+        assert_eq!(
+            saved.paid_cache.cashu_mints,
+            vec!["https://mint.minibits.cash/Bitcoin".to_owned()]
+        );
+        assert_eq!(saved.paid_cache.tariff_msat_per_mb, 200);
+        assert_eq!(saved.paid_cache.peer_credit_sell_sat, Some(1));
 
         let status = gateway_p2p_status(dir.path());
         assert_eq!(status["serverless"], true);
         assert_eq!(status["static_peer_count"], 1);
         assert_eq!(status["background_budget"]["paying_upload_kib_per_sec"], 16384);
+        assert_eq!(status["paid_cache"]["enabled"], true);
+        assert_eq!(status["paid_cache"]["max_disk_gb"], 50);
     }
 }

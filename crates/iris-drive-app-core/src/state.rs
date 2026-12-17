@@ -15,6 +15,8 @@ pub struct UiState {
     pub storage_leases: UiStorageLeases,
     #[serde(default)]
     pub storage_buckets: UiStorageBuckets,
+    #[serde(default)]
+    pub paid_cache: UiPaidCacheStatus,
     pub paths: UiPaths,
     pub sync: UiSyncStatus,
     pub fips: UiFipsStatus,
@@ -358,6 +360,27 @@ pub struct UiStorageBucket {
     pub builtin: bool,
     pub editable: bool,
     pub detail: String,
+}
+
+#[derive(uniffi::Record, Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools)]
+pub struct UiPaidCacheStatus {
+    pub enabled: bool,
+    pub active: bool,
+    pub max_disk_gb: u64,
+    pub ciphertext_only: bool,
+    pub forward: bool,
+    pub paying_only: bool,
+    pub cashu_mints: Vec<String>,
+    pub tariff_msat_per_mb: u64,
+    pub peer_credit_sell_sat: u64,
+    pub cashu_helper_available: bool,
+    pub cached_hashes: u64,
+    pub cached_bytes: u64,
+    pub paid_hits: u64,
+    pub earned_msat: u64,
+    pub warning: String,
+    pub error: String,
 }
 
 #[derive(uniffi::Record, Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

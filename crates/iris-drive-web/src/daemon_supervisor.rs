@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use iris_drive_core::daemon_liveness::{daemon_liveness, process_is_running};
+use iris_drive_core::gateway_p2p::GatewayP2pConfig;
 use iris_drive_core::paths::{config_path_in, key_path_in};
 use iris_drive_core::{AppConfig, AppKeyAuthorizationState};
 use serde::Serialize;
@@ -11,7 +12,10 @@ use serde::Serialize;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DaemonDesiredState {
     Stop,
-    Run { fingerprint: String },
+    Run {
+        fingerprint: String,
+        enable_gateway: bool,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -98,7 +102,10 @@ impl DaemonSupervisor {
                 inner.active_fingerprint = None;
                 inner.last_error = None;
             }
-            DaemonDesiredState::Run { fingerprint } => {
+            DaemonDesiredState::Run {
+                fingerprint,
+                enable_gateway,
+            } => {
                 let needs_restart = force_restart
                     || inner
                         .active_fingerprint
@@ -118,7 +125,7 @@ impl DaemonSupervisor {
                             last_error: inner.last_error.clone(),
                         };
                     }
-                    match spawn_idrive_daemon(idrive_bin, &self.data_dir) {
+                    match spawn_idrive_daemon(idrive_bin, &self.data_dir, enable_gateway) {
                         Ok(child) => {
                             tracing::info!(
                                 pid = child.id(),
@@ -181,25 +188,39 @@ pub fn desired_daemon_state(data_dir: &Path) -> DaemonDesiredState {
     if !config.sync_enabled || profile.authorization_state == AppKeyAuthorizationState::Revoked {
         return DaemonDesiredState::Stop;
     }
+    let gateway_p2p = GatewayP2pConfig::load(data_dir).unwrap_or_default();
+    let enable_gateway =
+        gateway_p2p.paid_cache.enabled || gateway_p2p.paid_retrieval.is_some();
     let fingerprint = format!(
-        "{}|{}|{}|{}|{}",
+        "{}|{}|{}|{}|{}|{}|{}",
         profile.profile_id,
         profile.app_key_pubkey,
         config.relays.join(","),
         config.blossom_servers.join(","),
-        config.backup_targets.len()
+        config.backup_targets.len(),
+        u8::from(enable_gateway),
+        gateway_p2p.paid_cache.fingerprint(),
     );
-    DaemonDesiredState::Run { fingerprint }
+    DaemonDesiredState::Run {
+        fingerprint,
+        enable_gateway,
+    }
 }
 
-fn spawn_idrive_daemon(idrive_bin: &Path, data_dir: &Path) -> std::io::Result<Child> {
-    Command::new(idrive_bin)
-        .arg("--config-dir")
+fn spawn_idrive_daemon(
+    idrive_bin: &Path,
+    data_dir: &Path,
+    enable_gateway: bool,
+) -> std::io::Result<Child> {
+    let mut cmd = Command::new(idrive_bin);
+    cmd.arg("--config-dir")
         .arg(data_dir)
         .arg("daemon")
-        .arg("--service")
-        .arg("--no-gateway")
-        .env("IRIS_DRIVE_PARENT_PID", std::process::id().to_string())
+        .arg("--service");
+    if !enable_gateway {
+        cmd.arg("--no-gateway");
+    }
+    cmd.env("IRIS_DRIVE_PARENT_PID", std::process::id().to_string())
         .stdin(Stdio::null())
         .stdout(Stdio::inherit())
         .stderr(Stdio::inherit())
@@ -274,4 +295,53 @@ pub fn resolve_idrive_cli_path(explicit: Option<PathBuf>) -> PathBuf {
         }
     }
     PathBuf::from("idrive")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iris_drive_app_core::{FfiApp, NativeAppAction};
+    use iris_drive_core::gateway_p2p::update_gateway_p2p_config;
+
+    #[test]
+    fn desired_daemon_state_enables_gateway_only_when_paid_cache_opt_in() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = FfiApp::new(dir.path().display().to_string(), "Umbrel".to_owned());
+        let created = app.dispatch(NativeAppAction::CreateProfile {
+            app_key_label: "Umbrel".to_owned(),
+        });
+        assert!(created.error.is_empty(), "{}", created.error);
+
+        let default_state = desired_daemon_state(dir.path());
+        let DaemonDesiredState::Run {
+            fingerprint: fp_off,
+            enable_gateway: gw_off,
+        } = default_state
+        else {
+            panic!("expected Run state");
+        };
+        assert!(!gw_off, "embedded gateway stays off on Umbrel by default");
+
+        update_gateway_p2p_config(dir.path(), |gw| {
+            gw.paid_cache.enabled = true;
+            gw.paid_cache.max_disk_gb = 30;
+            gw.paid_cache.cashu_mints = vec!["https://mint.minibits.cash/Bitcoin".to_owned()];
+            Ok(())
+        })
+        .unwrap();
+
+        let enabled_state = desired_daemon_state(dir.path());
+        let DaemonDesiredState::Run {
+            fingerprint: fp_on,
+            enable_gateway: gw_on,
+        } = enabled_state
+        else {
+            panic!("expected Run state");
+        };
+        assert!(gw_on, "enabling paid cache turns on embedded gateway");
+        assert_ne!(
+            fp_off, fp_on,
+            "fingerprint must change so supervisor restarts daemon"
+        );
+    }
 }

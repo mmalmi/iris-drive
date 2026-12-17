@@ -652,7 +652,8 @@ impl NativeAppRuntime {
             | NativeAppAction::RestoreBackupTarget { .. }
             | NativeAppAction::SetCacheBucketSize { .. }
             | NativeAppAction::UpsertStorageBucket { .. }
-            | NativeAppAction::RemoveStorageBucket { .. }) => {
+            | NativeAppAction::RemoveStorageBucket { .. }
+            | NativeAppAction::SetPaidCacheConfig { .. }) => {
                 self.handle_storage_action(storage_action);
             }
             NativeAppAction::StartSync | NativeAppAction::RestartSync => self.start_sync(),
@@ -1586,6 +1587,8 @@ impl NativeAppRuntime {
                 Path::new(&self.data_dir),
                 self.state.ui.visible_file_bytes,
             );
+            self.state.ui.paid_cache =
+                storage_bucket_actions::paid_cache_ui(Path::new(&self.data_dir));
         }
         self.refresh_ui_summary(Some(ui_fips_status));
     }
