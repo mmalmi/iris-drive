@@ -41,7 +41,12 @@
   }
 
   async function handleAction(action: Record<string, unknown>, successNotice?: string) {
+    await performAction(action, successNotice);
+  }
+
+  async function performAction(action: Record<string, unknown>, successNotice?: string) {
     busy = true;
+    notice = '';
     error = '';
     try {
       const next = await dispatchAction(action);
@@ -51,8 +56,10 @@
       } else if (successNotice) {
         notice = successNotice;
       }
+      return !next.state.error;
     } catch (err) {
       error = err instanceof Error ? err.message : 'Action failed';
+      return false;
     } finally {
       busy = false;
     }
@@ -70,7 +77,7 @@
   });
 </script>
 
-<main class="shell">
+<main class="shell" class:configuring={isReady && tab === 'settings'}>
   <header class="topbar">
     <div class="brand">
       <img src="./favicon.svg" alt="Iris Drive" />
@@ -212,7 +219,7 @@
           {daemon}
           version={envelope?.version ?? ''}
           {busy}
-          onAction={handleAction}
+          onAction={performAction}
         />
       {/if}
     {/if}

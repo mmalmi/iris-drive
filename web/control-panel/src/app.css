@@ -341,3 +341,36 @@ button {
   max-height: 90vh;
   overflow: auto;
 }
+
+@media (max-width: 640px) {
+  .shell { padding: 16px 12px 36px; }
+  .topbar { gap: 8px; margin-bottom: 14px; }
+  .brand { min-width: 0; gap: 8px; overflow-wrap: anywhere; }
+  .topbar .row { gap: 6px; }
+
+  .tabs {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 2px;
+    margin-bottom: 16px;
+  }
+
+  .tab {
+    position: relative;
+    flex-direction: column;
+    padding: 8px 0;
+    gap: 5px;
+    font-size: clamp(0.69rem, 3.1vw, 0.81rem);
+  }
+
+  .tab .pill {
+    position: absolute;
+    top: 0;
+    right: 0;
+    font-size: 0.65rem;
+    padding: 2px 5px;
+    background: var(--surface-hover);
+  }
+
+  .banner span { min-width: 0; overflow-wrap: anywhere; }
+}

@@ -1,0 +1,143 @@
+.configuring .banner {
+  position: sticky;
+  top: 8px;
+  z-index: 1;
+  max-height: 36vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.configuring .banner.error { background: #351f26; }
+.configuring .banner.notice { background: #15332f; }
+
+.settings {
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+  --accent: #6352df;
+  --accent-hover: #6d5bed;
+  accent-color: var(--accent);
+}
+
+.settings :focus-visible {
+  outline: 2px solid #aa9fff;
+  outline-offset: 2px;
+}
+
+.settings .card {
+  padding: clamp(16px, 2.25vw, 24px);
+}
+
+.settings .card-header {
+  margin-bottom: 16px;
+  gap: 8px;
+}
+
+.settings .card h2 {
+  font-size: 1.1rem;
+  letter-spacing: -0.01em;
+}
+
+.settings p {
+  margin: 0 0 16px;
+}
+
+.settings .btn {
+  min-height: 40px;
+}
+
+.settings .btn.primary:disabled {
+  opacity: 1;
+  background: var(--surface-hover);
+  color: var(--muted);
+  border-color: var(--border);
+}
+
+.settings .btn.sm {
+  min-height: 34px;
+}
+
+.settings .input {
+  min-width: 0;
+  min-height: 40px;
+  padding: 8px 10px;
+}
+
+.settings .field {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  font-size: 0.87rem;
+  font-weight: 500;
+}
+
+.settings .field .input {
+  font-weight: 400;
+}
+
+.settings .fields,
+.settings .stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.settings .stats {
+  margin-block: 20px;
+}
+
+.settings .stats > div + div {
+  padding-left: 20px;
+  border-left: 1px solid var(--border-strong);
+}
+
+.settings .stats strong {
+  display: block;
+  margin-block: 3px;
+  font-size: 1.45rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.settings .actions,
+.settings .entry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.settings .entry { align-items: end; }
+
+.settings .entry .field {
+  flex: 1 1 15rem;
+}
+
+.settings .setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-block: 14px;
+  gap: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.settings .setting-row:last-child {
+  padding-bottom: 0;
+}
+
+.settings .setting-row .btn {
+  flex-shrink: 0;
+}
+
+.settings .problem {
+  color: var(--danger);
+}
+
+@media (max-width: 540px) {
+  .settings .input { font-size: 1rem; }
+  .settings .btn, .settings .btn.sm { min-height: 42px; }
+  .settings .entry .btn { flex: 1 1 auto; }
+  .settings .stats { gap: 10px; }
+  .settings .stats > div + div { padding-left: 12px; }
+  .settings .stats strong { font-size: 1.18rem; }
+}

@@ -358,3 +358,5 @@ export interface ShareSearchResponse {
   contacts: ShareSearchContact[];
   error?: string;
 }
+
+export type SettingsAction = (action: Record<string, unknown>, notice?: string) => Promise<boolean>;

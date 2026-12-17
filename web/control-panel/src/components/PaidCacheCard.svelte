@@ -1,6 +1,6 @@
 <script lang="ts">
   import { formatBytes } from '../lib/format';
-  import type { UiPaidCacheStatus } from '../lib/types';
+  import type { SettingsAction, UiPaidCacheStatus } from '../lib/types';
 
   let {
     paidCache,
@@ -9,7 +9,7 @@
   }: {
     paidCache: UiPaidCacheStatus | undefined;
     busy: boolean;
-    onAction: (action: Record<string, unknown>, notice?: string) => Promise<void>;
+    onAction: SettingsAction;
   } = $props();
 
   let enabled = $state(false);
@@ -59,11 +59,23 @@
     return sats >= 10 ? `${Math.round(sats).toLocaleString()} sat` : `${sats.toFixed(2)} sat`;
   }
 
-  async function save(nextEnabled = enabled) {
+  async function toggle(nextEnabled: boolean) {
+    enabled = nextEnabled;
+    if (!enabled && paidCache?.enabled && !(await save(false))) {
+      enabled = true;
+    }
+  }
+
+  function submit(event: SubmitEvent) {
+    event.preventDefault();
+    if (!busy) void save(true);
+  }
+
+  async function save(nextEnabled: boolean) {
     const disk = Math.max(1, Math.min(10000, Math.round(Number(maxDiskGb) || 10)));
     const tariff = Math.max(1, Math.min(1000000, Math.round(Number(tariffMsatPerMb) || 100)));
     const creditSat = Math.max(0, Math.min(10000, Math.round(Number(peerCreditSellSat) || 0)));
-    await onAction(
+    return onAction(
       {
         type: 'set_paid_cache_config',
         enabled: nextEnabled,
@@ -80,14 +92,16 @@
   }
 </script>
 
-<div class="card">
+<section class="card">
   <div class="card-header">
-    <h2>Earn with spare storage</h2>
+    <h2>Paid cache</h2>
     <div class="row">
       {#if paidCache?.active}
         <span class="pill ok">Earning</span>
       {:else if paidCache?.enabled}
         <span class="pill warn">Setup needed</span>
+      {:else if enabled}
+        <span class="pill">Unsaved</span>
       {:else}
         <span class="pill">Off</span>
       {/if}
@@ -96,125 +110,113 @@
       {/if}
     </div>
   </div>
-
-  <p class="muted" style="margin-top: 0;">
-    Cache popular encrypted hashes that peers pay to retrieve and evict lowest earners automatically. Your personal Drive files stay isolated.
+  <p class="muted">
+    Earn sats when peers retrieve blocks from your spare storage. Your Drive files stay separate.
   </p>
 
   {#if paidCache?.enabled}
-    <div class="grid-2" style="margin-bottom: 14px;">
-      <div class="stat-box">
-        <div class="muted">Paid cache</div>
-        <div class="stat-val">{formatBytes(paidCache.cached_bytes)}</div>
-        <div class="muted">
-          {paidCache.cached_hashes.toLocaleString()} hashes · {paidCache.max_disk_gb} GB cap
-        </div>
+    <div class="stats">
+      <div>
+        <span class="muted">Cached</span>
+        <strong>{formatBytes(paidCache.cached_bytes)}</strong>
+        <span class="muted">{paidCache.cached_hashes.toLocaleString()} hashes · {paidCache.max_disk_gb} GB cap</span>
       </div>
-      <div class="stat-box">
-        <div class="muted">Earned</div>
-        <div class="stat-val">{formatSats(paidCache.earned_msat)}</div>
-        <div class="muted">{paidCache.paid_hits.toLocaleString()} paid deliveries</div>
+      <div>
+        <span class="muted">Earned</span>
+        <strong>{formatSats(paidCache.earned_msat)}</strong>
+        <span class="muted">{paidCache.paid_hits.toLocaleString()} paid deliveries</span>
       </div>
     </div>
   {/if}
 
   {#if paidCache?.warning}
-    <p class="muted" style="color: var(--warn, #d97706); margin-top: 0;">{paidCache.warning}</p>
+    <p class="muted warning">{paidCache.warning}</p>
   {/if}
   {#if paidCache?.error}
-    <p class="muted" style="color: var(--danger); margin-top: 0;">{paidCache.error}</p>
+    <p class="muted problem">{paidCache.error}</p>
   {/if}
 
-  <div class="row" style="margin-bottom: 12px;">
-    <label class="row" style="gap: 8px; cursor: pointer;">
-      <input
-        type="checkbox"
-        bind:checked={enabled}
-        onchange={() => {
-          if (!enabled && paidCache?.enabled) {
-            void save(false);
-          }
-        }}
-      />
-      <span>Enable paid demand cache</span>
-    </label>
-  </div>
+  <label class="check">
+    <input type="checkbox" checked={enabled} disabled={busy} onchange={event => toggle(event.currentTarget.checked)} />
+    Enable paid cache
+  </label>
 
   {#if enabled}
-    <div class="stack" style="gap: 10px; margin-bottom: 12px;">
-      <div class="row" style="gap: 12px; flex-wrap: wrap;">
-        <label class="muted" for="paid-cache-gb">Disk cap (GB)</label>
-        <input
-          id="paid-cache-gb"
-          class="input"
-          type="number"
-          min="1"
-          max="10000"
-          step="1"
-          style="width: 96px;"
-          bind:value={maxDiskGb}
-        />
-        <label class="muted" for="paid-cache-tariff">Price (msat / MiB)</label>
-        <input
-          id="paid-cache-tariff"
-          class="input"
-          type="number"
-          min="1"
-          max="1000000"
-          step="10"
-          style="width: 108px;"
-          bind:value={tariffMsatPerMb}
-        />
-      </div>
-
-      <div>
-        <label class="muted" for="paid-cache-mints" style="display: block; margin-bottom: 4px;">
-          Accepted Cashu mint URLs (one per line)
+    <form onsubmit={submit}>
+      <div class="fields">
+        <label class="field" for="paid-cache-gb">
+          Disk limit (GB)
+          <input id="paid-cache-gb" class="input" type="number" min="1" max="10000" required bind:value={maxDiskGb} />
         </label>
+        <label class="field" for="paid-cache-tariff">
+          Price (msat/MiB)
+          <input id="paid-cache-tariff" class="input" type="number" min="1" max="1000000" required bind:value={tariffMsatPerMb} />
+        </label>
+      </div>
+      <label class="field" for="paid-cache-mints">
+        Cashu mint URLs (one per line)
         <textarea
           id="paid-cache-mints"
-          class="input"
+          class="input mono"
           rows="2"
-          style="width: 100%; font-family: monospace;"
-          placeholder="https://mint.minibits.cash/Bitcoin"
+          placeholder="https://mint.example.com"
           bind:value={mintInput}
         ></textarea>
-      </div>
-
-      <div class="row" style="gap: 12px; flex-wrap: wrap;">
-        <label class="row" style="gap: 6px; cursor: pointer;">
+      </label>
+      <label class="field" for="paid-cache-credit-sat">
+        Peer credit fallback (sat per blob, 0 to disable)
+        <input id="paid-cache-credit-sat" class="input" type="number" min="0" max="10000" required bind:value={peerCreditSellSat} />
+      </label>
+      <div>
+        <label class="check">
           <input type="checkbox" bind:checked={ciphertextOnly} />
-          <span class="muted">Ciphertext only (reject plaintext &amp; raw bencode)</span>
+          Ciphertext only (reject plaintext and raw bencode)
         </label>
-        <label class="row" style="gap: 6px; cursor: pointer;">
+        <label class="check">
           <input type="checkbox" bind:checked={forward} />
-          <span class="muted">Relay misses from neighbors</span>
+          Relay misses from neighbors
         </label>
-        <label class="row" style="gap: 6px; cursor: pointer;">
+        <label class="check">
           <input type="checkbox" bind:checked={payingOnly} />
-          <span class="muted">Paying peers only</span>
+          Paying peers only
         </label>
       </div>
-
-      <div class="row" style="gap: 10px; flex-wrap: wrap;">
-        <label class="muted" for="paid-cache-credit-sat">Peer credit fallback (sat / blob, 0 = off)</label>
-        <input
-          id="paid-cache-credit-sat"
-          class="input"
-          type="number"
-          min="0"
-          max="10000"
-          step="1"
-          style="width: 84px;"
-          bind:value={peerCreditSellSat}
-        />
+      <div class="actions">
+        <button class="btn primary" disabled={busy}>Save paid cache settings</button>
       </div>
-    </div>
-
-    <div class="row">
-      <button class="btn primary" disabled={busy} onclick={() => save(true)}>
-        Save paid cache settings
-      </button>
-    </div>
+    </form>
   {/if}
-</div>
+</section>
+
+<style>
+  .warning { color: var(--warn); }
+
+  .check {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 38px;
+    cursor: pointer;
+    font-size: 0.92rem;
+  }
+
+  .check input {
+    flex-shrink: 0;
+    width: 18px;
+    height: 18px;
+    margin: 0;
+  }
+
+  form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    margin-top: 12px;
+    border-top: 1px solid var(--border);
+    padding-top: 18px;
+  }
+
+  textarea { resize: vertical; }
+  #paid-cache-credit-sat { max-width: 16rem; }
+  .fields { align-items: end; }
+</style>
