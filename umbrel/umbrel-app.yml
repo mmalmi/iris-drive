@@ -21,7 +21,8 @@ description: >-
 
 
   Because your Umbrel stays online 24/7, it automatically serves blocks to your
-  other devices and can allocate spare disk space for encrypted Friend Backups.
+  other devices, can allocate spare disk space for encrypted Friend Backups,
+  and optionally lets you earn sats by caching popular encrypted blobs.
 releaseNotes: ""
 developer: mmalmi and contributors
 website: https://drive.iris.to
