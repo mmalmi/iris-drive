@@ -1,7 +1,5 @@
 # syntax=docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
 
-ARG TARGETARCH
-
 FROM --platform=$BUILDPLATFORM node:24-bookworm@sha256:cc20f01f0ea153efb1ec65804424f45637920784bba93874171d228c386fcb5f AS web-builder
 WORKDIR /work/web/control-panel
 
@@ -55,21 +53,18 @@ RUN --mount=type=cache,id=iris-drive-umbrel-cargo-registry-${TARGETPLATFORM},tar
     && mkdir -p /out \
     && cp /work/target/release/idrive-web /out/idrive-web
 
-FROM --platform=$BUILDPLATFORM debian:bookworm-slim@sha256:99c0b25c46d0214d5a2091092e7908907dcaecd6a962cde0ac700acee222b6f3 AS cashu-amd64
+FROM --platform=$BUILDPLATFORM debian:bookworm-slim@sha256:99c0b25c46d0214d5a2091092e7908907dcaecd6a962cde0ac700acee222b6f3 AS cashu-bin
+ARG TARGETARCH
 ADD --checksum=sha256:888e99b1334fd16fda83a91cc292c1c083c54bd6fbf2d89ca4e7930555f22d28 \
-    https://github.com/mmalmi/hashtree/releases/download/v0.5.31/hashtree-x86_64-unknown-linux-musl.tar.gz /tmp/hashtree.tar.gz
-
-FROM --platform=$BUILDPLATFORM debian:bookworm-slim@sha256:99c0b25c46d0214d5a2091092e7908907dcaecd6a962cde0ac700acee222b6f3 AS cashu-arm64
+    https://github.com/mmalmi/hashtree/releases/download/v0.5.31/hashtree-x86_64-unknown-linux-musl.tar.gz /tmp/hashtree-amd64.tar.gz
 ADD --checksum=sha256:d72e5b3207516080ded4e7f8740458ab9da4f14d4afd111728858314c0a9998a \
-    https://github.com/mmalmi/hashtree/releases/download/v0.5.31/hashtree-aarch64-unknown-linux-musl.tar.gz /tmp/hashtree.tar.gz
-
-FROM cashu-${TARGETARCH} AS cashu-bin
+    https://github.com/mmalmi/hashtree/releases/download/v0.5.31/hashtree-aarch64-unknown-linux-musl.tar.gz /tmp/hashtree-arm64.tar.gz
 RUN mkdir -p /tmp/unpack /out \
-    && tar -xzf /tmp/hashtree.tar.gz -C /tmp/unpack \
+    && tar -xzf "/tmp/hashtree-${TARGETARCH}.tar.gz" -C /tmp/unpack \
     && bin="$(find /tmp/unpack -type f -name htree-cashu | head -n 1)" \
     && test -n "$bin" \
     && install -m 0755 "$bin" /out/htree-cashu \
-    && rm -rf /tmp/unpack /tmp/hashtree.tar.gz
+    && rm -rf /tmp/unpack /tmp/hashtree-*.tar.gz
 
 FROM debian:bookworm-slim@sha256:99c0b25c46d0214d5a2091092e7908907dcaecd6a962cde0ac700acee222b6f3 AS runtime
 LABEL org.opencontainers.image.source="https://github.com/mmalmi/iris-drive" \
