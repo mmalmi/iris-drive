@@ -765,27 +765,25 @@ impl SyncCluster {
                 })
                 .unwrap_or_else(|error| format!("status command failed: {error}"));
             let _ = writeln!(out, "{} status: {status}", client.label());
-            let log = self.daemon_log(client);
+            let log = self
+                .daemon_child(client)
+                .map_or_else(|| "<stopped>".to_string(), DaemonChild::log);
             let _ = writeln!(out, "{} log:\n{log}", client.label());
         }
         out
     }
 
-    fn daemon_log(&self, client: Client) -> String {
+    fn daemon_child(&self, client: Client) -> Option<&DaemonChild> {
         match client {
-            Client::Windows => self
-                .windows_daemon
-                .as_ref()
-                .map_or_else(|| "<stopped>".to_string(), DaemonChild::log),
-            Client::Ubuntu => self
-                .ubuntu_daemon
-                .as_ref()
-                .map_or_else(|| "<stopped>".to_string(), DaemonChild::log),
-            Client::MacOS => self
-                .macos_daemon
-                .as_ref()
-                .map_or_else(|| "<stopped>".to_string(), DaemonChild::log),
+            Client::Windows => self.windows_daemon.as_ref(),
+            Client::Ubuntu => self.ubuntu_daemon.as_ref(),
+            Client::MacOS => self.macos_daemon.as_ref(),
         }
+    }
+
+    fn daemon_log(&self, client: Client) -> String {
+        self.daemon_child(client)
+            .map_or_else(|| "<stopped>".to_string(), DaemonChild::events)
     }
 
     fn debug_state_with_rerun_hint(&self) -> String {

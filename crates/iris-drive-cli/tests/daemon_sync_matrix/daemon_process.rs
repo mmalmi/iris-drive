@@ -155,13 +155,8 @@ impl DaemonChild {
         open_discovery_max_pending: Option<usize>,
         local_rendezvous_port: Option<u16>,
     ) -> Self {
-        let mut stdout = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&log_path)
-            .unwrap();
+        let (mut stdout, stderr) = daemon_output_files(&log_path);
         writeln!(stdout, "\n--- daemon start ---").unwrap();
-        let stderr = stdout.try_clone().unwrap();
         let gateway_port = gateway_port.to_string();
         let fips_port = match carrier {
             FipsTestCarrier::Udp { port } => port,
@@ -245,6 +240,12 @@ impl DaemonChild {
     }
 
     fn log(&self) -> String {
+        let diagnostics =
+            std::fs::read_to_string(self.log_path.with_extension("stderr.log")).unwrap_or_default();
+        format!("{}\n{diagnostics}", self.events())
+    }
+
+    fn events(&self) -> String {
         std::fs::read_to_string(&self.log_path).unwrap_or_default()
     }
 }
@@ -254,4 +255,36 @@ impl Drop for DaemonChild {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
+}
+
+fn daemon_output_files(log_path: &Path) -> (std::fs::File, std::fs::File) {
+    // A JSON event may span several writes. Keep concurrent relay diagnostics
+    // out of the stream used by the provider assertions and their line offsets.
+    let open = |path: &Path| {
+        OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .unwrap()
+    };
+    (open(log_path), open(&log_path.with_extension("stderr.log")))
+}
+
+#[test]
+fn daemon_diagnostics_cannot_split_a_provider_import_event() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("client.log");
+    let (mut events, mut diagnostics) = daemon_output_files(&path);
+    let payload =
+        serde_json::json!({"event": "provider_root_staged_imported", "root_cid": "test-root"});
+    let line = payload.to_string();
+    let (first, last) = line.split_at(line.len() / 2);
+    events.write_all(first.as_bytes()).unwrap();
+    writeln!(diagnostics, "relay disconnected").unwrap();
+    writeln!(events, "{last}").unwrap();
+    assert_eq!(
+        std::fs::read_to_string(path.with_extension("stderr.log")).unwrap(),
+        "relay disconnected\n"
+    );
+    assert_eq!(std::fs::read_to_string(path).unwrap(), format!("{line}\n"));
 }
