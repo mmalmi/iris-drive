@@ -123,12 +123,9 @@ pub(crate) fn embedded_browser_settings_with_rails(
 
     let enable_fips = gateway_p2p.enabled;
     let enable_fips_udp = enable_fips && gateway_p2p.enable_udp;
-    let enable_fips_webrtc = enable_fips
-        && gateway_p2p.enable_webrtc
-        && env_webrtc.unwrap_or(true);
-    let enable_fips_lan = enable_fips
-        && gateway_p2p.enable_lan_discovery
-        && env_lan.unwrap_or(true);
+    let enable_fips_webrtc = enable_fips && gateway_p2p.enable_webrtc && env_webrtc.unwrap_or(true);
+    let enable_fips_lan =
+        enable_fips && gateway_p2p.enable_lan_discovery && env_lan.unwrap_or(true);
     let fetch_from_fips_peers = enable_fips && gateway_p2p.fetch_from_peers;
     let decentralized_pubsub = enable_fips && gateway_p2p.enable_nostr_pubsub;
     let nostr_event_transport = if decentralized_pubsub && effective_serverless {
@@ -231,8 +228,14 @@ pub(crate) fn embedded_browser_settings_with_rails(
         "fipsRequestTimeoutMs".to_owned(),
         json!(gateway_p2p.request_timeout_ms),
     );
-    map.insert("fetchFromFipsPeers".to_owned(), json!(fetch_from_fips_peers));
-    map.insert("decentralizedPubsub".to_owned(), json!(decentralized_pubsub));
+    map.insert(
+        "fetchFromFipsPeers".to_owned(),
+        json!(fetch_from_fips_peers),
+    );
+    map.insert(
+        "decentralizedPubsub".to_owned(),
+        json!(decentralized_pubsub),
+    );
     map.insert(
         "nostrEventTransport".to_owned(),
         json!(nostr_event_transport),
@@ -300,10 +303,16 @@ fn public_catalog_read_relays(config: &AppConfig) -> BTreeMap<String, &'static s
         return BTreeMap::new();
     }
     let owner = crate::gateway::IRIS_SITES_PORTAL_NPUB;
-    ["appstore", "cashu-me", "iris-stack-site", "wallet", "webvm-site"]
-        .into_iter()
-        .map(|tree| (format!("{owner}/{tree}"), "wss://upload.iris.to/ws"))
-        .collect()
+    [
+        "appstore",
+        "cashu-me",
+        "iris-stack-site",
+        "wallet",
+        "webvm-site",
+    ]
+    .into_iter()
+    .map(|tree| (format!("{owner}/{tree}"), "wss://upload.iris.to/ws"))
+    .collect()
 }
 
 pub(crate) fn embedded_browser_nostr_relays(config: &AppConfig) -> Vec<String> {

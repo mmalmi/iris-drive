@@ -3,9 +3,7 @@
 
 use std::path::Path;
 
-use iris_drive_core::paid_cache::{
-    PaidCacheConfig, paid_cache_overview, save_paid_cache_config,
-};
+use iris_drive_core::paid_cache::{PaidCacheConfig, paid_cache_overview, save_paid_cache_config};
 use iris_drive_core::storage_buckets::{
     CustomStorageBucket, StorageBucketRole, StorageReadScope, remove_custom_bucket,
     set_cache_bucket_size, storage_buckets_overview, upsert_custom_bucket,

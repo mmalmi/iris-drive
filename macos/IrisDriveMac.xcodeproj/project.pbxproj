@@ -50,6 +50,7 @@
 		E645A271DDA9933B9A7CABB6 /* idrive_launcher.c in Sources */ = {isa = PBXBuildFile; fileRef = 0C4AD51C9D2668BA2DF5FB35 /* idrive_launcher.c */; };
 		E6989EB6808BB0B129A1B5DE /* IrisDriveMacFileProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5987391F8E13B56428E6B624 /* IrisDriveMacFileProvider.swift */; };
 		EB309E520F7020DE2BE800C8 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7B0A93C6EF90DA63ACD5C91 /* main.swift */; };
+		EEDF25D9D15A34BCA5B4C9EA /* IrisDriveRuntimeStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = 522FB97AF2AC09625510904D /* IrisDriveRuntimeStatus.swift */; };
 		F1CB0E3CB9AF75DFE01A9D00 /* FriendBackupsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8D3F2B30D8C4C8CE31C9EE6 /* FriendBackupsSection.swift */; };
 		F3DC3C74F7A33688882BCE66 /* FolderMirrors.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65473CDC1CC3DE53B1257A3A /* FolderMirrors.swift */; };
 		F6C0A4DD321036E887EA72C8 /* iris-drive-install-update.sh in Resources */ = {isa = PBXBuildFile; fileRef = D172DF1452ABFE84E7BFE079 /* iris-drive-install-update.sh */; };
@@ -138,6 +139,7 @@
 		456FF854C4B45FC20D7D42DB /* IrisDrivePerson.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IrisDrivePerson.swift; sourceTree = "<group>"; };
 		45FEC783A8D4516ACC9559DF /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		4CC92195B20935E38F890E4D /* IrisDriveLauncher */ = {isa = PBXFileReference; includeInIndex = 0; path = IrisDriveLauncher; sourceTree = BUILT_PRODUCTS_DIR; };
+		522FB97AF2AC09625510904D /* IrisDriveRuntimeStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IrisDriveRuntimeStatus.swift; sourceTree = "<group>"; };
 		5987391F8E13B56428E6B624 /* IrisDriveMacFileProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IrisDriveMacFileProvider.swift; sourceTree = "<group>"; };
 		619AD1C2E5EB3EE378D09C90 /* IrisDriveMac.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = IrisDriveMac.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		65473CDC1CC3DE53B1257A3A /* FolderMirrors.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderMirrors.swift; sourceTree = "<group>"; };
@@ -226,6 +228,7 @@
 				5987391F8E13B56428E6B624 /* IrisDriveMacFileProvider.swift */,
 				42A2A6653C5E98E68878263D /* IrisDriveMacNativeCoreQueue.swift */,
 				8E6A628232E927DE66008130 /* IrisDrivePanelTab.swift */,
+				522FB97AF2AC09625510904D /* IrisDriveRuntimeStatus.swift */,
 				22A59194714CECC5B65B8422 /* IrisDriveScreenshotFixtures.swift */,
 				0E5A127BDC2089F051BD64AF /* IrisDriveSetupViews.swift */,
 				1B5B9940BFA1999F8142DB0E /* IrisDriveShareLinks.swift */,
@@ -483,6 +486,7 @@
 				1946F492B9D541AFBE1D41B7 /* IrisDriveMacNativeCoreQueue.swift in Sources */,
 				3442E9BCFF45A6FA2AE247EB /* IrisDrivePanelTab.swift in Sources */,
 				AB505F45DC2EA058061EEB1F /* IrisDrivePerson.swift in Sources */,
+				EEDF25D9D15A34BCA5B4C9EA /* IrisDriveRuntimeStatus.swift in Sources */,
 				14A423B4189C5896341F2183 /* IrisDriveRuntimeSupport.swift in Sources */,
 				E2E340ADECF90A8FB0FB9F0B /* IrisDriveScreenshotFixtures.swift in Sources */,
 				B94CF2614467C8B708ED65EE /* IrisDriveSetupViews.swift in Sources */,
@@ -647,7 +651,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 1068;
+				CURRENT_PROJECT_VERSION = 1069;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -666,7 +670,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 0.1.62;
+				MARKETING_VERSION = 0.1.63;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -802,7 +806,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 1068;
+				CURRENT_PROJECT_VERSION = 1069;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -815,7 +819,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 0.1.62;
+				MARKETING_VERSION = 0.1.63;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = to.iris.drive.macos;

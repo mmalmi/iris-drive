@@ -189,8 +189,7 @@ pub fn desired_daemon_state(data_dir: &Path) -> DaemonDesiredState {
         return DaemonDesiredState::Stop;
     }
     let gateway_p2p = GatewayP2pConfig::load(data_dir).unwrap_or_default();
-    let enable_gateway =
-        gateway_p2p.paid_cache.enabled || gateway_p2p.paid_retrieval.is_some();
+    let enable_gateway = gateway_p2p.paid_cache.enabled || gateway_p2p.paid_retrieval.is_some();
     let fingerprint = format!(
         "{}|{}|{}|{}|{}|{}|{}",
         profile.profile_id,

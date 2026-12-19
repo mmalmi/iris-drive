@@ -16,8 +16,7 @@ pub(crate) fn cmd_daemon(
 ) -> Result<()> {
     use iris_drive_core::relay_sync;
     use nostr_sdk::RelayPoolNotification;
-    use tokio::sync::broadcast::error::RecvError;
-    use tokio::sync::mpsc;
+    use tokio::sync::{broadcast::error::RecvError, mpsc};
 
     let _daemon_lock = DaemonProcessLock::acquire(config_dir)?;
     let DaemonCommandStartup {

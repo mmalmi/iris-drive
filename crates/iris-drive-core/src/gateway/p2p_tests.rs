@@ -7,9 +7,7 @@ use base64::Engine as _;
 use futures::{SinkExt, StreamExt};
 use nostr_sdk::{EventBuilder, JsonUtil, Keys, Kind, Tag, Timestamp, ToBech32};
 use tempfile::tempdir;
-use tokio_tungstenite::tungstenite::{
-    Message as TungsteniteMessage, client::IntoClientRequest,
-};
+use tokio_tungstenite::tungstenite::{Message as TungsteniteMessage, client::IntoClientRequest};
 
 use crate::config::Drive;
 use crate::daemon::EmbeddedHashtreeHost;
@@ -107,14 +105,12 @@ async fn connect_gateway_ws(
     let mut request = format!("ws://127.0.0.1:{port}/ws")
         .into_client_request()
         .unwrap();
-    request.headers_mut().insert(
-        "Host",
-        http::HeaderValue::from_str(host_header).unwrap(),
-    );
-    request.headers_mut().insert(
-        "Origin",
-        http::HeaderValue::from_str(origin).unwrap(),
-    );
+    request
+        .headers_mut()
+        .insert("Host", http::HeaderValue::from_str(host_header).unwrap());
+    request
+        .headers_mut()
+        .insert("Origin", http::HeaderValue::from_str(origin).unwrap());
     let (stream, _) = tokio_tungstenite::connect_async(request).await.unwrap();
     stream
 }

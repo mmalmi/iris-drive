@@ -1,7 +1,6 @@
-# Iris Drive 0.1.36
+# Iris Drive 0.1.63
 
-- Keep device connections and signed updates working across intermediate peers.
-- Recover subscriptions automatically after peers reconnect.
-- Improve shared file reads when a request is interrupted or a provider changes.
-
-Physical-device probes were not run for this release.
+- Find My Drive, Devices, Shares, Backups and Settings in the same order across platforms.
+- See names, avatars and follow badges when sharing privately.
+- Create a share, join a folder and manage access in separate views.
+- Show access repair only on devices that can perform it.

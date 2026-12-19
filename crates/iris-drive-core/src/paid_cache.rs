@@ -115,7 +115,10 @@ impl PaidCacheConfig {
         );
         for mint in &self.cashu_mints {
             let valid = mint.starts_with("https://") || mint.starts_with("http://");
-            ensure!(valid, "Cashu mint URL `{mint}` must start with https:// or http://");
+            ensure!(
+                valid,
+                "Cashu mint URL `{mint}` must start with https:// or http://"
+            );
         }
         if let Some(sat) = self.peer_credit_sell_sat {
             ensure!(
@@ -421,7 +424,10 @@ mod tests {
         assert_eq!(cfg.max_disk_gb, 10);
         assert_eq!(cfg.tariff_msat_per_mb, 100);
         assert_eq!(cfg.cashu_mints, Vec::<String>::new());
-        assert!(cfg.to_embedded_paid_retrieval_json(None, true, true).is_none());
+        assert!(
+            cfg.to_embedded_paid_retrieval_json(None, true, true)
+                .is_none()
+        );
         assert!(cfg.to_embedded_torrent_seeder_json().is_none());
     }
 
@@ -441,16 +447,23 @@ mod tests {
         cfg.validate().unwrap();
         assert_eq!(cfg.cashu_mints, vec!["https://mint.minibits.cash/Bitcoin"]);
 
-        let paid = cfg.to_embedded_paid_retrieval_json(None, true, true).unwrap();
+        let paid = cfg
+            .to_embedded_paid_retrieval_json(None, true, true)
+            .unwrap();
         assert_eq!(paid["cache_ciphertext_only"], json!(true));
         assert_eq!(paid["provider"]["forward"], json!(true));
         assert_eq!(paid["provider"]["tariff"]["msat"], json!(250));
-        assert_eq!(paid["provider"]["mints"], json!(["https://mint.minibits.cash/Bitcoin"]));
+        assert_eq!(
+            paid["provider"]["mints"],
+            json!(["https://mint.minibits.cash/Bitcoin"])
+        );
         assert_eq!(paid["credit"]["sell_sat"], json!(1));
 
         // Missing helper omits Cashu provider cleanly (so embedded gateway still starts)
         // while keeping initialized peer-credit active and surfacing a clear warning.
-        let paid_no_helper = cfg.to_embedded_paid_retrieval_json(None, false, true).unwrap();
+        let paid_no_helper = cfg
+            .to_embedded_paid_retrieval_json(None, false, true)
+            .unwrap();
         assert!(paid_no_helper.get("provider").is_none());
         assert_eq!(paid_no_helper["credit"]["sell_sat"], json!(1));
         assert!(cfg.warning(false, true).unwrap().contains("htree-cashu"));
@@ -540,7 +553,13 @@ mod tests {
         let overview = paid_cache_overview(dir.path()).unwrap();
         assert!(overview.config.enabled);
         assert!(!overview.active);
-        assert!(overview.warning.as_deref().unwrap_or("").contains("credit.sqlite"));
+        assert!(
+            overview
+                .warning
+                .as_deref()
+                .unwrap_or("")
+                .contains("credit.sqlite")
+        );
 
         let host = crate::daemon::EmbeddedHashtreeHost::start(dir.path(), &cfg).unwrap();
         let base_url = host.status().base_url.clone();

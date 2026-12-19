@@ -220,8 +220,11 @@ async fn drive_full_p2p_2hop_webrtc_pubsub_and_blob_seeding_without_relays_or_bl
             .await;
     let bob_bound = bind_webrtc_only_drive_endpoint(&bob, &scope, vec![seed_bc_url]).await;
 
-    // Wait for all 3 endpoints to attach to their WS bootstrap seeds before dialing WebRTC.
+    // Signaling needs both ends of each seed connection. A client seeing its
+    // own link does not mean the seed can already forward the first offer.
     tokio::join!(
+        wait_for_ws_seed_count(&seed_ab, 2),
+        wait_for_ws_seed_count(&seed_bc, 2),
         wait_for_ws_seed_count(&alice_bound.native_endpoint, 1),
         wait_for_ws_seed_count(&transit_bound.native_endpoint, 2),
         wait_for_ws_seed_count(&bob_bound.native_endpoint, 1),

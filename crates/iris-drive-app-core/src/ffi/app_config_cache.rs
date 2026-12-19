@@ -79,10 +79,11 @@ impl NativeAppConfigCache {
 }
 
 pub(crate) fn load_native_runtime_config_cached(config_path: &Path) -> Result<AppConfig, String> {
-    let cached_fingerprint = NATIVE_RUNTIME_CONFIG_CACHE
-        .lock()
-        .ok()
-        .and_then(|cache| cache.get(config_path).map(|entry| entry.fingerprint.clone()));
+    let cached_fingerprint = NATIVE_RUNTIME_CONFIG_CACHE.lock().ok().and_then(|cache| {
+        cache
+            .get(config_path)
+            .map(|entry| entry.fingerprint.clone())
+    });
     let fingerprint = config_file_fingerprint_with_cached(config_path, cached_fingerprint.as_ref())
         .map_err(|error| format!("reading config metadata: {error}"))?;
     if let Ok(cache) = NATIVE_RUNTIME_CONFIG_CACHE.lock()

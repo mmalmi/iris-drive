@@ -395,9 +395,7 @@ fn provider_write_allows_empty_blossom_servers_and_preserves_empty_relays() {
         "unexpected local write error: {zero_result:#}"
     );
     assert_eq!(zero_result["publish"]["published_drive_root"], false);
-    let publish_error = zero_result["publish"]["error"]
-        .as_str()
-        .unwrap_or_default();
+    let publish_error = zero_result["publish"]["error"].as_str().unwrap_or_default();
     assert!(
         !publish_error.contains("unit tests publish only to loopback relays"),
         "empty relays silently reverted to public defaults: {zero_result:#}"

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.63 - 2026-12-20
+
+- Find My Drive, Devices, Shares, Backups and Settings in the same order on desktop, mobile and the web control panel.
+- Open a shared folder to see people and permissions. Names, avatars and follow badges replace raw user identifiers. Create and join folders in separate views.
+- Open My Drive in Finder from the simplified Mac home screen. Manage mirrored folders from Settings or the More menu.
+- Show access repair only on a device that can perform it. Improve folder delivery between peers and limit free gateway traffic according to verified contributions.
+- Use the unified Haps update format and let Haps handle updates for installations it manages.
+- Add an optional paid cache for encrypted data and reorganize settings on Umbrel.
+
 ## 0.1.62 - 2026-12-09
 
 - Fixed Windows Cloud Files idle CPU spike (32.7% → 1.6% steady-state) and

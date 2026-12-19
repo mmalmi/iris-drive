@@ -8,6 +8,7 @@ mod device_approval_command;
 mod device_approval_publish;
 mod labels;
 mod link_delivery;
+mod link_retry;
 pub(crate) use app_key_link_urls::*;
 use device_approval_ack::{
     handle_device_approval_applied_ack_app_message, handle_device_approval_receipt_app_message,
@@ -27,6 +28,7 @@ pub(crate) use iris_drive_core::app_key_link_transport::{
 };
 pub(crate) use labels::drive_role_label;
 use link_delivery::attempt_app_key_link_delivery;
+use link_retry::{app_key_link_request_send_due, app_key_link_roster_send_due};
 
 pub(crate) fn cmd_init(
     config_dir: &std::path::Path,
@@ -666,42 +668,6 @@ struct AuthorizedAppKeyLinkRosterSnapshot {
     frame_bytes: Vec<u8>,
     dck_generation: u64,
     created_at: i64,
-}
-
-fn app_key_link_request_send_due(
-    sent: Option<SentAppKeyLinkRequest>,
-    now: std::time::Instant,
-) -> bool {
-    let Some(sent) = sent else {
-        return true;
-    };
-    now.duration_since(sent.last_sent) >= app_key_link_request_retry_interval(sent.attempts)
-}
-
-fn app_key_link_request_retry_interval(attempts: u8) -> std::time::Duration {
-    if attempts < APP_KEY_LINK_REQUEST_STARTUP_BURST_ATTEMPTS {
-        std::time::Duration::from_millis(APP_KEY_LINK_REQUEST_STARTUP_RETRY_MILLIS)
-    } else {
-        std::time::Duration::from_secs(APP_KEY_LINK_REQUEST_RETRY_SECS)
-    }
-}
-
-fn app_key_link_roster_send_due(
-    sent: Option<SentAppKeyLinkRoster>,
-    now: std::time::Instant,
-) -> bool {
-    let Some(sent) = sent else {
-        return true;
-    };
-    now.duration_since(sent.last_sent) >= app_key_link_roster_retry_interval(sent.attempts)
-}
-
-fn app_key_link_roster_retry_interval(attempts: u8) -> std::time::Duration {
-    if attempts < APP_KEY_LINK_ROSTER_STARTUP_BURST_ATTEMPTS {
-        std::time::Duration::from_secs(APP_KEY_LINK_ROSTER_STARTUP_RETRY_SECS)
-    } else {
-        std::time::Duration::from_secs(APP_KEY_LINK_ROSTER_STEADY_RETRY_SECS)
-    }
 }
 
 pub(crate) async fn send_pending_app_key_link_request(

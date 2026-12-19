@@ -443,10 +443,7 @@ async fn resolve_target_root(
     }
 }
 
-fn remote_blossom_client(
-    config_dir: &Path,
-    config: &AppConfig,
-) -> hashtree_blossom::BlossomClient {
+fn remote_blossom_client(config_dir: &Path, config: &AppConfig) -> hashtree_blossom::BlossomClient {
     let keys = AppKey::load(key_path_in(config_dir)).map_or_else(
         |_| nostr_sdk::Keys::generate(),
         |app_key| app_key.keys().clone(),

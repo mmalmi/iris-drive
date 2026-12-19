@@ -257,14 +257,8 @@ async fn secure_selection(
     let updater = build_secure_updater(&config, &primary_ref, &fallback_ref).await?;
     let resolver = updater.resolver().clone();
     let selection = if let Some(reference) = explicit_override.clone() {
-        select_product_update_unified(
-            updater,
-            reference,
-            current_version,
-            mode,
-            &asset_policy(),
-        )
-        .await
+        select_product_update_unified(updater, reference, current_version, mode, &asset_policy())
+            .await
     } else {
         select_product_update_with_fallback(
             updater,
@@ -315,9 +309,7 @@ fn explicit_update_override(override_ref: Option<&str>) -> Result<Option<UpdateR
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .or(env_ref.as_deref());
-    raw.map(UpdateRef::parse)
-        .transpose()
-        .map_err(Into::into)
+    raw.map(UpdateRef::parse).transpose().map_err(Into::into)
 }
 
 pub(crate) fn product_update_reference(override_ref: Option<&str>) -> Result<UpdateRef> {

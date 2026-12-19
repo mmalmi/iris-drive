@@ -354,7 +354,10 @@ mod tests {
         let status = gateway_p2p_status(dir.path());
         assert_eq!(status["serverless"], true);
         assert_eq!(status["static_peer_count"], 1);
-        assert_eq!(status["background_budget"]["paying_upload_kib_per_sec"], 16384);
+        assert_eq!(
+            status["background_budget"]["paying_upload_kib_per_sec"],
+            16384
+        );
         assert_eq!(status["paid_cache"]["enabled"], true);
         assert_eq!(status["paid_cache"]["max_disk_gb"], 50);
     }

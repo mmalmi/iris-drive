@@ -1123,5 +1123,6 @@ mod tests {
     mod delayed_blob;
     include!("daemon/tests_part1.rs");
     include!("daemon/tests_part2.rs");
+    include!("daemon/tests_idle_and_followup.rs");
     include!("daemon/tests_part3.rs");
 }

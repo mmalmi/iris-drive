@@ -2782,7 +2782,7 @@ dependencies = [
 
 [[package]]
 name = "hashtree-provider"
-version = "0.1.62"
+version = "0.1.63"
 dependencies = [
  "async-trait",
  "futures",
@@ -3153,7 +3153,7 @@ dependencies = [
 
 [[package]]
 name = "idrive"
-version = "0.1.62"
+version = "0.1.63"
 dependencies = [
  "anyhow",
  "clap",
@@ -3305,7 +3305,7 @@ checksum = "cf370abdafd54d13e54a620e8c3e1145f28e46cc9d704bc6d94414559df41763"
 
 [[package]]
 name = "iris-drive-app-core"
-version = "0.1.62"
+version = "0.1.63"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -3334,7 +3334,7 @@ dependencies = [
 
 [[package]]
 name = "iris-drive-core"
-version = "0.1.62"
+version = "0.1.63"
 dependencies = [
  "aes-gcm 0.10.3",
  "anyhow",
@@ -3391,7 +3391,7 @@ dependencies = [
 
 [[package]]
 name = "iris-drive-linux"
-version = "0.1.62"
+version = "0.1.63"
 dependencies = [
  "gio",
  "glib",
