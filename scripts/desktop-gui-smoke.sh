@@ -639,17 +639,6 @@ function Current-IrisWindowProcess {
     Select-Object -First 1
 }
 
-function Find-ElementByName([System.Windows.Automation.AutomationElement]$Window, [string]$Name) {
-  $Condition = [System.Windows.Automation.PropertyCondition]::new(
-    [System.Windows.Automation.AutomationElement]::NameProperty,
-    $Name
-  )
-  return $Window.FindFirst(
-    [System.Windows.Automation.TreeScope]::Descendants,
-    $Condition
-  )
-}
-
 function Find-ButtonByName([System.Windows.Automation.AutomationElement]$Window, [string]$Name) {
   $Matches = $Window.FindAll(
     [System.Windows.Automation.TreeScope]::Descendants,
@@ -666,14 +655,6 @@ function Find-ButtonByName([System.Windows.Automation.AutomationElement]$Window,
     }
   }
   return $null
-}
-
-function Require-Element([System.Windows.Automation.AutomationElement]$Window, [string]$Name) {
-  $Element = Find-ElementByName $Window $Name
-  if (-not $Element) {
-    Fail "missing UI Automation element named '$Name'"
-  }
-  return $Element
 }
 
 function Invoke-Button(
@@ -764,19 +745,19 @@ function Confirm-ApprovalDialog([DateTime]$Deadline) {
   Fail "WPF device approval confirmation did not appear within $LinkActionTimeoutSeconds seconds"
 }
 
-function Wait-ElementByName(
+function Wait-Element(
   [System.Windows.Automation.AutomationElement]$Window,
-  [string]$Name
+  [string]$Name,
+  $Property = [System.Windows.Automation.AutomationElement]::NameProperty
 ) {
+  $Condition = [System.Windows.Automation.PropertyCondition]::new($Property, $Name)
   $Deadline = (Get-Date).AddSeconds($LinkActionTimeoutSeconds)
   while ((Get-Date) -lt $Deadline) {
-    $Element = Find-ElementByName $Window $Name
-    if ($Element) {
-      return $Element
-    }
+    $Element = $Window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $Condition)
+    if ($Element) { return $Element }
     Start-Sleep -Milliseconds 250
   }
-  Fail "missing UI Automation element named '$Name' after $LinkActionTimeoutSeconds seconds"
+  Fail "missing UI Automation element '$Name' after $LinkActionTimeoutSeconds seconds"
 }
 
 function Authorized-AppKeyCount($Status) {
@@ -898,19 +879,27 @@ try {
   $Status = Wait-ExpectedStatus -Deadline $ActionDeadline
   if ($ExpectedState -eq "approval_queued") { Log "IRIS_DRIVE_DESKTOP_GUI_APPROVAL_COMPLETED=1" }
   if ($ExpectedState -eq "awaiting_approval") {
-    [void](Wait-ElementByName $Window "Waiting for approval")
+    [void](Wait-Element $Window "Waiting for approval")
   } else {
-    [void](Require-Element $Window "My Drive")
+    [void](Wait-Element $Window "My Drive")
     if ($ExpectedState -eq "authorized") {
-      [void](Require-Element $Window "Open Drive Folder")
-      [void](Require-Element $Window "Files")
-      [void](Require-Element $Window "Storage")
-      [void](Require-Element $Window "Devices")
+      [void](Wait-Element $Window "Open Drive Folder")
+      [void](Wait-Element $Window "DrivesList" ([System.Windows.Automation.AutomationElement]::AutomationIdProperty))
       Invoke-Button $Window "Devices"
-      [void](Require-Element $Window "Linked Devices")
-      Invoke-Button $Window "Network"
-      [void](Require-Element $Window "FIPS")
-      [void](Require-Element $Window "Relays")
+      [void](Wait-Element $Window "Linked Devices")
+      Invoke-Button $Window "Shares"
+      Invoke-Button $Window "New share"
+      [void](Wait-Element $Window "Create shared folder")
+      # The worker is an ASCII PowerShell script. Construct the back chevron on the guest.
+      Invoke-Button $Window "$([char]0x2039) Shares"
+      Invoke-Button $Window "Join"
+      [void](Wait-Element $Window "Paste a share link")
+      Invoke-Button $Window "Settings"
+      [void](Wait-Element $Window "Storage")
+      $Network = Wait-Element $Window "Network"
+      $Network.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
+      [void](Wait-Element $Window "FIPS")
+      [void](Wait-Element $Window "Relays")
       Invoke-Button $Window "My Drive"
     }
   }

@@ -4,6 +4,7 @@ import plistlib
 import shlex
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -49,6 +50,44 @@ class MacAppRegistrationTests(unittest.TestCase):
             result = subprocess.run([str(executable)], env=environment, text=True,
                                     capture_output=True, timeout=10)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    @unittest.skipUnless(os.uname().sysname == "Darwin", "requires macOS process paths")
+    def test_release_smoke_selects_only_the_launched_copy(self):
+        source = (ROOT / "scripts/macos-release-smoke.sh").read_text()
+        start = source.index("app_pids_for_path() {")
+        lookup = source[start:source.index("\n}", start) + 2]
+        with tempfile.TemporaryDirectory() as tmp:
+            app = Path(tmp) / "App [test].app"
+            binary = app / "Contents/MacOS/Example"
+            binary.parent.mkdir(parents=True)
+            # A copied system executable can be killed by macOS code signing checks.
+            subprocess.run(["xcrun", "clang", "-x", "c", "-", "-o", str(binary)],
+                           input=b"#include <stdio.h>\nint main(void) { getchar(); return 0; }",
+                           check=True, timeout=30)
+
+            def matches(bundle, name):
+                result = subprocess.run(["bash", "-c", lookup + '\napp_pids_for_path "$1" "$2"',
+                                         "lookup", str(bundle), name], text=True, capture_output=True,
+                                        env={**os.environ, "WORK_DIR": tmp}, timeout=5, check=True)
+                return result.stdout.split()
+
+            # An empty array on the system Bash can expand into a single empty value.
+            self.assertFalse(matches("", ""), "an empty path must never match other apps")
+            with subprocess.Popen([binary], stdin=subprocess.PIPE) as owned, subprocess.Popen(
+                ["bash", "-c", "read -r _", str(binary)], stdin=subprocess.PIPE
+            ) as unrelated:
+                try:
+                    # Like LaunchServices, wait for the executable to be visible to ps.
+                    deadline = time.monotonic() + 5
+                    while not (pids := matches(app, binary.name)) and time.monotonic() < deadline:
+                        self.assertIsNone(owned.poll())
+                        time.sleep(0.05)
+                    self.assertEqual(pids, [str(owned.pid)])
+                    self.assertFalse(matches(app, ""))
+                    self.assertIsNone(unrelated.poll())
+                finally:
+                    owned.stdin.close()
+                    unrelated.stdin.close()
 
     def test_release_smoke_detaches_owned_dmg_after_copy_or_copy_failure(self):
         source = (ROOT / "scripts/macos-release-smoke.sh").read_text()

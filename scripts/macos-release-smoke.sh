@@ -12,8 +12,8 @@ ALIVE_SECONDS="${IRIS_DRIVE_MACOS_RELEASE_SMOKE_ALIVE_SECONDS:-3}"
 RESULT_PATH="$ARTIFACT_ROOT/macos-release-smoke.json"
 WORK_DIR=""
 DMG_MOUNT=""
-LAUNCHED_PIDS=()
-RELAUNCH_APP_PATHS=()
+LAUNCHED_PID=""
+LAUNCHED_APP=""
 REGISTERED_APP_PATHS=()
 LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 
@@ -71,6 +71,7 @@ cleanup() {
   stop_launched_apps
   if [[ -x "$LSREGISTER" ]]; then
     for app in "${REGISTERED_APP_PATHS[@]:-}"; do
+      [[ -n "$app" ]] || continue
       "$LSREGISTER" -u "$app" >/dev/null 2>&1 || true
     done
   fi
@@ -80,36 +81,26 @@ cleanup() {
   if [[ -n "$WORK_DIR" ]]; then
     rm -rf "$WORK_DIR" >/dev/null 2>&1 || true
   fi
-  for app in "${RELAUNCH_APP_PATHS[@]:-}"; do
-    if [[ -d "$app" ]]; then
-      log "restoring app that was running before release smoke: $app"
-      open "$app" >/dev/null 2>&1 || true
-    fi
-  done
 }
 trap cleanup EXIT
 
 stop_launched_apps() {
-  for pid in "${LAUNCHED_PIDS[@]:-}"; do
-    kill "$pid" >/dev/null 2>&1 || true
-  done
-  for _ in {1..20}; do
-    local any_alive=0
-    for pid in "${LAUNCHED_PIDS[@]:-}"; do
-      if kill -0 "$pid" >/dev/null 2>&1; then
-        any_alive=1
-      fi
+  [[ -n "$LAUNCHED_PID" && -n "$LAUNCHED_APP" ]] || return 0
+  local executable
+  executable="$(bundle_executable "$LAUNCHED_APP")"
+  if app_pids_for_path "$LAUNCHED_APP" "$executable" | grep -Fxq "$LAUNCHED_PID"; then
+    kill "$LAUNCHED_PID" >/dev/null 2>&1 || true
+    for _ in {1..20}; do
+      kill -0 "$LAUNCHED_PID" >/dev/null 2>&1 || break
+      sleep 0.1
     done
-    [[ "$any_alive" -eq 0 ]] && break
-    sleep 0.1
-  done
-  for pid in "${LAUNCHED_PIDS[@]:-}"; do
-    if kill -0 "$pid" >/dev/null 2>&1; then
-      log "force-stopping isolated release-smoke pid $pid"
-      kill -KILL "$pid" >/dev/null 2>&1 || true
+    if app_pids_for_path "$LAUNCHED_APP" "$executable" | grep -Fxq "$LAUNCHED_PID"; then
+      log "force-stopping isolated release-smoke pid $LAUNCHED_PID"
+      kill -KILL "$LAUNCHED_PID" >/dev/null 2>&1 || true
     fi
-  done
-  LAUNCHED_PIDS=()
+  fi
+  LAUNCHED_PID=""
+  LAUNCHED_APP=""
 }
 
 while [[ $# -gt 0 ]]; do
@@ -154,55 +145,27 @@ bundle_executable() {
 }
 
 app_pids_for_path() {
-  local app="$1"
-  local executable="$2"
-  pgrep -f "$app/Contents/MacOS/$executable" 2>/dev/null || true
-}
+  local app="$1" executable="$2"
+  [[ -n "$WORK_DIR" && -n "$app" && -n "$executable" && "$executable" != */* ]] || return 0
+  # Only the temporary copy launched by this run can be a cleanup target.
+  # Process arguments can contain arbitrary paths, so compare executable names literally.
+  python3 - "$WORK_DIR" "$app/Contents/MacOS/$executable" <<'PYTHON'
+import os
+import subprocess
+import sys
 
-stop_conflicting_apps() {
-  local bundle_identifier executable_path app candidate_identifier
-  bundle_identifier="$(/usr/bin/plutil -extract CFBundleIdentifier raw -o - \
-    "$APP_PATH/Contents/Info.plist")"
-
-  while IFS= read -r pid; do
-    [[ -n "$pid" ]] || continue
-    executable_path="$(lsof -a -p "$pid" -d txt -Fn 2>/dev/null \
-      | sed -n 's/^n//p' \
-      | grep '/Contents/MacOS/' \
-      | head -n 1 \
-      || true)"
-    [[ "$executable_path" == */Contents/MacOS/* ]] || continue
-    app="${executable_path%%/Contents/MacOS/*}"
-    [[ -f "$app/Contents/Info.plist" ]] || continue
-    candidate_identifier="$(/usr/bin/plutil -extract CFBundleIdentifier raw -o - \
-      "$app/Contents/Info.plist" 2>/dev/null || true)"
-    [[ "$candidate_identifier" == "$bundle_identifier" ]] || continue
-
-    log "stopping same-bundle app before isolated release smoke: $app (pid $pid)"
-    RELAUNCH_APP_PATHS+=("$app")
-    kill "$pid" >/dev/null 2>&1 || true
-  done < <(pgrep -f '/Contents/MacOS/Iris Drive($| )' 2>/dev/null || true)
-
-  for _ in {1..50}; do
-    local any_alive=0
-    for app in "${RELAUNCH_APP_PATHS[@]:-}"; do
-      executable_path="$(bundle_executable "$app")"
-      if [[ -n "$(app_pids_for_path "$app" "$executable_path")" ]]; then
-        any_alive=1
-      fi
-    done
-    [[ "$any_alive" -eq 0 ]] && return
-    sleep 0.1
-  done
-
-  for app in "${RELAUNCH_APP_PATHS[@]:-}"; do
-    executable_path="$(bundle_executable "$app")"
-    while IFS= read -r pid; do
-      [[ -n "$pid" ]] || continue
-      log "force-stopping same-bundle app before release smoke: $app (pid $pid)"
-      kill -KILL "$pid" >/dev/null 2>&1 || true
-    done < <(app_pids_for_path "$app" "$executable_path")
-  done
+work, expected = map(os.path.realpath, sys.argv[1:])
+if os.path.commonpath((work, expected)) != work or not os.path.isfile(expected):
+    sys.exit(0)
+processes = subprocess.check_output(["/bin/ps", "-axww", "-o", "pid=,comm="], text=True)
+for line in processes.splitlines():
+    fields = line.split(None, 1)
+    if len(fields) != 2 or not fields[0].isdigit():
+        continue
+    path = fields[1]
+    if os.path.basename(path) == os.path.basename(expected) and os.path.realpath(path) == expected:
+        print(fields[0])
+PYTHON
 }
 
 signature_team_identifier() {
@@ -407,7 +370,8 @@ launch_app() {
   else
     log "$label did not write startup debug log; continuing with process liveness"
   fi
-  LAUNCHED_PIDS+=("$pid")
+  LAUNCHED_PID="$pid"
+  LAUNCHED_APP="$app"
 
   local alive_until=$((SECONDS + ALIVE_SECONDS))
   while (( SECONDS < alive_until )); do
@@ -421,7 +385,6 @@ verify_dmg
 
 archive_app="$(extract_archive_app)"
 verify_app_bundle "$archive_app"
-stop_conflicting_apps
 launch_app "archive-app" "$archive_app"
 stop_launched_apps
 
