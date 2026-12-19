@@ -39,24 +39,27 @@ final class ShareSaveModelTests: XCTestCase {
         let model = ShareSaveModel()
         let staged = item("Notes.txt")
         let parent = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let config = parent.appendingPathComponent("profile")
+        let origin = parent.appendingPathComponent("profile")
         defer { try? FileManager.default.removeItem(at: parent) }
-        createIsolatedProfile(at: config.path)
-        _ = IrisDriveNativeProvider.mkdir(dataDir: config.path, path: "Trip")
+        createIsolatedProfile(at: origin.path)
+        _ = IrisDriveNativeProvider.mkdir(dataDir: origin.path, path: "Trip")
         struct Listing: Decodable { let save_folders: [String]?; let error: String? }
-        @Sendable func listing() throws -> Listing {
-            let text = IrisDriveNativeProvider.list(dataDir: config.path)
+        @Sendable func listing(at directory: URL) throws -> Listing {
+            let text = IrisDriveNativeProvider.list(dataDir: directory.path)
             return try JSONDecoder().decode(Listing.self, from: Data(text.utf8))
         }
-        let expectedFolders = try XCTUnwrap(try listing().save_folders)
+        let expectedFolders = try XCTUnwrap(try listing(at: origin).save_folders)
         XCTAssertTrue(expectedFolders.contains("Trip"))
+        // A new receiver has no cached listing from the successful read above.
+        let config = parent.appendingPathComponent("receiver")
+        try FileManager.default.moveItem(at: origin, to: config)
         let blocks = config.appendingPathComponent("blocks")
         let held = parent.appendingPathComponent("in-transit")
         try FileManager.default.moveItem(at: blocks, to: held)
         let reads = Recorder()
         await model.prepareDestinations(for: [staged], delays: [.zero]) {
             reads.add("read")
-            let response = try listing()
+            let response = try listing(at: config)
             if let error = response.error {
                 // Deliver the withheld blocks after this real provider read has failed.
                 if FileManager.default.fileExists(atPath: blocks.path) {

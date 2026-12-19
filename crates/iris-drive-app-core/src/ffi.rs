@@ -1367,7 +1367,9 @@ impl NativeAppRuntime {
                 Path::new(&self.data_dir),
                 &json!({"running": false, "state": "starting"}),
             );
-            let _ = self.browser_gateway_stop.send(false);
+            // The previous worker dropped the last receiver when iOS suspended.
+            // Reset the retained stop flag before the next worker subscribes.
+            self.browser_gateway_stop.send_replace(false);
             let data_dir = self.data_dir.clone();
             let running = self.browser_gateway_running.clone();
             let stop = self.browser_gateway_stop.subscribe();
@@ -1425,11 +1427,11 @@ impl NativeAppRuntime {
     fn stop_browser_gateway(&mut self) {
         #[cfg(all(not(test), any(target_os = "ios", target_os = "android")))]
         {
-            let _ = self.browser_gateway_stop.send(true);
             write_native_browser_gateway_status(
                 Path::new(&self.data_dir),
                 &json!({"running": false, "state": "stopping"}),
             );
+            let _ = self.browser_gateway_stop.send(true);
         }
     }
 
