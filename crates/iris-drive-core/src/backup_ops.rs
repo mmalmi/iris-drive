@@ -599,14 +599,12 @@ fn normalize_pubkey(input: &str) -> Result<String> {
     if trimmed.starts_with("npub1") {
         return PublicKey::from_bech32(trimmed)
             .map(|pubkey| pubkey.to_hex())
-            .map_err(|error| anyhow::anyhow!("parsing npub: {error}"));
+            .map_err(|error| anyhow::anyhow!("Invalid backup address: {error}"));
     }
     if trimmed.len() == 64 && trimmed.chars().all(|c| c.is_ascii_hexdigit()) {
         return Ok(trimmed.to_owned());
     }
-    Err(anyhow::anyhow!(
-        "expected npub1... or 64-char hex pubkey, got {trimmed}"
-    ))
+    Err(anyhow::anyhow!("Enter a valid backup address."))
 }
 
 fn pubkey_npub(hex: &str) -> String {

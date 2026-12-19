@@ -94,9 +94,12 @@ pub fn device_storage_view(
             DeviceRowInput {
                 pubkey: pubkey.clone(),
                 name: name(pubkey)
-                    .map(|name| name.trim().to_owned())
-                    .filter(|name| !name.is_empty())
-                    .unwrap_or_else(|| short_npub(&pubkey_npub(pubkey))),
+                    .as_deref()
+                    .and_then(crate::display_names::readable_name)
+                    .map_or_else(
+                        || crate::display_names::generated_name(pubkey),
+                        str::to_owned,
+                    ),
                 current,
                 connected: !current && connected(pubkey),
                 report: if current {
@@ -201,9 +204,4 @@ fn row_view(
         folders,
         notes,
     }
-}
-
-fn short_npub(npub: &str) -> String {
-    let start = npub.chars().take(12).collect::<String>();
-    format!("{start}…")
 }

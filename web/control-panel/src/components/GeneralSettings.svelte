@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { formatBytes } from '../lib/format';
+  import { copyText, formatBytes } from '../lib/format';
   import type { DaemonRuntimeStatus, SettingsAction, UiState } from '../lib/types';
 
+  let copied = $state(false);
   let { ui, daemon, version, busy, onAction }: {
     ui: UiState;
     daemon: DaemonRuntimeStatus;
@@ -72,8 +73,12 @@
       <dd>{ui.profile.current_app_key_label}</dd>
     {/if}
     {#if ui.profile?.current_app_key_npub}
-      <dt>Device key</dt>
-      <dd class="mono">{ui.profile.current_app_key_npub}</dd>
+      <dt>Device ID</dt>
+      <dd>
+        <button class="btn sm" onclick={async () => { copied = await copyText(ui.profile?.current_app_key_npub ?? ''); }}>
+          {copied ? 'Copied' : 'Copy device ID'}
+        </button>
+      </dd>
     {/if}
     <dt>Data directory</dt>
     <dd class="mono">{ui.paths.data_dir}</dd>

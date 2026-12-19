@@ -218,6 +218,12 @@ private fun JSONArray?.toPendingShareJoins(): List<PendingShareJoinState> {
     }
 }
 
+internal data class SharePerson(val avatarPng: String, val badge: String, val indirect: Boolean)
+
+internal fun JSONObject.sharePerson(): SharePerson? = optJSONObject("person")?.let {
+    SharePerson(it.optString("avatar_png"), it.optString("badge"), it.optBoolean("indirect"))
+}
+
 internal data class PendingShareInviteState(
     val representativeNpubHint: String,
     val displayName: String,
@@ -225,6 +231,7 @@ internal data class PendingShareInviteState(
     val roleLabel: String,
     val status: String,
     val statusLabel: String,
+    val person: SharePerson? = null,
 )
 
 internal data class ShareMemberState(
@@ -238,6 +245,7 @@ internal data class ShareMemberState(
     val status: String,
     val statusLabel: String,
     val appKeyCount: Int,
+    val person: SharePerson? = null,
 )
 
 internal data class RelayStatus(
@@ -839,6 +847,7 @@ private fun JSONArray?.toShareMembers(): List<ShareMemberState> {
             val item = optJSONObject(index) ?: continue
             add(
                 ShareMemberState(
+                    person = item.sharePerson(),
                     profileId = item.optString("profile_id"),
                     name = item.optString("name"),
                     detail = item.optString("detail"),
@@ -862,6 +871,7 @@ private fun JSONArray?.toPendingShareInvites(): List<PendingShareInviteState> {
             val item = optJSONObject(index) ?: continue
             add(
                 PendingShareInviteState(
+                    person = item.sharePerson(),
                     representativeNpubHint = item.optString("representative_npub_hint"),
                     displayName = item.optString("display_name"),
                     role = item.optString("role"),

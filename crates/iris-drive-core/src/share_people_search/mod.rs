@@ -25,13 +25,15 @@ use serde::{Deserialize, Serialize};
 
 use crate::app_key_summary::pubkey_npub;
 use crate::config::AppConfig;
+use crate::display_names::{generated_name, readable_name};
 use crate::link_input::normalize_app_key_pubkey;
 use crate::paths::config_path_in;
 use crate::sharing::ShareMemberStatus;
 
 pub use graph_store::{
-    CachedSocialProfile, SOCIAL_GRAPH_FILE, SOCIAL_PROFILES_CACHE_FILE, load_cached_social_graph,
-    load_cached_social_profiles, save_cached_social_graph, save_cached_social_profiles,
+    CachedSocialProfile, SOCIAL_GRAPH_FILE, SOCIAL_PROFILES_CACHE_FILE, cached_person,
+    load_cached_social_graph, load_cached_social_profiles, save_cached_social_graph,
+    save_cached_social_profiles,
 };
 pub use profile_index::{
     PROFILE_INDEX_NPUB, PROFILE_INDEX_SNAPSHOT, PROFILE_INDEX_TREE, pinned_profile_index_root,
@@ -50,6 +52,7 @@ pub struct ShareContactCandidate {
     pub npub: Option<String>,
     pub display_name: Option<String>,
     pub nip05: Option<String>,
+    pub picture: Option<String>,
     pub order: usize,
 }
 
@@ -59,10 +62,14 @@ pub struct RankedShareContact {
     pub pubkey: String,
     pub npub: String,
     pub display_name: String,
+    #[serde(default)]
+    pub subtitle: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nip05: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub follow_distance: Option<u32>,
+    #[serde(skip)]
+    pub picture: Option<String>,
     pub followed_by_friends: usize,
     pub score: f64,
     #[serde(skip)]
@@ -179,7 +186,32 @@ pub fn rank_share_contacts(
     let mut ranked: Vec<RankedShareContact> = best_by_pubkey.into_values().collect();
     ranked.sort_by(compare_ranked);
     ranked.truncate(limit);
+    distinguish_namesakes(&mut ranked);
     ranked
+}
+
+// Only distinguish rows whose visible text would otherwise be identical.
+fn distinguish_namesakes(rows: &mut [RankedShareContact]) {
+    let mut groups = BTreeMap::new();
+    for (index, row) in rows.iter().enumerate() {
+        let visible = (row.display_name.to_lowercase(), row.subtitle.to_lowercase());
+        groups.entry(visible).or_insert_with(Vec::new).push(index);
+    }
+    for group in groups.values().filter(|group| group.len() > 1) {
+        for &index in group {
+            let row = &mut rows[index];
+            let alias = generated_name(&row.pubkey);
+            let label = row
+                .nip05
+                .as_deref()
+                .filter(|address| *address != row.display_name && *address != row.subtitle)
+                .unwrap_or(&alias);
+            if !row.subtitle.is_empty() {
+                row.subtitle.push_str(" · ");
+            }
+            row.subtitle.push_str(label);
+        }
+    }
 }
 
 /// Search people to invite to a shared folder for the profile stored in
@@ -287,7 +319,18 @@ pub async fn search_share_people_with_options<S: Store + 'static>(
         candidates.extend(published);
     }
 
-    rank_share_contacts(trimmed, &candidates, graph.as_ref(), options.limit)
+    let mut results = rank_share_contacts(trimmed, &candidates, graph.as_ref(), options.limit);
+    for result in &mut results {
+        result.picture = network_enabled
+            .then(|| {
+                profiles
+                    .get(&result.pubkey)
+                    .and_then(|p| p.picture.clone())
+                    .or_else(|| result.picture.take())
+            })
+            .flatten();
+    }
+    results
 }
 
 fn is_hex_pubkey(value: &str) -> bool {
@@ -333,6 +376,7 @@ fn known_share_member_candidates(
                 pubkey,
                 display_name: member.display_name.filter(|name| !name.trim().is_empty()),
                 nip05: None,
+                picture: None,
                 order: candidates.len(),
             });
         }
@@ -359,6 +403,7 @@ fn followed_profile_candidates(
             pubkey,
             display_name,
             nip05,
+            picture: profile.and_then(|entry| entry.picture.clone()),
             order: 100 + idx,
         });
     }
@@ -375,6 +420,7 @@ fn direct_pubkey_candidate(
         npub: Some(pubkey_npub(&pubkey)),
         display_name: profile.and_then(CachedSocialProfile::preferred_name),
         nip05: profile.and_then(|entry| entry.nip05.clone()),
+        picture: profile.and_then(|entry| entry.picture.clone()),
         pubkey,
         order: 50,
     })
@@ -388,28 +434,17 @@ fn score_candidate(
     let pubkey =
         normalize_app_key_pubkey(candidate.npub.as_deref().unwrap_or(&candidate.pubkey)).ok()?;
     let npub = pubkey_npub(&pubkey);
-    let short_npub: String = npub.chars().take(12).collect();
-    let display_name = candidate
-        .display_name
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .or_else(|| {
-            candidate
-                .nip05
-                .as_deref()
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-        })
-        .unwrap_or(&short_npub)
-        .to_owned();
-
     let nip05 = candidate
         .nip05
         .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
+        .and_then(readable_name)
         .map(str::to_owned);
+    let name = candidate
+        .display_name
+        .as_deref()
+        .and_then(readable_name)
+        .or(nip05.as_deref());
+    let display_name = name.map_or_else(|| generated_name(&pubkey), str::to_owned);
 
     if !normalized_query.is_empty() {
         let query_pubkey = normalize_app_key_pubkey(normalized_query).ok();
@@ -446,11 +481,25 @@ fn score_candidate(
     let capped_friends = u32::try_from(followed_by_friends.min(20)).unwrap_or(20);
     let social_score = graph_score + f64::from(capped_friends) / 100.0;
 
+    let subtitle = match (follow_distance, followed_by_friends) {
+        (Some(1), _) => "You follow them".to_owned(),
+        (_, 1) => "Followed by 1 friend".to_owned(),
+        (_, count) if count > 1 => format!("Followed by {count} friends"),
+        _ if name.is_none() => "Generated name".to_owned(),
+        _ => nip05
+            .as_deref()
+            .filter(|address| **address != display_name)
+            .unwrap_or_default()
+            .to_owned(),
+    };
+
     Some(RankedShareContact {
+        subtitle,
         pubkey,
         npub,
         display_name,
         nip05,
+        picture: candidate.picture.clone(),
         follow_distance,
         followed_by_friends,
         score: query_score + social_score,

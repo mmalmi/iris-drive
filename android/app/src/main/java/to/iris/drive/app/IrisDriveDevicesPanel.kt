@@ -138,6 +138,7 @@ internal fun DevicesPanel(
             onToggle = { showAddDevice = !showAddDevice },
         ) {
             AddDevicePanel(
+                onCopyDeviceKey = onCopyDeviceKey,
                 inboundRequests = inboundRequests,
                 canApprove = canApprove,
                 request = request,
@@ -292,21 +293,11 @@ private fun DeviceActorRow(
                 style = MaterialTheme.typography.bodySmall,
             )
             if (device.isCurrentDevice) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        device.pubkey,
-                        color = Muted,
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(
-                        onClick = { onCopyDeviceKey(device.pubkey) },
-                        modifier = Modifier.testTag("copyCurrentDeviceKey"),
-                    ) {
-                        Text("Copy Device ID")
-                    }
+                TextButton(
+                    onClick = { onCopyDeviceKey(device.pubkey) },
+                    modifier = Modifier.testTag("copyCurrentDeviceKey"),
+                ) {
+                    Text("Copy Device ID")
                 }
             } else if (device.detail.isNotBlank()) {
                 Text(device.detail, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -456,6 +447,7 @@ private fun AddDeviceDisclosureSection(
 
 @Composable
 private fun AddDevicePanel(
+    onCopyDeviceKey: (String) -> Unit,
     inboundRequests: List<AppKeyLinkRequestState>,
     canApprove: Boolean,
     request: String,
@@ -480,12 +472,9 @@ private fun AddDevicePanel(
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.weight(1f)) {
                         Text(inbound.label.ifBlank { "New device" }, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            inbound.devicePubkey,
-                            color = Muted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        TextButton(onClick = { onCopyDeviceKey(inbound.devicePubkey) }) {
+                            Text("Copy Device ID")
+                        }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(

@@ -235,7 +235,7 @@ pub fn parse_remote_link(input: &str) -> Result<RemoteLinkTarget> {
 
     if first.to_ascii_lowercase().starts_with("npub1") {
         let decoded_npub = percent_decode(first)?.trim().to_ascii_lowercase();
-        let pubkey = PublicKey::from_bech32(&decoded_npub).context("invalid npub")?;
+        let pubkey = PublicKey::from_bech32(&decoded_npub).context("Invalid profile ID")?;
         let npub = pubkey.to_bech32()?;
         let pubkey_hex = pubkey.to_hex();
         let tree_name = percent_decode(

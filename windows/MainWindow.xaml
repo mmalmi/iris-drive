@@ -197,8 +197,6 @@
                      Foreground="{StaticResource IrisMutedBrush}"
                      TextWrapping="Wrap"
                      Margin="0,0,0,12" />
-          <TextBlock Text="Current Device ID" Style="{StaticResource FieldName}" Margin="0,0,0,4" />
-          <TextBox x:Name="RevokedDeviceBox" IsReadOnly="True" MinHeight="34" Margin="0,0,0,10" />
           <Button Style="{StaticResource SetupButton}" Click="CopyRevokedDevice_Click" Margin="0,0,0,10">
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
               <TextBlock Text="&#xE8C8;" Style="{StaticResource IconGlyph}" Margin="0,0,7,0" />
@@ -442,9 +440,8 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                   </Grid.RowDefinitions>
-                  <TextBlock Text="Current Device ID" Style="{StaticResource FieldName}" />
-                  <TextBlock x:Name="DeviceValue" Grid.Column="1" Style="{StaticResource ValueText}" />
-                  <Button Grid.Column="2" Style="{StaticResource IconButton}" Click="CopyDevice_Click">
+                  <TextBlock Text="Copy Device ID" Style="{StaticResource FieldName}" />
+                  <Button Grid.Column="2" Style="{StaticResource IconButton}" Click="CopyDevice_Click" ToolTip="Copy device ID">
                     <TextBlock Text="&#xE8C8;" Style="{StaticResource IconGlyph}" />
                   </Button>
                   <TextBlock Grid.Row="1" Text="State" Style="{StaticResource FieldName}" Margin="0,8,0,0" Visibility="Collapsed" />
@@ -581,13 +578,6 @@
                 </StackPanel>
               </Button>
               <TextBlock Text="Calendar" Style="{StaticResource FieldName}" Margin="0,16,0,6" />
-              <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                <TextBlock Text="CalDAV URL" Style="{StaticResource FieldName}" Width="90" />
-                <TextBlock x:Name="CalDavUrlText"
-                           Style="{StaticResource ValueText}"
-                           TextWrapping="NoWrap"
-                           TextTrimming="CharacterEllipsis" />
-              </StackPanel>
               <Button x:Name="CopyCalDavButton" Click="CopyCalDav_Click" HorizontalAlignment="Left">
                 <StackPanel Orientation="Horizontal">
                   <TextBlock Text="&#xE787;" Style="{StaticResource IconGlyph}" Margin="0,0,7,0" />

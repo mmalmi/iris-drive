@@ -467,6 +467,9 @@ pub async fn add_person_to_share(
     display_name: Option<String>,
     timeout: Duration,
 ) -> Result<ResolvedShareRecipient> {
+    let recipient = normalize_app_key_pubkey(pubkey_or_npub).map_err(|_| {
+        anyhow::anyhow!("Select a person from the search results or paste their profile ID.")
+    })?;
     let config = AppConfig::load_or_default(config_path_in(config_dir))?;
     let client = crate::relay_sync::connect(&config.relays)
         .await
@@ -475,7 +478,7 @@ pub async fn add_person_to_share(
         config_dir,
         &client,
         share_id,
-        pubkey_or_npub,
+        &recipient,
         role,
         display_name,
         timeout,
@@ -496,7 +499,7 @@ pub async fn add_person_to_share_with_client(
 ) -> Result<ResolvedShareRecipient> {
     let mut resolved = find_share_recipient(client, pubkey_or_npub, timeout)
         .await?
-        .context("No Iris Drive account was found for that key")?;
+        .context("No Iris Drive account was found for this person.")?;
     if let Some(name) = display_name
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty())

@@ -23,6 +23,7 @@ struct IrisDriveBackupFriend: Identifiable {
     var id: String { npub }
     let npub: String
     let label: String
+    let displayName: String
     let quotaBytes: UInt64
     let usedBytes: UInt64
     let state: String
@@ -32,6 +33,7 @@ struct IrisDriveBackupFriend: Identifiable {
     init(json: [String: Any]) {
         npub = json["npub"] as? String ?? ""
         label = json["label"] as? String ?? ""
+        displayName = json["display_name"] as? String ?? (label.isEmpty ? "Backup friend" : label)
         quotaBytes = (json["quota_bytes"] as? NSNumber)?.uint64Value ?? 0
         usedBytes = (json["used_bytes"] as? NSNumber)?.uint64Value ?? 0
         state = json["state"] as? String ?? ""
@@ -132,7 +134,7 @@ struct FriendBackupsSection: View {
         HStack(spacing: 12) {
             Image(systemName: "person.fill").foregroundStyle(.secondary).frame(width: 24)
             VStack(alignment: .leading, spacing: 3) {
-                Text(friend.label.isEmpty ? shortValue(friend.npub) : friend.label)
+                Text(friend.displayName)
                     .font(.callout.weight(.medium))
                 Text("\(backupByteLabel(friend.usedBytes)) used · \(backupByteLabel(friend.quotaBytes)) offered")
                     .font(.caption).foregroundStyle(.secondary)
@@ -152,7 +154,7 @@ struct FriendBackupsSection: View {
                 Image(systemName: "trash")
             }
             .help("Remove friend")
-            .accessibilityLabel("Remove \(friend.label.isEmpty ? "friend" : friend.label)")
+            .accessibilityLabel("Remove \(friend.displayName)")
         }
         .padding(.vertical, 6)
     }

@@ -354,6 +354,11 @@ public sealed class IrisDriveStatusData
         return rows;
     }
 
+    private static SharePerson? ReadSharePerson(JsonElement row) =>
+        row.TryGetProperty("person", out var person) && person.ValueKind == JsonValueKind.Object
+            ? new SharePerson(String(person, "avatar_png") ?? "", String(person, "badge") ?? "", Bool(person, "indirect"))
+            : null;
+
     private static IReadOnlyList<ShareMemberRow> NativeShareMemberRows(JsonElement share)
     {
         if (!share.TryGetProperty("members", out var members) ||
@@ -376,7 +381,7 @@ public sealed class IrisDriveStatusData
                 String(member, "status_label") ?? "",
                 Int(member, "app_key_count"),
                 Bool(member, "can_revoke"),
-                Bool(member, "can_change_role")));
+                Bool(member, "can_change_role"), ReadSharePerson(member)));
         }
 
         return rows;
@@ -419,7 +424,7 @@ public sealed class IrisDriveStatusData
                 String(invite, "role") ?? "",
                 String(invite, "role_label") ?? "",
                 String(invite, "status") ?? "",
-                String(invite, "status_label") ?? ""));
+                String(invite, "status_label") ?? "", ReadSharePerson(invite)));
         }
 
         return rows;
@@ -586,13 +591,16 @@ public sealed record LinkContributorRow(string ProfileId, string Name, string Re
 /// A folder this PC asked to join from a link, still waiting to be let in.
 public sealed record PendingShareJoinRow(string ShareId, string DisplayName, string RoleLabel);
 
+public sealed record SharePerson(string AvatarPng, string Badge, bool Indirect);
+
 public sealed record PendingShareInviteRow(
     string RepresentativeNpubHint,
     string DisplayName,
     string Role,
     string RoleLabel,
     string Status,
-    string StatusLabel);
+    string StatusLabel,
+    SharePerson? Person = null);
 
 public sealed record ShareMemberRow(
     string ProfileId,
@@ -605,7 +613,8 @@ public sealed record ShareMemberRow(
     string StatusLabel,
     int AppKeyCount,
     bool CanRevoke,
-    bool CanChangeRole);
+    bool CanChangeRole,
+    SharePerson? Person = null);
 
 public sealed record FipsDiagnostics(
     bool Enabled,
@@ -685,9 +694,9 @@ public sealed record FipsDiagnostics(
         var rows = new List<FipsPeerDiagnostic>();
         foreach (var peer in peers.EnumerateArray())
         {
-            var npub = String(peer, "npub") ?? "peer";
+            var displayName = String(peer, "display_name") ?? "Peer";
             var label = String(peer, "connection_label") ?? "";
-            rows.Add(new FipsPeerDiagnostic(npub, label));
+            rows.Add(new FipsPeerDiagnostic(displayName, label));
         }
         return rows;
     }
@@ -715,7 +724,7 @@ public sealed record FipsDiagnostics(
     }
 }
 
-public sealed record FipsPeerDiagnostic(string Npub, string Subtitle);
+public sealed record FipsPeerDiagnostic(string DisplayName, string Subtitle);
 
 public sealed record RelayStatusRow(
     string Url,

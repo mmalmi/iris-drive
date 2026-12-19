@@ -135,7 +135,6 @@ private struct RevokedDeviceSetupView: View {
 
                 Section("Device removed") {
                     Text("This device no longer has access to Iris Drive.")
-                    LabeledContent("Current Device ID", value: model.devicePublicKey)
                     Button {
                         model.copyDeviceKey()
                     } label: {
@@ -881,21 +880,10 @@ struct DevicesView: View {
         DisclosureGroup {
             if let report { DeviceStorageDetails(device: report) }
             if device.isCurrentDevice {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 10) {
-                        Text(model.devicePublicKey)
-                            .font(.footnote.monospaced())
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .textSelection(.enabled)
-                        Spacer()
-                        Button {
-                            model.copyDeviceKey()
-                        } label: {
-                            Label("Copy Device ID", systemImage: "doc.on.doc")
-                        }
-                    }
+                Button {
+                    model.copyDeviceKey()
+                } label: {
+                    Label("Copy Device ID", systemImage: "doc.on.doc")
                 }
             } else if !device.detail.isEmpty {
                 Text(device.detail)
@@ -1060,10 +1048,11 @@ private struct AddDeviceSection: View {
                         VStack(alignment: .leading, spacing: 8) {
                             Text(request.label.isEmpty ? "New device" : request.label)
                                 .font(.headline)
-                            Text(request.devicePubkey)
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                                .textSelection(.enabled)
+                            Button {
+                                model.copyToClipboard(request.devicePubkey, feedback: "Device ID copied")
+                            } label: {
+                                Label("Copy Device ID", systemImage: "doc.on.doc")
+                            }
                             Button {
                                 model.requestDeviceApprovalConfirmation(request.requestLink)
                             } label: {
@@ -1425,12 +1414,7 @@ private struct ShareRow: View {
             .buttonStyle(.bordered)
             ForEach(share.members) { member in
                 HStack {
-                    VStack(alignment: .leading) {
-                        Text(member.name)
-                        Text(member.detail)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+                    DrivePersonLabel(person: member.person, name: member.name, detail: member.detail)
                     Spacer()
                     if share.canAdmin,
                        member.status != "revoked",
@@ -1445,12 +1429,8 @@ private struct ShareRow: View {
                 }
             }
             ForEach(share.pendingInvites) { invite in
-                VStack(alignment: .leading) {
-                    Text(pendingInviteDisplayName(invite))
-                    Text(pendingInviteMetadata(invite))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+                DrivePersonLabel(person: invite.person, name: pendingInviteDisplayName(invite),
+                                 detail: pendingInviteMetadata(invite))
             }
         } label: {
             VStack(alignment: .leading) {
@@ -2474,7 +2454,6 @@ struct SettingsView: View {
             Section("Device") {
                 TextField("Device label", text: $model.deviceLabel)
                     .onSubmit { model.persist() }
-                LabeledContent("Current Device ID", value: model.devicePublicKey)
                 Button {
                     model.copyDeviceKey()
                 } label: {
@@ -2643,7 +2622,6 @@ private func pendingInviteMetadata(_ invite: IrisDrivePendingShareInvite) -> Str
     [
         invite.roleLabel.isEmpty ? invite.role : invite.roleLabel,
         invite.statusLabel.isEmpty ? invite.status : invite.statusLabel,
-        shortText(invite.representativeNpubHint),
     ].joined(separator: " | ")
 }
 

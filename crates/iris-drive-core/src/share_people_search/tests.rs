@@ -17,6 +17,51 @@ use crate::config::AppConfig;
 use crate::paths::config_path_in;
 use crate::profile::Profile;
 
+#[test]
+fn share_suggestions_keep_keys_for_invites_and_show_names_instead() {
+    let pubkey = "12".repeat(32);
+    let npub = crate::app_key_summary::pubkey_npub(&pubkey);
+    for name in [
+        None,
+        Some(npub.clone()),
+        Some(pubkey.clone()),
+        Some("npub1abc…def".into()),
+    ] {
+        let contact = ShareContactCandidate {
+            pubkey: pubkey.clone(),
+            npub: None,
+            display_name: name,
+            nip05: None,
+            picture: None,
+            order: 0,
+        };
+        let result = rank_share_contacts(&npub, &[contact], None, 1);
+        assert_eq!(result[0].npub, npub);
+        assert_eq!(result[0].display_name, "Spiral Rain");
+        let row = serde_json::to_value(&result[0]).unwrap();
+        assert_eq!(row["subtitle"], "Generated name");
+    }
+}
+
+#[test]
+fn same_name_search_results_remain_distinguishable() {
+    let people = ["12", "34"].map(|byte| ShareContactCandidate {
+        pubkey: byte.repeat(32),
+        npub: None,
+        display_name: Some("Alex".into()),
+        nip05: None,
+        picture: None,
+        order: 0,
+    });
+    let rows = rank_share_contacts("Alex", &people, None, 2);
+    assert_eq!(rows.len(), 2);
+    assert_ne!(rows[0].subtitle, rows[1].subtitle);
+    assert!(
+        rows.iter()
+            .all(|row| row.display_name == "Alex" && !row.subtitle.contains("npub"))
+    );
+}
+
 fn make_follow_event(
     author: &str,
     targets: &[&str],
@@ -135,6 +180,7 @@ fn rank_share_contacts_orders_by_real_social_graph_distance_and_friend_followers
             npub: None,
             display_name: Some("Alice Stranger".into()),
             nip05: None,
+            picture: None,
             order: 0,
         },
         ShareContactCandidate {
@@ -142,6 +188,7 @@ fn rank_share_contacts_orders_by_real_social_graph_distance_and_friend_followers
             npub: None,
             display_name: Some("Alice Second".into()),
             nip05: None,
+            picture: None,
             order: 1,
         },
         ShareContactCandidate {
@@ -149,6 +196,7 @@ fn rank_share_contacts_orders_by_real_social_graph_distance_and_friend_followers
             npub: None,
             display_name: Some("Alice Mutual".into()),
             nip05: None,
+            picture: None,
             order: 2,
         },
         ShareContactCandidate {
@@ -156,6 +204,7 @@ fn rank_share_contacts_orders_by_real_social_graph_distance_and_friend_followers
             npub: None,
             display_name: Some("Alice Direct".into()),
             nip05: None,
+            picture: None,
             order: 3,
         },
     ];
@@ -177,6 +226,10 @@ fn rank_share_contacts_orders_by_real_social_graph_distance_and_friend_followers
     assert_eq!(ranked[2].follow_distance, Some(2));
     assert_eq!(ranked[2].followed_by_friends, 1);
     assert_eq!(ranked[3].follow_distance, None);
+    let rows = serde_json::to_value(&ranked).unwrap();
+    assert_eq!(rows[0]["subtitle"], "You follow them");
+    assert_eq!(rows[1]["subtitle"], "Followed by 2 friends");
+    assert_eq!(rows[2]["subtitle"], "Followed by 1 friend");
 }
 
 #[tokio::test]
@@ -227,6 +280,8 @@ async fn search_share_people_uses_linked_social_root_cached_graph_and_profile_in
             name: Some("bob".into()),
             display_name: Some("Bob Followed".into()),
             nip05: Some("bob@example.com".into()),
+            picture: None,
+            picture_checked: true,
             created_at: 300,
         },
     );

@@ -67,8 +67,7 @@ pub(crate) use crate::native_provider::{
 };
 use crate::state::{
     NativeAppState, UiAppActor, UiAppKeyLinkRequest, UiBackup, UiFipsPeerStatus, UiFipsStatus,
-    UiPaths, UiPendingShareInvite, UiProfile, UiRelayStatus, UiShare, UiState, UiSyncRoot,
-    UiSyncStatus,
+    UiPaths, UiProfile, UiRelayStatus, UiShare, UiState, UiSyncRoot, UiSyncStatus,
 };
 #[derive(uniffi::Record, Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct RecoverySecretExport {
@@ -1547,6 +1546,7 @@ impl NativeAppRuntime {
             recovery_phrase_facet_count: profile.recovery_phrase_facet_count as u64,
             nip46_facet_count: profile.nip46_facet_count as u64,
             social_profile_facet_count: profile.social_profile_facet_count as u64,
+            linked_social_names: action_inputs::linked_social_names(&account),
             linked_social_npubs: profile.linked_social_npubs,
             missing_key_wraps: profile.missing_key_wrap_npubs,
             can_export_recovery_phrase: recovery_phrase_path_in(Path::new(&self.data_dir)).exists(),
@@ -1556,7 +1556,8 @@ impl NativeAppRuntime {
             pending_device_approval_receipt_count: account.pending_device_approval_receipts.len()
                 as u64,
         });
-        self.state.ui.shares = ui_shares_for_config(&config, &account.app_key_pubkey);
+        self.state.ui.shares =
+            ui_shares_for_config(Path::new(&self.data_dir), &config, &account.app_key_pubkey);
         self.state.ui.pending_share_joins =
             share_actions::pending_share_joins(&self.data_dir, &config);
         let ui_fips_status = ui_fips_status_for_config_dir(Path::new(&self.data_dir));
@@ -3194,8 +3195,10 @@ fn ui_fips_peer_statuses(value: Option<&Value>) -> Vec<UiFipsPeerStatus> {
             statuses
                 .iter()
                 .filter_map(|status| {
+                    let npub = status.get("npub")?.as_str()?;
                     Some(UiFipsPeerStatus {
-                        npub: status.get("npub")?.as_str()?.to_owned(),
+                        display_name: iris_drive_core::display_names::generated_name(npub),
+                        npub: npub.to_owned(),
                         transport_type: status
                             .get("transport_type")
                             .and_then(Value::as_str)
@@ -3545,7 +3548,7 @@ fn app_actors_from_account(
                 connection_state: app_key.connection_state.clone(),
                 role: app_key.role.clone(),
                 role_label: app_key.role_label.clone(),
-                detail: app_key.npub.clone(),
+                detail: String::new(),
                 is_current_app_key: app_key.is_current_app_key,
                 is_online: app_key.is_online,
                 can_revoke: app_key.can_revoke,
@@ -3574,11 +3577,8 @@ fn local_app_key_row_display_label(
     app_key: &iris_drive_core::app_key_summary::AppKeyRosterRow,
 ) -> String {
     let label = local_app_key_row_label(state, app_key);
-    if label.trim().is_empty() {
-        app_key.display_label.clone()
-    } else {
-        label
-    }
+    iris_drive_core::display_names::readable_name(&label)
+        .map_or_else(|| app_key.display_label.clone(), str::to_owned)
 }
 
 fn recovery_devices_from_account(state: &iris_drive_core::ProfileState) -> Vec<UiAppActor> {
@@ -3597,13 +3597,12 @@ fn recovery_devices_from_account(state: &iris_drive_core::ProfileState) -> Vec<U
             let label = facet
                 .label
                 .as_deref()
-                .map(str::trim)
-                .filter(|label| !label.is_empty())
+                .and_then(iris_drive_core::display_names::readable_name)
                 .unwrap_or("Recovery key")
                 .to_owned();
             UiAppActor {
                 actor_kind: "recovery_key".to_owned(),
-                pubkey: npub.clone(),
+                pubkey: npub,
                 label: label.clone(),
                 display_label: label,
                 state: if has_current_wrap {
@@ -3622,7 +3621,7 @@ fn recovery_devices_from_account(state: &iris_drive_core::ProfileState) -> Vec<U
                 connection_state: "recovery".to_owned(),
                 role: "recovery".to_owned(),
                 role_label: "Recovery".to_owned(),
-                detail: npub,
+                detail: String::new(),
                 is_current_app_key: false,
                 is_online: false,
                 can_revoke: false,
@@ -3633,7 +3632,8 @@ fn recovery_devices_from_account(state: &iris_drive_core::ProfileState) -> Vec<U
         .collect()
 }
 
-fn ui_shares_for_config(config: &AppConfig, current_app_pubkey: &str) -> Vec<UiShare> {
+fn ui_shares_for_config(dir: &Path, config: &AppConfig, current_app_pubkey: &str) -> Vec<UiShare> {
+    let people = crate::people::People::new(dir, config);
     let you = config
         .profile
         .as_ref()
@@ -3690,21 +3690,12 @@ fn ui_shares_for_config(config: &AppConfig, current_app_pubkey: &str) -> Vec<UiS
             .collect(),
         participant_count: share.participant_count as u64,
         app_key_count: share.app_key_count as u64,
-        members: crate::share_members::ui_share_members(share.members, you.as_ref()),
-        link_contributors: crate::share_members::ui_link_contributors(share.link_contributors),
-        pending_invites: share
-            .pending_invites
-            .into_iter()
-            .map(|invite| UiPendingShareInvite {
-                representative_npub_hint: invite.representative_npub_hint,
-                display_name: invite.display_name,
-                role: invite.role.as_str().to_owned(),
-                role_label: invite.role.label().to_owned(),
-                status: invite.status.as_str().to_owned(),
-                status_label: invite.status.label().to_owned(),
-                created_at: invite.created_at,
-            })
-            .collect(),
+        members: crate::share_members::ui_share_members(share.members, you.as_ref(), &people),
+        link_contributors: crate::share_members::ui_link_contributors(
+            share.link_contributors,
+            &people,
+        ),
+        pending_invites: crate::share_members::ui_pending_invites(share.pending_invites, &people),
         shortcut_paths: share.shortcut_paths,
     })
     .collect()

@@ -18,6 +18,11 @@ bundled-cli = ["dep:idrive"]
 
 [dependencies]
 anyhow.workspace = true
+base64.workspace = true
+hex.workspace = true
+hmac = "0.13"
+png = "0.17"
+sha2.workspace = true
 idrive = { path = "../iris-drive-cli", optional = true }
 iris-drive-core.workspace = true
 hashtree-provider.workspace = true

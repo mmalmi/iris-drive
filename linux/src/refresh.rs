@@ -152,11 +152,11 @@ pub(crate) fn refresh(model: &AppRef) {
             model.ui.status.set_text(shell_status_label);
             model.ui.folder.set_text(&drive_mount_text(&state));
             let account = profile(&state);
-            let app_key_npub = account.map(|account| account.current_app_key_npub.as_str());
-            let device_npub = account.map(|account| account.current_app_key_npub.as_str());
-            model.ui.app_key.set_text(&short_value(app_key_npub));
-            model.ui.device.set_text(&short_value(device_npub));
-            model.ui.account_device.set_text(device_npub.unwrap_or("-"));
+            let label = account
+                .map(|account| account.current_app_key_label.as_str())
+                .and_then(iris_drive_core::display_names::readable_name)
+                .unwrap_or("This device");
+            model.ui.account_device.set_text(label);
             model
                 .ui
                 .account_authorization
@@ -189,12 +189,20 @@ pub(crate) fn refresh(model: &AppRef) {
                 .open_sites_portal_button
                 .set_sensitive(sites_portal_url(&state).is_some());
             let caldav_url = caldav_url(&state);
-            model.ui.caldav_url.set_text(&short_value(caldav_url));
+            model.ui.caldav_url.set_text(if caldav_url.is_some() {
+                "Available"
+            } else {
+                "Unavailable"
+            });
             let caldav_server_path = caldav_server_path(&state);
             model
                 .ui
                 .caldav_server_path
-                .set_text(&short_value(caldav_server_path.as_deref()));
+                .set_text(if caldav_server_path.is_some() {
+                    "Available"
+                } else {
+                    "Unavailable"
+                });
             let caldav_port = caldav_port(&state);
             model
                 .ui
@@ -247,8 +255,6 @@ pub(crate) fn refresh(model: &AppRef) {
                 .ui
                 .folder
                 .set_text(&default_drive_dir().display().to_string());
-            model.ui.app_key.set_text("-");
-            model.ui.device.set_text("-");
             model.ui.account_device.set_text("-");
             model.ui.account_authorization.set_text("-");
             model.ui.approve_box.set_visible(false);

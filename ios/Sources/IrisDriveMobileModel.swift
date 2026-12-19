@@ -2193,7 +2193,7 @@ final class IrisDriveMobileModel: ObservableObject {
                 participantCount: share.participantCount,
                 appKeyCount: share.appKeyCount,
                 members: share.members.map { member in
-                    IrisDriveShareMember(
+                    IrisDriveShareMember(person: member.person,
                         profileId: member.profileId,
                         name: member.name,
                         detail: member.detail,
@@ -2207,7 +2207,7 @@ final class IrisDriveMobileModel: ObservableObject {
                     )
                 },
                 pendingInvites: share.pendingInvites.map { invite in
-                    IrisDrivePendingShareInvite(
+                    IrisDrivePendingShareInvite(person: invite.person,
                         representativeNpubHint: invite.representativeNpubHint,
                         displayName: invite.displayName,
                         role: invite.role,

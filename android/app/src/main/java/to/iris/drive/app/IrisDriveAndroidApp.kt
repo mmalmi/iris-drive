@@ -395,7 +395,6 @@ private fun RevokedDeviceContent(
             SetupBrand()
             Text("Device removed", color = Ink, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.headlineSmall)
             Text("This device no longer has access to Iris Drive.", color = Muted)
-            Text(profile.devicePubkey, color = Muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
             SetupSecondaryButton(
                 text = "Copy Device ID",
                 onClick = { onCopyText("Device ID", profile.devicePubkey) },

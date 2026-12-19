@@ -135,8 +135,6 @@ pub(crate) fn build_ui(app: &adw::Application, present: bool) {
 
     let status = value_label();
     let folder = value_label();
-    let app_key = value_label();
-    let device = value_label();
     let snapshot = value_label();
     let files = metric_value_label();
     let storage = metric_value_label();
@@ -171,7 +169,7 @@ pub(crate) fn build_ui(app: &adw::Application, present: bool) {
     add_copy_field(
         &account_grid,
         0,
-        "Current Device ID",
+        "Current Device",
         &account_device,
         &copy_device_button,
     );
@@ -355,7 +353,14 @@ pub(crate) fn build_ui(app: &adw::Application, present: bool) {
     add_value_field(&calendar_grid, 1, "User Name", &caldav_user_name);
     add_value_field(&calendar_grid, 2, "Password", &caldav_password);
     add_value_field(&calendar_grid, 3, "Server Address", &caldav_server_address);
-    add_value_field(&calendar_grid, 4, "Server Path", &caldav_server_path);
+    let copy_path_button = icon_button("edit-copy-symbolic", "Copy server path");
+    add_copy_field(
+        &calendar_grid,
+        4,
+        "Server Path",
+        &caldav_server_path,
+        &copy_path_button,
+    );
     add_value_field(&calendar_grid, 5, "Port", &caldav_port);
     add_value_field(&calendar_grid, 6, "Use SSL", &caldav_use_ssl);
     add_value_field(&calendar_grid, 7, "Use Kerberos", &caldav_use_kerberos);
@@ -477,8 +482,6 @@ pub(crate) fn build_ui(app: &adw::Application, present: bool) {
             status_pill,
             status,
             folder,
-            app_key,
-            device,
             snapshot,
             files,
             storage,
@@ -698,6 +701,16 @@ pub(crate) fn build_ui(app: &adw::Application, present: bool) {
         let button = model.ui.open_sites_portal_button.clone();
         let model = Rc::clone(&model);
         button.connect_clicked(move |_| open_sites_portal(&model));
+    }
+    {
+        let model = Rc::clone(&model);
+        copy_path_button.connect_clicked(move |_| match desktop_state() {
+            Ok(state) => match data::caldav_server_path(&state) {
+                Some(path) => copy_text(&model, &path, "Server path copied"),
+                None => model.ui.notice.set_text("Server path unavailable"),
+            },
+            Err(error) => model.ui.notice.set_text(&error),
+        });
     }
     {
         let button = model.ui.copy_caldav_url_button.clone();

@@ -20,6 +20,7 @@ targets:
     platform: macOS
     sources:
       - path: Sources
+      - path: ../apple/IrisDrivePerson.swift
       - path: Shared
       - path: UpdaterShared
       - path: Resources

@@ -640,6 +640,7 @@ struct NativePendingShareJoin: Codable, Identifiable, Equatable {
 }
 
 struct NativePendingShareInvite: Codable {
+    var person: IrisDrivePerson?
     var representativeNpubHint: String
     var displayName: String
     var role: String
@@ -648,6 +649,7 @@ struct NativePendingShareInvite: Codable {
     var statusLabel: String
 
     enum CodingKeys: String, CodingKey {
+        case person
         case representativeNpubHint = "representative_npub_hint"
         case displayName = "display_name"
         case role
@@ -658,6 +660,7 @@ struct NativePendingShareInvite: Codable {
 }
 
 struct NativeShareMember: Codable {
+    var person: IrisDrivePerson?
     var profileId: String
     var name: String
     var detail: String
@@ -670,6 +673,7 @@ struct NativeShareMember: Codable {
     var appKeyCount: UInt64
 
     enum CodingKeys: String, CodingKey {
+        case person
         case profileId = "profile_id"
         case name
         case detail

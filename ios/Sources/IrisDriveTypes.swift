@@ -70,6 +70,7 @@ struct IrisDriveShare: Identifiable, Equatable {
 }
 
 struct IrisDrivePendingShareInvite: Identifiable, Equatable {
+    var person: IrisDrivePerson?
     var id: String { representativeNpubHint }
     var representativeNpubHint: String
     var displayName: String
@@ -80,6 +81,7 @@ struct IrisDrivePendingShareInvite: Identifiable, Equatable {
 }
 
 struct IrisDriveShareMember: Identifiable, Equatable {
+    var person: IrisDrivePerson?
     var id: String { profileId }
     var profileId: String
     var name: String

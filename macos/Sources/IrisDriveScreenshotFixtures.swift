@@ -90,9 +90,12 @@ enum IrisDriveScreenshotFixtures {
                 "source_path": "Photos/Trip", "role": "admin", "role_label": "Admin", "can_admin": true,
                 "can_write": true, "participant_count": 3, "owned": true, "location": "Photos/Trip",
                 "members": [
-                    ["profile_id": "a", "display_name": "You", "role": "admin", "role_label": "Admin", "status": "active", "status_label": "Active"],
-                    ["profile_id": "b", "display_name": "Alice", "role": "editor", "role_label": "Editor", "status": "active", "status_label": "Active"],
-                    ["profile_id": "c", "display_name": "Sam", "role": "reader", "role_label": "Reader", "status": "active", "status_label": "Active"],
+                    ["profile_id": "a", "name": "You", "detail": "Admin", "status": "active",
+                     "person": ["badge": "You", "indirect": false]],
+                    ["profile_id": "b", "name": "Alice", "detail": "Editor", "status": "active",
+                     "person": ["badge": "Following", "indirect": false]],
+                    ["profile_id": "c", "name": "Sam", "detail": "Reader", "status": "active",
+                     "person": ["badge": "Followed by your network", "indirect": true]],
                 ],
             ]),
             IrisDriveShareStatus(json: [
@@ -119,7 +122,7 @@ enum IrisDriveScreenshotFixtures {
                 "label": "Home server",
                 "title": "Home server",
                 "state": "synced",
-                "detail": "\(shortValue(fakeNpub("server"))) | 0/0 | check ok | 24 ms | 13.5 MB/s",
+                "detail": "Spiral Rain | 0/0 | check ok | 24 ms | 13.5 MB/s",
                 "last_sync": [
                     "state": "synced",
                     "uploaded": 0,

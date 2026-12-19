@@ -99,11 +99,10 @@ pub fn app_key_display_label(
     label: Option<&str>,
     fallback: &str,
 ) -> String {
-    if let Some(label) = label.map(str::trim).filter(|label| !label.is_empty()) {
+    if let Some(label) = label.and_then(crate::display_names::readable_name) {
         return label.to_owned();
     }
-    let fallback = fallback.trim();
-    if !fallback.is_empty() && !looks_like_public_key_label(fallback) {
+    if let Some(fallback) = crate::display_names::readable_name(fallback) {
         return fallback.to_owned();
     }
     if is_current_app_key {
@@ -111,11 +110,6 @@ pub fn app_key_display_label(
     } else {
         "Linked device".to_owned()
     }
-}
-
-fn looks_like_public_key_label(value: &str) -> bool {
-    value.starts_with("npub1")
-        || (value.len() == 64 && value.chars().all(|c| c.is_ascii_hexdigit()))
 }
 
 #[allow(clippy::fn_params_excessive_bools)]

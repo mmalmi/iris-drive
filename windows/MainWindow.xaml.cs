@@ -301,7 +301,6 @@ public partial class MainWindow : Window
         StorageValue.Text = "0 B";
         DevicesValue.Text = "0/0";
         NoticeText.Text = "";
-        DeviceValue.Text = "-";
         AuthValue.Text = "-";
     }
 
@@ -345,7 +344,6 @@ public partial class MainWindow : Window
         SetupRoot.Visibility = Visibility.Visible;
         MainRoot.Visibility = Visibility.Collapsed;
         ShowSetupPanel(RevokedPanel);
-        RevokedDeviceBox.Text = status.DeviceNpub ?? "";
         SetupNotice.Text = notice ?? "Device removed";
         UpdateTrayText(false);
     }
@@ -387,7 +385,6 @@ public partial class MainWindow : Window
         StartButton.Visibility = syncRunning ? Visibility.Collapsed : Visibility.Visible;
         StopButton.Visibility = syncRunning ? Visibility.Visible : Visibility.Collapsed;
 
-        DeviceValue.Text = status.DeviceNpub ?? "-";
         AuthValue.Text = status.SetupLabel;
         RecoveryPhraseButton.Visibility =
             status.CanExportRecoveryPhrase ? Visibility.Visible : Visibility.Collapsed;
@@ -412,7 +409,6 @@ public partial class MainWindow : Window
         }
         SyncLaunchOnStartup(status.LaunchOnStartup);
         OpenSitesPortalButton.IsEnabled = !string.IsNullOrWhiteSpace(status.SitesPortalUrl);
-        CalDavUrlText.Text = string.IsNullOrWhiteSpace(status.CalDavUrl) ? "-" : status.CalDavUrl;
         CopyCalDavButton.IsEnabled = !string.IsNullOrWhiteSpace(status.CalDavUrl);
         UpdateTrayText(syncRunning);
     }
@@ -434,12 +430,10 @@ public partial class MainWindow : Window
         StorageValue.Text = "0 B";
         DevicesValue.Text = "0/0";
         NoticeText.Text = message;
-        DeviceValue.Text = "-";
         AuthValue.Text = "-";
         CopySnapshotButton.IsEnabled = false;
         OpenSnapshotButton.IsEnabled = false;
         OpenSitesPortalButton.IsEnabled = false;
-        CalDavUrlText.Text = "-";
         CopyCalDavButton.IsEnabled = false;
         StartButton.IsEnabled = true;
         StopButton.IsEnabled = false;
@@ -508,13 +502,7 @@ public partial class MainWindow : Window
                 Orientation = WpfOrientation.Horizontal,
                 HorizontalAlignment = WpfHorizontalAlignment.Left,
             };
-            keyRow.Children.Add(new TextBlock
-            {
-                Text = peer.DeviceNpub,
-                Foreground = (WpfBrush)WpfApplication.Current.Resources["IrisMutedBrush"],
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                FontSize = 12,
-            });
+            keyRow.Children.Add(new TextBlock { Text = "Copy device ID", VerticalAlignment = VerticalAlignment.Center });
             var copyCurrent = PeerActionButton("\uE8C8", "Copy device ID", peer.DeviceNpub);
             copyCurrent.Click += CopyPeerDevice_Click;
             keyRow.Children.Add(copyCurrent);
@@ -619,11 +607,6 @@ public partial class MainWindow : Window
         FipsList.Items.Add(Row("Online", status.Fips.OnlineDeviceCount.ToString(), ""));
         FipsList.Items.Add(Row("Direct", status.Fips.DirectDeviceCount.ToString(), ""));
         FipsList.Items.Add(Row("Mesh", status.Fips.MeshDeviceCount.ToString(), ""));
-        if (!string.IsNullOrWhiteSpace(status.Fips.EndpointNpub))
-        {
-            FipsList.Items.Add(Row("Endpoint", status.Fips.EndpointNpub, ""));
-        }
-
         if (!string.IsNullOrWhiteSpace(status.Fips.DiscoveryScope))
         {
             FipsList.Items.Add(Row("Scope", status.Fips.DiscoveryScope, ""));
@@ -631,7 +614,7 @@ public partial class MainWindow : Window
 
         foreach (var peer in status.Fips.Peers)
         {
-            FipsList.Items.Add(Row($"Peer {IrisDriveStatusData.ShortText(peer.Npub)}", peer.Subtitle, ""));
+            FipsList.Items.Add(Row(peer.DisplayName, peer.Subtitle, ""));
         }
 
         if (!string.IsNullOrWhiteSpace(status.Fips.Error))

@@ -131,13 +131,10 @@ public partial class MainWindow
             FontWeight = FontWeights.SemiBold,
             TextTrimming = TextTrimming.CharacterEllipsis,
         });
-        labels.Children.Add(new TextBlock
-        {
-            Text = request.DeviceNpub,
-            Foreground = (WpfBrush)FindResource("IrisMutedBrush"),
-            TextTrimming = TextTrimming.CharacterEllipsis,
-            FontSize = 12,
-        });
+        var copyId = PeerActionButton("\uE8C8", "Copy device ID", request.DeviceNpub);
+        copyId.HorizontalAlignment = WpfHorizontalAlignment.Left;
+        copyId.Click += CopyPeerDevice_Click;
+        labels.Children.Add(copyId);
         row.Children.Add(labels);
 
         var requestButtons = new StackPanel
@@ -339,7 +336,7 @@ public partial class MainWindow
 
         if (WpfMessageBox.Show(
                 this,
-                $"Remove this device from Iris Drive?\n\n{deviceNpub}",
+                $"Remove {currentStatus?.Peers.FirstOrDefault(peer => peer.DeviceNpub == deviceNpub)?.Title ?? "this device"} from Iris Drive?",
                 "Remove Device",
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Warning) != MessageBoxResult.Yes)

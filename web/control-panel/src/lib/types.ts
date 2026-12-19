@@ -19,6 +19,7 @@ export interface UiProfile {
   current_key_epoch: number | null;
   social_profile_facet_count?: number;
   linked_social_npubs?: string[];
+  linked_social_names?: Record<string, string>;
   can_export_recovery_phrase: boolean;
   app_key_link_request: string;
   app_key_link_invite: string;
@@ -51,7 +52,14 @@ export interface UiAppActor {
   can_demote_admin: boolean;
 }
 
+export interface UiPerson {
+  avatar_png: string;
+  badge: string;
+  indirect: boolean;
+}
+
 export interface UiShareMember {
+  person: UiPerson;
   profile_id: string;
   name: string;
   detail: string;
@@ -65,6 +73,7 @@ export interface UiShareMember {
 }
 
 export interface UiLinkContributor {
+  person: UiPerson;
   profile_id: string;
   name: string;
   display_name: string;
@@ -110,6 +119,7 @@ export interface UiBackup {
 }
 
 export interface UiBackupFriend {
+  display_name: string;
   npub: string;
   label: string;
   quota_bytes: number;
@@ -345,9 +355,11 @@ export interface RecoverySecretExport {
 }
 
 export interface ShareSearchContact {
+  person: UiPerson;
   pubkey: string;
   npub: string;
   display_name: string;
+  subtitle: string;
   nip05?: string;
   follow_distance?: number;
   followed_by_friends: number;

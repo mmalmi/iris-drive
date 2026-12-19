@@ -125,6 +125,10 @@ fn social_profile_link_transitive_npub_invite_and_revocation_over_relay() {
     let linked_profile = linked.ui.profile.as_ref().unwrap();
     assert_eq!(linked_profile.social_profile_facet_count, 1);
     assert_eq!(
+        linked_profile.linked_social_names[&social_npub],
+        "Alice Nostr"
+    );
+    assert_eq!(
         linked_profile.linked_social_npubs,
         vec![social_npub.clone()]
     );
@@ -267,6 +271,8 @@ fn search_share_people_json_ranks_followed_contacts_for_linked_social_profile() 
             name: Some("carol".into()),
             display_name: Some("Carol Friend".into()),
             nip05: Some("carol@example.com".into()),
+            picture: None,
+            picture_checked: true,
             created_at: 200,
         },
     );
@@ -279,5 +285,20 @@ fn search_share_people_json_ranks_followed_contacts_for_linked_social_profile() 
     assert_eq!(contacts[0]["pubkey"], friend_hex);
     assert_eq!(contacts[0]["npub"], friend_npub);
     assert_eq!(contacts[0]["display_name"], "Carol Friend");
+    assert_eq!(contacts[0]["subtitle"], "You follow them");
+    let person = &contacts[0]["person"];
+    assert_eq!(person["badge"], "Following");
+    assert_eq!(person["indirect"], false);
+    let directory = crate::people::People::new(dir.path(), &cfg);
+    let row = directory.member(&friend_npub, "friend", false);
+    assert_eq!(serde_json::to_value(row).unwrap(), *person);
+    let decoded: crate::ShareSuggestion = serde_json::from_value(contacts[0].clone()).unwrap();
+    assert_eq!(decoded.person.badge, "Following");
+    assert!(person["avatar_png"].as_str().unwrap().starts_with("iVBOR"));
+    let other = Keys::generate().public_key().to_hex();
+    let direct = crate::search_share_people_json(&dir.path().display().to_string(), &other, 6);
+    let unknown = &direct["contacts"][0]["person"];
+    assert_eq!(unknown["badge"], "");
+    assert_ne!(person["avatar_png"], unknown["avatar_png"]);
     assert_eq!(contacts[0]["follow_distance"], 1);
 }

@@ -1,6 +1,6 @@
 <script lang="ts">
   import QrCode from './QrCode.svelte';
-  import { copyText, formatBytes, shortKey } from '../lib/format';
+  import { copyText, formatBytes } from '../lib/format';
   import type { UiState } from '../lib/types';
 
   let {
@@ -174,7 +174,6 @@
       <QrCode value={ui.friend_backups.invite} size={156} />
       <div class="stack" style="flex: 1; min-width: 220px;">
         <strong>Friend backup invite</strong>
-        <div class="mono code-box">{ui.friend_backups.invite}</div>
         <div>
           <button
             class="btn sm primary"
@@ -206,7 +205,7 @@
       class="input"
       style="flex: 2; min-width: 200px;"
       bind:value={friendContact}
-      placeholder="Friend backup invite or npub"
+      placeholder="Paste a backup invite"
     />
     <input
       class="input"
@@ -236,7 +235,7 @@
       {#each ui.friend_backups.friends as friend (friend.npub)}
         <div class="list-item">
           <div>
-            <strong>{friend.label || shortKey(friend.npub)}</strong>
+            <strong>{friend.display_name || friend.label || 'Backup friend'}</strong>
             <span class="pill" style="margin-left: 6px;">{friend.state_label}</span>
             <div class="muted">
               {formatBytes(friend.used_bytes)} / {formatBytes(friend.quota_bytes)}
@@ -307,9 +306,9 @@
       {#each ui.backups as backup (backup.id)}
         <div class="list-item">
           <div>
-            <strong>{backup.label || backup.target}</strong>
+            <strong>{backup.label}</strong>
             <span class="pill" style="margin-left: 6px;">{backup.state}</span>
-            <div class="muted mono">{backup.target}{backup.detail ? ` · ${backup.detail}` : ''}</div>
+            <div class="muted">{backup.detail}</div>
           </div>
           <div class="row">
             <button
@@ -514,12 +513,5 @@
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
     padding: 14px;
-  }
-
-  .code-box {
-    background: var(--bg);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    padding: 10px 12px;
   }
 </style>

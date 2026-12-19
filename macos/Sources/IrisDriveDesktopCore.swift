@@ -101,36 +101,18 @@ private func irisDriveSearchSharePeopleJson(
 private func irisDriveStringFree(_ value: UnsafeMutablePointer<CChar>?)
 
 struct IrisDriveShareSearchContact: Decodable, Identifiable, Equatable {
+    var person: IrisDrivePerson?
     let pubkey: String
     let npub: String
     let displayName: String
-    let nip05: String?
-    let followDistance: UInt32?
-    let followedByFriends: Int
+    let subtitle: String
 
     var id: String { pubkey }
 
-    var subtitle: String {
-        if followDistance == 1 {
-            return "You follow them"
-        }
-        if followedByFriends > 0 {
-            return followedByFriends == 1
-                ? "Followed by 1 friend"
-                : "Followed by \(followedByFriends) friends"
-        }
-        if let nip05, !nip05.isEmpty {
-            return nip05
-        }
-        guard npub.count > 18 else { return npub }
-        return "\(npub.prefix(12))…\(npub.suffix(6))"
-    }
-
     enum CodingKeys: String, CodingKey {
-        case pubkey, npub, nip05
+        case person
+        case pubkey, npub, subtitle
         case displayName = "display_name"
-        case followDistance = "follow_distance"
-        case followedByFriends = "followed_by_friends"
     }
 }
 

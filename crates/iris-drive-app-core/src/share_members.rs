@@ -5,7 +5,8 @@ use iris_drive_core::{
     LinkContributorView, NostrIdentityId, ShareMemberStatus, SharedFolderMemberView,
 };
 
-use crate::state::{UiLinkContributor, UiShareMember};
+use crate::people::People;
+use crate::state::{UiLinkContributor, UiPendingShareInvite, UiShareMember};
 
 /// Shown for a member who has not given a name.
 const UNNAMED_MEMBER: &str = "Someone";
@@ -21,13 +22,16 @@ pub(crate) struct You<'a> {
 pub(crate) fn ui_share_members(
     members: Vec<SharedFolderMemberView>,
     you: Option<&You<'_>>,
+    people: &People<'_>,
 ) -> Vec<UiShareMember> {
     let mut rows = members
         .into_iter()
         .map(|member| {
             let is_you = you.is_some_and(|you| you.profile_id == member.profile_id);
             let unnamed = given_name(member.name.as_deref()).is_none();
-            ((!is_you, unnamed), ui_share_member(member, you))
+            let mut row = ui_share_member(member, you);
+            row.person = people.member(&row.representative_npub_hint, &row.profile_id, is_you);
+            ((!is_you, unnamed), row)
         })
         .collect::<Vec<_>>();
     rows.sort_by_cached_key(|(rank, row)| (*rank, row.name.to_lowercase()));
@@ -39,6 +43,7 @@ pub(crate) fn ui_share_member(
     you: Option<&You<'_>>,
 ) -> UiShareMember {
     UiShareMember {
+        person: Default::default(),
         name: member_name(&member, you),
         detail: member_detail(&member),
         profile_id: member.profile_id.to_string(),
@@ -56,13 +61,20 @@ pub(crate) fn ui_share_member(
 
 pub(crate) fn ui_link_contributors(
     contributors: Vec<LinkContributorView>,
+    people: &People<'_>,
 ) -> Vec<UiLinkContributor> {
     contributors
         .into_iter()
         .map(|contributor| UiLinkContributor {
-            name: given_name(contributor.name.as_deref())
-                .unwrap_or(UNNAMED_MEMBER)
-                .to_owned(),
+            person: people.member(
+                &contributor.representative_npub,
+                &contributor.profile_id.to_string(),
+                false,
+            ),
+            name: person_name(
+                contributor.name.as_deref(),
+                Some(&contributor.representative_npub),
+            ),
             profile_id: contributor.profile_id.to_string(),
             display_name: contributor.display_name,
             representative_npub: contributor.representative_npub,
@@ -72,18 +84,55 @@ pub(crate) fn ui_link_contributors(
         .collect()
 }
 
+pub(crate) fn ui_pending_invites(
+    invites: Vec<iris_drive_core::PendingShareInviteView>,
+    people: &People<'_>,
+) -> Vec<UiPendingShareInvite> {
+    invites
+        .into_iter()
+        .map(|invite| UiPendingShareInvite {
+            person: people.member(
+                &invite.representative_npub_hint,
+                &invite.representative_npub_hint,
+                false,
+            ),
+            display_name: person_name(
+                Some(&invite.display_name),
+                Some(&invite.representative_npub_hint),
+            ),
+            representative_npub_hint: invite.representative_npub_hint,
+            role: invite.role.as_str().to_owned(),
+            role_label: invite.role.label().to_owned(),
+            status: invite.status.as_str().to_owned(),
+            status_label: invite.status.label().to_owned(),
+            created_at: invite.created_at,
+        })
+        .collect()
+}
+
 fn member_name(member: &SharedFolderMemberView, you: Option<&You<'_>>) -> String {
     if let Some(you) = you.filter(|you| you.profile_id == member.profile_id) {
         return given_name(you.name)
             .map_or_else(|| "You".to_owned(), |name| format!("{name} (you)"));
     }
-    given_name(member.name.as_deref())
-        .unwrap_or(UNNAMED_MEMBER)
-        .to_owned()
+    person_name(
+        member.name.as_deref(),
+        member.representative_npub_hint.as_deref(),
+    )
+}
+
+pub(crate) fn person_name(name: Option<&str>, key: Option<&str>) -> String {
+    if let Some(name) = given_name(name) {
+        return name.to_owned();
+    }
+    key.filter(|value| !value.is_empty()).map_or_else(
+        || UNNAMED_MEMBER.to_owned(),
+        iris_drive_core::display_names::generated_name,
+    )
 }
 
 fn given_name(name: Option<&str>) -> Option<&str> {
-    name.map(str::trim).filter(|name| !name.is_empty())
+    name.and_then(iris_drive_core::display_names::readable_name)
 }
 
 fn member_detail(member: &SharedFolderMemberView) -> String {
@@ -118,6 +167,20 @@ mod tests {
             can_revoke: true,
             can_change_role: true,
         }
+    }
+
+    #[test]
+    fn old_contact_keys_are_not_names() {
+        let row = ui_share_member(
+            member(
+                Some("npub1abc…def"),
+                ShareRole::Reader,
+                ShareMemberStatus::Active,
+            ),
+            None,
+        );
+        assert_eq!(row.name, "Someone");
+        assert_eq!(row.detail, "Reader");
     }
 
     #[test]
@@ -195,12 +258,17 @@ mod tests {
             member(Some("Bob"), ShareRole::Reader, ShareMemberStatus::Active),
         ];
 
+        let people = super::People::new(
+            std::path::Path::new("."),
+            &iris_drive_core::AppConfig::default(),
+        );
         let rows = ui_share_members(
             members,
             Some(&You {
                 profile_id,
                 name: None,
             }),
+            &people,
         );
 
         let names: Vec<_> = rows.iter().map(|row| row.name.as_str()).collect();

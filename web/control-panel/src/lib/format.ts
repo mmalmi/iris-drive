@@ -20,11 +20,6 @@ export function formatDate(unixSeconds?: number): string {
   });
 }
 
-export function shortKey(key: string): string {
-  if (!key || key.length <= 20) return key;
-  return `${key.slice(0, 12)}…${key.slice(-8)}`;
-}
-
 /**
  * Copies text even over plain HTTP (e.g. http://umbrel.local:38190) where
  * navigator.clipboard is unavailable outside a secure context.

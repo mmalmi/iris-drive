@@ -313,9 +313,17 @@ struct InviteShareMemberSheet: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            if liveShare.members.count > 1 {
-                Text(shareSheetPeople)
-                    .font(.callout)
+            let others = liveShare.members.filter { $0.status != "revoked" && $0.profileId != status.profileId }
+            if !others.isEmpty {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 6) {
+                        ForEach(others) { member in
+                            DrivePersonLabel(person: member.person, name: member.name, detail: member.detail)
+                                .font(.callout)
+                        }
+                    }
+                }
+                .frame(height: CGFloat(min(others.count, 3)) * 40)
             }
             if liveShare.canAdmin && !liveShare.linkContributors.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
@@ -324,7 +332,7 @@ struct InviteShareMemberSheet: View {
                         .foregroundStyle(.secondary)
                     ForEach(liveShare.linkContributors) { contributor in
                         HStack {
-                            Text(contributor.name)
+                            DrivePersonLabel(person: contributor.person, name: contributor.name)
                                 .font(.callout)
                             Spacer()
                             Button("Make editor") {
@@ -348,7 +356,7 @@ struct InviteShareMemberSheet: View {
                 Text("Add people")
                     .font(.subheadline.weight(.medium))
                 HStack(spacing: 8) {
-                    TextField("Search name, nip05, or npub1...", text: $personInput)
+                    TextField("Search by name or address", text: $personInput)
                         .textFieldStyle(.roundedBorder)
                         .disableAutocorrection(true)
                         .disabled(addingPerson)
@@ -367,7 +375,7 @@ struct InviteShareMemberSheet: View {
                 if searchingPeople && personSuggestions.isEmpty {
                     HStack(spacing: 6) {
                         ProgressView().controlSize(.mini)
-                        Text("Searching Nostr social graph…")
+                        Text("Searching…")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -379,16 +387,9 @@ struct InviteShareMemberSheet: View {
                                 addPerson(key: contact.npub, displayName: contact.displayName)
                             } label: {
                                 HStack {
-                                    VStack(alignment: .leading, spacing: 1) {
-                                        Text(contact.displayName)
-                                            .font(.callout.weight(.medium))
-                                            .foregroundStyle(.primary)
-                                            .lineLimit(1)
-                                        Text(contact.subtitle)
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                            .lineLimit(1)
-                                    }
+                                    DrivePersonLabel(person: contact.person, name: contact.displayName,
+                                                     detail: contact.subtitle, size: 28)
+                                        .font(.callout.weight(.medium))
                                     Spacer()
                                     Text("Add")
                                         .font(.caption.weight(.medium))
@@ -480,13 +481,6 @@ struct InviteShareMemberSheet: View {
         return name.isEmpty ? "Shared folder" : name
     }
 
-    private var shareSheetPeople: String {
-        let names = liveShare.members
-            .filter { $0.status != "revoked" && $0.profileId != status.profileId }
-            .map { $0.displayName.isEmpty ? "Someone" : $0.displayName }
-        return names.isEmpty ? "" : "Shared with " + names.joined(separator: ", ")
-    }
-
     private func schedulePeopleSearch(_ rawQuery: String) {
         searchWorkItem?.cancel()
         searchWorkItem = nil
@@ -558,7 +552,7 @@ struct MacSocialProfileSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Nostr identity")
                 .font(.title3.weight(.semibold))
-            Text("Link your existing Nostr key so friends can share folders with your Drive devices by npub. It has zero access to your files and cannot manage devices.")
+            Text("Link your Nostr profile so friends can find you by name. Linking doesn’t give the profile access to your files or devices.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

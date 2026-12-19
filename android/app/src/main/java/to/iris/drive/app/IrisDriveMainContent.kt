@@ -991,16 +991,7 @@ private fun ShareMemberRow(
     onRevoke: () -> Unit,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(member.name, color = Ink)
-            Text(
-                member.detail,
-                color = Muted,
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        PersonLabel(member.person, member.name, member.detail, Modifier.weight(1f))
         if (canRevoke) {
             TextButton(onClick = onRevoke) {
                 Text("Remove", color = Danger)
@@ -1011,20 +1002,11 @@ private fun ShareMemberRow(
 
 @Composable
 private fun PendingShareInviteRow(invite: PendingShareInviteState) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Text(displayPendingInviteName(invite), color = Ink)
-        Text(
-            listOf(
-                invite.roleLabel.ifBlank { invite.role },
-                invite.statusLabel.ifBlank { invite.status },
-                shortText(invite.representativeNpubHint),
-            ).joinToString(" - "),
-            color = Muted,
-            style = MaterialTheme.typography.bodySmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
+    PersonLabel(
+        invite.person, displayPendingInviteName(invite),
+        listOf(invite.roleLabel.ifBlank { invite.role }, invite.statusLabel.ifBlank { invite.status }).joinToString(" · "),
+        Modifier.fillMaxWidth(),
+    )
 }
 
 @Composable
@@ -1097,12 +1079,8 @@ private fun SettingsPanel(
                 Text("Reset relay")
             }
         }
-        Text("Current Device ID", fontWeight = FontWeight.SemiBold)
-        Text(profile?.devicePubkey.orEmpty(), color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedButton(onClick = onCopyDeviceKey) {
-                Text("Copy Device ID")
-            }
+        OutlinedButton(onClick = onCopyDeviceKey) {
+            Text("Copy Device ID")
         }
         if (profile?.canExportRecoveryPhrase == true) {
             OutlinedButton(

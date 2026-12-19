@@ -2,6 +2,24 @@ use super::{
     AppConfig, AppKeyApprovalBootstrap, UiAppKeyLinkRequest, pubkey_npub, unix_now_seconds,
 };
 
+pub(super) fn linked_social_names(
+    state: &iris_drive_core::ProfileState,
+) -> std::collections::HashMap<String, String> {
+    use iris_drive_core::display_names::{generated_name, readable_name};
+    state
+        .active_social_profile_facets()
+        .into_iter()
+        .map(|facet| {
+            let name = facet
+                .label
+                .as_deref()
+                .and_then(readable_name)
+                .map_or_else(|| generated_name(&facet.pubkey), str::to_owned);
+            (pubkey_npub(&facet.pubkey), name)
+        })
+        .collect()
+}
+
 pub(super) fn inbound_app_key_link_requests(
     state: &iris_drive_core::ProfileState,
 ) -> Vec<UiAppKeyLinkRequest> {
@@ -13,7 +31,12 @@ pub(super) fn inbound_app_key_link_requests(
         .iter()
         .map(|request| UiAppKeyLinkRequest {
             app_key_pubkey: pubkey_npub(&request.app_key_pubkey),
-            label: request.label.clone().unwrap_or_default(),
+            label: request
+                .label
+                .as_deref()
+                .and_then(iris_drive_core::display_names::readable_name)
+                .unwrap_or_default()
+                .to_owned(),
             requested_at: request.requested_at,
             request_link: request.request_url.clone(),
         })

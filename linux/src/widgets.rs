@@ -1,6 +1,49 @@
 #[allow(clippy::wildcard_imports)]
 use super::*;
 
+pub(crate) fn person_label(
+    person: &iris_drive_app_core::state::UiPerson,
+    name: &str,
+    detail: &str,
+) -> gtk::Box {
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 9);
+    row.set_hexpand(true);
+    let bytes = glib::Bytes::from_owned(glib::base64_decode(&person.avatar_png));
+    if let Ok(texture) = gtk::gdk::Texture::from_bytes(&bytes) {
+        let avatar = gtk::Image::from_paintable(Some(&texture));
+        avatar.set_pixel_size(28);
+        row.append(&avatar);
+    }
+    let labels = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    let heading = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    let title = gtk::Label::new(Some(name));
+    title.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    title.add_css_class("iris-row-title");
+    heading.append(&title);
+    if !person.badge.is_empty() {
+        let check = gtk::Image::from_icon_name("object-select-symbolic");
+        check.set_pixel_size(12);
+        check.add_css_class("iris-follow-check");
+        if person.indirect {
+            check.add_css_class("indirect");
+        }
+        check.set_tooltip_text(Some(&person.badge));
+        check.update_property(&[gtk::accessible::Property::Label(&person.badge)]);
+        heading.append(&check);
+    }
+    labels.append(&heading);
+    if !detail.is_empty() {
+        let subtitle = gtk::Label::new(Some(detail));
+        subtitle.add_css_class("iris-row-subtitle");
+        subtitle.set_xalign(0.0);
+        subtitle.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        subtitle.set_max_width_chars(68);
+        labels.append(&subtitle);
+    }
+    row.append(&labels);
+    row
+}
+
 pub(crate) fn icon_button(icon: &str, tooltip: &str) -> gtk::Button {
     let button = gtk::Button::from_icon_name(icon);
     button.add_css_class("flat");
@@ -105,14 +148,6 @@ pub(crate) fn setup_entry(placeholder: &str) -> gtk::Entry {
     let entry = gtk::Entry::new();
     entry.set_placeholder_text(Some(placeholder));
     entry.set_height_request(40);
-    entry
-}
-
-pub(crate) fn readonly_entry(value: &str) -> gtk::Entry {
-    let entry = setup_entry("");
-    entry.set_text(value);
-    entry.set_editable(false);
-    entry.set_hexpand(true);
     entry
 }
 

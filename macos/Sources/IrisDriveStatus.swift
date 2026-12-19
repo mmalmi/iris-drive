@@ -37,7 +37,16 @@ final class IrisDriveStatus: ObservableObject {
     @Published var driveName = "Iris Drive"
     @Published var currentAppKeyNpub: String?
     @Published var deviceNpub: String?
-    @Published var linkedSocialNpubs: [String] = []
+    @Published var linkedSocialNames: [String: String] = [:]
+
+    func setLinkedProfiles(_ account: [String: Any]?) {
+        let ids = account?["linked_social_npubs"] as? [String] ?? []
+        let names = account?["linked_social_names"] as? [String: String] ?? [:]
+        linkedSocialNames = ids.reduce(into: [:]) { result, id in
+            result[id] = names[id] ?? "Linked profile"
+        }
+    }
+
     @Published var profileId: String?
     @Published var appKeyLinkRequestURL: String?
     @Published var appKeyLinkInviteURL: String?
@@ -304,6 +313,7 @@ struct IrisDriveFipsStatus: Equatable {
 struct IrisDriveFipsPeerStatus: Identifiable, Equatable {
     let id: String
     let npub: String
+    let displayName: String
     let transportType: String?
     let srttMS: Int?
     let connectionLabel: String
@@ -311,6 +321,7 @@ struct IrisDriveFipsPeerStatus: Identifiable, Equatable {
     init(json: [String: Any]) {
         npub = json["npub"] as? String ?? UUID().uuidString
         id = npub
+        displayName = json["display_name"] as? String ?? "Peer"
         transportType = json["transport_type"] as? String
         srttMS = (json["srtt_ms"] as? NSNumber)?.intValue
         connectionLabel = json["connection_label"] as? String ?? ""
@@ -407,6 +418,7 @@ struct IrisDriveShareStatus: Identifiable, Equatable {
 }
 
 struct IrisDriveLinkContributorStatus: Identifiable, Equatable {
+    var person: IrisDrivePerson?
     let id: String
     let profileId: String
     let name: String
@@ -414,6 +426,7 @@ struct IrisDriveLinkContributorStatus: Identifiable, Equatable {
     let representativeNpub: String
 
     init(json: [String: Any]) {
+        person = IrisDrivePerson(json: json["person"])
         profileId = json["profile_id"] as? String ?? UUID().uuidString
         id = profileId
         let rawName = (json["name"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -425,6 +438,7 @@ struct IrisDriveLinkContributorStatus: Identifiable, Equatable {
 }
 
 struct IrisDrivePendingShareInviteStatus: Identifiable, Equatable {
+    var person: IrisDrivePerson?
     let id: String
     let representativeNpubHint: String
     let displayName: String
@@ -434,6 +448,7 @@ struct IrisDrivePendingShareInviteStatus: Identifiable, Equatable {
     let statusLabel: String
 
     init(json: [String: Any]) {
+        person = IrisDrivePerson(json: json["person"])
         representativeNpubHint = json["representative_npub_hint"] as? String ?? UUID().uuidString
         id = representativeNpubHint
         displayName = json["display_name"] as? String ?? ""
@@ -445,6 +460,7 @@ struct IrisDrivePendingShareInviteStatus: Identifiable, Equatable {
 }
 
 struct IrisDriveShareMemberStatus: Identifiable, Equatable {
+    var person: IrisDrivePerson?
     let id: String
     let profileId: String
     let name: String
@@ -458,6 +474,7 @@ struct IrisDriveShareMemberStatus: Identifiable, Equatable {
     let appKeyCount: Int
 
     init(json: [String: Any]) {
+        person = IrisDrivePerson(json: json["person"])
         profileId = json["profile_id"] as? String ?? UUID().uuidString
         id = profileId
         name = json["name"] as? String ?? ""

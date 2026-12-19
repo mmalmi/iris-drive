@@ -32,6 +32,11 @@ pub struct CachedSocialProfile {
     pub display_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nip05: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture: Option<String>,
+    // Older cache files omitted pictures even when the profile had one.
+    #[serde(default)]
+    pub picture_checked: bool,
     #[serde(default)]
     pub created_at: u64,
 }
@@ -39,16 +44,10 @@ pub struct CachedSocialProfile {
 impl CachedSocialProfile {
     #[must_use]
     pub fn preferred_name(&self) -> Option<String> {
-        self.display_name
-            .as_deref()
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .or_else(|| {
-                self.name
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|value| !value.is_empty())
-            })
+        [self.display_name.as_deref(), self.name.as_deref()]
+            .into_iter()
+            .flatten()
+            .find_map(crate::display_names::readable_name)
             .map(str::to_owned)
     }
 }
@@ -140,6 +139,44 @@ pub fn save_cached_social_profiles(
     };
     let bytes = serde_json::to_vec(&file).map_err(std::io::Error::other)?;
     atomic_write(&config_dir.join(SOCIAL_PROFILES_CACHE_FILE), &bytes)
+}
+
+/// Read only local data when opening an existing share. Reuse the search
+/// caches without cloning or re-rooting the entire graph for every row.
+#[must_use]
+pub fn cached_person(
+    dir: &Path,
+    root: &str,
+    key: &str,
+) -> (Option<u32>, Option<CachedSocialProfile>) {
+    let distance = {
+        let mut graphs = graph_cache()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let entry = graphs
+            .entry(dir.to_owned())
+            .or_insert_with(|| InMemoryGraphEntry {
+                root: root.to_owned(),
+                graph: load_cached_social_graph(dir, root),
+                last_refreshed: None,
+            });
+        if entry.root != root {
+            let _ = entry.graph.set_root(root);
+            root.clone_into(&mut entry.root);
+            entry.last_refreshed = None;
+        }
+        super::known_follow_distance(entry.graph.get_follow_distance(key))
+    };
+    let mut profiles = profile_cache()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let entry = profiles
+        .entry(dir.to_owned())
+        .or_insert_with(|| InMemoryProfileEntry {
+            profiles: load_cached_social_profiles(dir),
+            last_refreshed: None,
+        });
+    (distance, entry.profiles.get(key).cloned())
 }
 
 pub(super) async fn load_or_refresh_graph(
@@ -345,7 +382,7 @@ pub(super) async fn load_or_refresh_profiles(
 
     let missing: Vec<PublicKey> = followed
         .iter()
-        .filter(|pk| !profiles.contains_key(*pk))
+        .filter(|pk| profiles.get(*pk).is_none_or(|p| !p.picture_checked))
         .take(MAX_PROFILE_FETCH_AUTHORS)
         .filter_map(|pk| PublicKey::from_hex(pk).ok())
         .collect();
@@ -403,7 +440,8 @@ fn parse_kind0_profile(event: &Event) -> Option<(String, CachedSocialProfile)> {
     let name = read_str("name");
     let display_name = read_str("display_name").or_else(|| read_str("displayName"));
     let nip05 = read_str("nip05");
-    if name.is_none() && display_name.is_none() && nip05.is_none() {
+    let picture = read_str("picture").filter(|src| src.len() <= 2048);
+    if name.is_none() && display_name.is_none() && nip05.is_none() && picture.is_none() {
         return None;
     }
     Some((
@@ -412,6 +450,8 @@ fn parse_kind0_profile(event: &Event) -> Option<(String, CachedSocialProfile)> {
             name,
             display_name,
             nip05,
+            picture,
+            picture_checked: true,
             created_at: event.created_at.as_secs(),
         },
     ))

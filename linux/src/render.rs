@@ -107,11 +107,12 @@ fn app_key_link_request_row(
     title.set_xalign(0.0);
     title.add_css_class("iris-row-title");
     labels.append(&title);
-    let subtitle = gtk::Label::new(Some(&request_device));
-    subtitle.set_xalign(0.0);
-    subtitle.add_css_class("iris-row-subtitle");
-    subtitle.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
-    labels.append(&subtitle);
+    let copy_id = icon_button("edit-copy-symbolic", "Copy device ID");
+    {
+        let model = Rc::clone(model);
+        copy_id.connect_clicked(move |_| copy_text(&model, &request_device, "Device ID copied"));
+    }
+    row.append(&copy_id);
     row.append(&labels);
 
     let reject = pill_button("Reject");
@@ -410,20 +411,7 @@ fn share_member_row(
     row.set_margin_start(28);
     row.set_valign(gtk::Align::Center);
 
-    let labels = gtk::Box::new(gtk::Orientation::Vertical, 2);
-    labels.set_hexpand(true);
-    let title = gtk::Label::new(Some(&member.name));
-    title.add_css_class("iris-row-title");
-    title.set_xalign(0.0);
-    labels.append(&title);
-
-    let subtitle = gtk::Label::new(Some(&member.detail));
-    subtitle.add_css_class("iris-row-subtitle");
-    subtitle.set_xalign(0.0);
-    subtitle.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    subtitle.set_max_width_chars(68);
-    labels.append(&subtitle);
-    row.append(&labels);
+    row.append(&person_label(&member.person, &member.name, &member.detail));
 
     if member.can_revoke {
         let revoke = icon_button("user-trash-symbolic", "Remove access");
@@ -453,17 +441,11 @@ fn pending_share_invite_row(invite: &iris_drive_app_core::state::UiPendingShareI
     row.set_margin_start(28);
     row.set_valign(gtk::Align::Center);
 
-    let labels = gtk::Box::new(gtk::Orientation::Vertical, 2);
-    labels.set_hexpand(true);
-    let title = gtk::Label::new(Some(if invite.display_name.is_empty() {
+    let name = if invite.display_name.is_empty() {
         "Pending contact"
     } else {
         &invite.display_name
-    }));
-    title.add_css_class("iris-row-title");
-    title.set_xalign(0.0);
-    labels.append(&title);
-
+    };
     let mut metadata = Vec::new();
     if !invite.role_label.is_empty() {
         metadata.push(invite.role_label.clone());
@@ -471,15 +453,7 @@ fn pending_share_invite_row(invite: &iris_drive_app_core::state::UiPendingShareI
     if !invite.status_label.is_empty() {
         metadata.push(invite.status_label.clone());
     }
-    metadata.push(short_text(&invite.representative_npub_hint));
-    let subtitle = gtk::Label::new(Some(&metadata.join(" | ")));
-    subtitle.add_css_class("iris-row-subtitle");
-    subtitle.set_xalign(0.0);
-    subtitle.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
-    subtitle.set_max_width_chars(68);
-    labels.append(&subtitle);
-    row.append(&labels);
-
+    row.append(&person_label(&invite.person, name, &metadata.join(" · ")));
     row
 }
 
@@ -569,24 +543,16 @@ pub(crate) fn render_fips_network(list: &gtk::ListBox, ui: &UiState) {
         "Direct FIPS",
         &fips.direct_device_count.to_string(),
     ));
-    if !fips.endpoint_npub.is_empty() {
-        list.append(&simple_row("Endpoint", &fips.endpoint_npub));
-    }
     if !fips.discovery_scope.is_empty() {
         list.append(&simple_row("Scope", &fips.discovery_scope));
     }
     for peer in &fips.peer_statuses {
-        let npub = if peer.npub.is_empty() {
-            "peer"
-        } else {
-            &peer.npub
-        };
         let label = if peer.connection_label.is_empty() {
             "Online"
         } else {
             &peer.connection_label
         };
-        list.append(&simple_row(&format!("Peer {}", short_text(npub)), label));
+        list.append(&simple_row(&peer.display_name, label));
     }
     if !fips.error.is_empty() {
         list.append(&simple_row("Error", &fips.error));

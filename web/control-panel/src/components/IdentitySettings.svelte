@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { copyText } from '../lib/format';
   import type { SettingsAction, UiProfile } from '../lib/types';
 
   let { profile, busy, onAction }: {
@@ -7,6 +8,7 @@
     onAction: SettingsAction;
   } = $props();
 
+  let copiedProfile = $state('');
   let socialSignerInput = $state('');
   let revokeSignerInput = $state('');
   let showSocialRevoke = $state(false);
@@ -46,12 +48,15 @@
     {/if}
   </div>
   <p class="muted">
-    Friends can share folders with your npub. A linked Nostr key can’t read files or manage devices.
+    Link your Nostr profile so friends can find you by name. Linking doesn’t give the profile access to your files or devices.
   </p>
 
   {#each profile?.linked_social_npubs ?? [] as npub (npub)}
     <div class="setting-row">
-      <span class="mono">{npub}</span>
+      <span>{profile?.linked_social_names?.[npub] || 'Linked profile'}</span>
+      <button class="btn sm" onclick={async () => { copiedProfile = await copyText(npub) ? npub : ''; }}>
+        {copiedProfile === npub ? 'Copied' : 'Copy profile ID'}
+      </button>
       {#if profile?.can_admin_profile}
         <button
           class="btn sm danger"

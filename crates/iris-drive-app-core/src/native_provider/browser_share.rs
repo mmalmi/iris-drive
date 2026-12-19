@@ -62,11 +62,13 @@ struct ExactSharePeopleInfo {
 }
 
 fn exact_share_people_info(
+    dir: &Path,
     folder: &iris_drive_core::SharedFolder,
     config: &iris_drive_core::AppConfig,
     join_store: &ShareJoinStore,
     profile_state: &iris_drive_core::ProfileState,
 ) -> ExactSharePeopleInfo {
+    let people = crate::people::People::new(dir, config);
     let app_key = profile_state.app_key_pubkey.as_str();
     let can_admin = shared_folder_app_key_can_admin(folder, app_key);
     let join_link_editor = join_store.existing_url(config, folder, app_key, ShareRole::Editor);
@@ -81,14 +83,14 @@ fn exact_share_people_info(
         .map(|m| {
             let is_self = m.profile_id == profile_state.profile_id;
             let is_owner = m.profile_id == folder.owner_profile_id;
-            let name = if m.display_name.trim().is_empty() {
-                m.name.as_deref().unwrap_or("Someone")
-            } else {
-                m.display_name.as_str()
-            };
+            let name = crate::share_members::person_name(
+                m.name.as_deref(),
+                m.representative_npub_hint.as_deref(),
+            );
             json!({
                 "profile_id": m.profile_id.to_string(),
                 "display_name": name,
+                "person": people.member(m.representative_npub_hint.as_deref().unwrap_or_default(), &m.profile_id.to_string(), is_self),
                 "npub": m.representative_npub_hint.unwrap_or_default(),
                 "role": m.role.as_str(),
                 "role_label": m.role.label(),
@@ -102,14 +104,12 @@ fn exact_share_people_info(
         .link_contributors
         .into_iter()
         .map(|c| {
-            let name = c
-                .name
-                .as_deref()
-                .filter(|v| !v.trim().is_empty())
-                .unwrap_or("Someone");
+            let name =
+                crate::share_members::person_name(c.name.as_deref(), Some(&c.representative_npub));
             json!({
                 "profile_id": c.profile_id.to_string(),
                 "display_name": name,
+                "person": people.member(&c.representative_npub, &c.profile_id.to_string(), false),
                 "npub": c.representative_npub,
                 "app_key_count": c.app_key_count,
                 "seen_at": c.seen_at,
@@ -178,7 +178,9 @@ async fn build_share_info(dir: &str, profile: &str, path: &str) -> Result<Value>
             members: Vec::new(),
             link_contributors: Vec::new(),
         },
-        |(folder, _is_owner)| exact_share_people_info(folder, config, &join_store, profile_state),
+        |(folder, _is_owner)| {
+            exact_share_people_info(dir_path, folder, config, &join_store, profile_state)
+        },
     );
 
     // General access (direct own record + effective inherited link)
@@ -418,7 +420,7 @@ pub(crate) fn share_add_person_json(
             Ok(json!({
                 "share_id": share_id.to_string(),
                 "added_profile_id": resolved.profile_id.to_string(),
-                "display_name": resolved.display_name.unwrap_or(resolved.representative_npub),
+                "display_name": crate::share_members::person_name(resolved.display_name.as_deref(), Some(&resolved.representative_npub)),
                 "share_info": info,
             }))
         })
@@ -655,7 +657,7 @@ pub fn search_share_people_json(dir: &str, query: &str, limit: usize) -> Value {
             query,
             limit,
         ));
-        json!({ "contacts": contacts })
+        json!({ "contacts": rt.block_on(crate::people::suggestions(contacts)) })
     });
     result.unwrap_or_else(|error| json!({"error": format!("{error:#}")}))
 }

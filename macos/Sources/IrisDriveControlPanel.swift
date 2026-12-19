@@ -1590,15 +1590,19 @@ struct IrisDriveControlPanel: View {
 
             Section("Calendar") {
                 let caldavURL = status.caldavURL?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                LabeledContent("CalDAV URL", value: caldavURL.isEmpty ? "Unavailable" : caldavURL)
+                if caldavURL.isEmpty {
+                    LabeledContent("CalDAV URL", value: "Unavailable")
+                }
                 LabeledContent("User Name", value: "iris")
                 LabeledContent("Password", value: "iris")
                 LabeledContent("Server Address", value: "localhost")
-                LabeledContent("Server Path", value: irisDriveCalDAVServerPath(caldavURL))
                 LabeledContent("Port", value: irisDriveCalDAVPort(caldavURL))
                 LabeledContent("Use SSL", value: "Off")
                 LabeledContent("Use Kerberos", value: "Off")
                 if !caldavURL.isEmpty {
+                    IrisDriveCopyButton(title: "Copy Server Path", systemImage: "doc.on.doc") {
+                        irisDriveCopyToPasteboard(irisDriveCalDAVServerPath(caldavURL), feedback: "Server path copied")
+                    }
                     IrisDriveCopyButton(title: "Copy CalDAV URL", systemImage: "calendar.badge.plus") {
                         irisDriveCopyToPasteboard(caldavURL, feedback: "CalDAV URL copied")
                     }
@@ -1662,13 +1666,16 @@ struct IrisDriveControlPanel: View {
             }
 
             Section("Account") {
-                AccountKeyRow(title: "Current Device ID", value: status.deviceNpub) {
+                IrisDriveCopyButton(title: "Copy Device ID", systemImage: "doc.on.doc") {
                     controller.copyDeviceKey()
                 }
-                ForEach(status.linkedSocialNpubs, id: \.self) { npub in
+                .disabled(status.deviceNpub?.isEmpty != false)
+                ForEach(status.linkedSocialNames.keys.sorted(), id: \.self) { npub in
                     HStack(spacing: 8) {
-                        AccountKeyRow(title: "Nostr Identity (discovery only)", value: npub) {
-                            irisDriveCopyToPasteboard(npub, feedback: "Nostr npub copied")
+                        Label(status.linkedSocialNames[npub] ?? "Linked profile", systemImage: "person.fill")
+                        Spacer()
+                        IrisDriveCopyButton(title: "Copy profile ID", systemImage: "doc.on.doc") {
+                            irisDriveCopyToPasteboard(npub, feedback: "Profile ID copied")
                         }
                         if status.canAdminProfile {
                             Button("Unlink", role: .destructive) {
@@ -1683,7 +1690,7 @@ struct IrisDriveControlPanel: View {
                         showSocialProfileSheet = true
                     } label: {
                         Label(
-                            status.linkedSocialNpubs.isEmpty ? "Link Nostr Identity…" : "Manage Nostr Identity…",
+                            status.linkedSocialNames.isEmpty ? "Link Nostr Identity…" : "Manage Nostr Identity…",
                             systemImage: "person.badge.key.fill"
                         )
                     }
@@ -2086,30 +2093,6 @@ private func irisDriveDateString(_ epoch: Int) -> String {
     irisDriveTimestampFormatter.string(from: Date(timeIntervalSince1970: TimeInterval(epoch)))
 }
 
-private struct AccountKeyRow: View {
-    let title: String
-    let value: String?
-    let copy: () -> Void
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(title)
-                .foregroundStyle(.secondary)
-                .frame(width: 82, alignment: .leading)
-            Text(value ?? "-")
-                .font(.system(.callout, design: .monospaced))
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            IrisDriveCopyButton(title: "Copy", systemImage: "doc.on.doc") {
-                copy()
-            }
-            .disabled((value ?? "").isEmpty)
-        }
-    }
-}
-
 private struct MacRecoveryPhraseView: View {
     let payload: [String: Any]
     @Binding var wordIndex: Int
@@ -2235,13 +2218,8 @@ private struct ShareStatusRow: View {
                 .accessibilityLabel("More")
             }
             ForEach(share.members) { member in
-                HStack(alignment: .firstTextBaseline) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(member.name)
-                        Text(member.detail)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+                HStack {
+                    DrivePersonLabel(person: member.person, name: member.name, detail: member.detail)
                     Spacer()
                     if share.canAdmin,
                        member.status != "revoked",
@@ -2255,12 +2233,8 @@ private struct ShareStatusRow: View {
                 }
             }
             ForEach(share.pendingInvites) { invite in
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(pendingShareInviteDisplayName(invite))
-                    Text(pendingShareInviteSummary(invite))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+                DrivePersonLabel(person: invite.person, name: pendingShareInviteDisplayName(invite),
+                                 detail: pendingShareInviteSummary(invite))
             }
         }
         .padding(14)
@@ -2343,7 +2317,6 @@ private func pendingShareInviteSummary(_ invite: IrisDrivePendingShareInviteStat
     [
         invite.roleLabel.isEmpty ? invite.role : invite.roleLabel,
         invite.statusLabel.isEmpty ? invite.status : invite.statusLabel,
-        shortValue(invite.representativeNpubHint),
     ].joined(separator: " | ")
 }
 
@@ -2492,19 +2465,11 @@ private struct PeerRow: View {
 
             if expanded {
                 VStack(alignment: .leading, spacing: 8) {
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        Text(peer.npub)
-                            .font(.system(.caption, design: .monospaced))
-                            .textSelection(.enabled)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        IrisDriveCopyButton(title: "Copy Device ID", systemImage: "doc.on.doc") {
-                            irisDriveCopyToPasteboard(peer.npub)
-                        }
-                        .buttonStyle(.borderless)
-                        .font(.caption)
+                    IrisDriveCopyButton(title: "Copy Device ID", systemImage: "doc.on.doc") {
+                        irisDriveCopyToPasteboard(peer.npub)
                     }
+                    .buttonStyle(.borderless)
+                    .font(.caption)
                     if let storage { DeviceStorageDetails(device: storage) }
                     DetailRow(label: "Role", value: peer.roleLabel)
                     if let root = peer.rootCID {
@@ -2637,11 +2602,11 @@ private struct AppKeyLinkRequestRow: View {
                     Text(request.label?.isEmpty == false ? request.label! : "New Device")
                         .font(.callout.weight(.medium))
                         .lineLimit(1)
-                    Text(request.deviceNpub)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                    IrisDriveCopyButton(title: "Copy Device ID", systemImage: "doc.on.doc") {
+                        irisDriveCopyToPasteboard(request.deviceNpub)
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.caption)
                 }
                 Spacer()
                 Button(role: .destructive) {
@@ -2707,11 +2672,9 @@ private struct FipsDiagnostics: View {
                 NetworkMetric(title: "Mesh", value: "\(status.meshDeviceCount)")
             }
             if let endpoint = status.endpointNpub, !endpoint.isEmpty {
-                Text(endpoint)
-                    .font(.system(.callout, design: .monospaced))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .textSelection(.enabled)
+                IrisDriveCopyButton(title: "Copy endpoint ID", systemImage: "doc.on.doc") {
+                    irisDriveCopyToPasteboard(endpoint)
+                }
             }
             if let scope = status.discoveryScope, !scope.isEmpty {
                 Text(scope)
@@ -2723,8 +2686,8 @@ private struct FipsDiagnostics: View {
             }
             ForEach(status.peerStatuses) { peer in
                 HStack(spacing: 8) {
-                    Text(shortValue(peer.npub))
-                        .font(.system(.caption, design: .monospaced))
+                    Text(peer.displayName)
+                        .font(.caption)
                         .lineLimit(1)
                         .truncationMode(.middle)
                     Text(peer.connectionLabel)

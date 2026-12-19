@@ -49,43 +49,33 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import to.iris.drive.app.core.NativeCore
+import to.iris.drive.app.core.SharePerson
+import to.iris.drive.app.core.sharePerson
 
 internal data class DriveShareMemberInfo(
     val profileId: String,
     val displayName: String,
-    val npub: String,
     val role: String,
     val roleLabel: String,
     val isSelf: Boolean,
     val canChangeRole: Boolean,
     val canRevoke: Boolean,
+    val person: SharePerson? = null,
 )
 
 internal data class DriveShareLinkContributorInfo(
     val profileId: String,
     val displayName: String,
-    val npub: String,
+    val person: SharePerson? = null,
 )
 
 internal data class DriveShareSearchContact(
     val pubkey: String,
     val npub: String,
     val displayName: String,
-    val nip05: String?,
-    val followDistance: Int?,
-    val followedByFriends: Int,
-) {
-    val subtitle: String
-        get() = when {
-            followDistance == 1 -> "You follow them"
-            followedByFriends > 0 ->
-                if (followedByFriends == 1) "Followed by 1 friend"
-                else "Followed by $followedByFriends friends"
-            !nip05.isNullOrBlank() -> nip05
-            npub.length > 18 -> "${npub.take(12)}…${npub.takeLast(6)}"
-            else -> npub
-        }
-}
+    val subtitle: String,
+    val person: SharePerson? = null,
+)
 
 internal data class DriveItemShareInfo(
     val path: String,
@@ -157,16 +147,11 @@ internal class DriveShareClient(val directory: String, val profileId: String) {
         return List(array.length()) { index ->
             val item = array.getJSONObject(index)
             DriveShareSearchContact(
+                person = item.sharePerson(),
                 pubkey = item.optString("pubkey"),
                 npub = item.optString("npub"),
                 displayName = item.optString("display_name"),
-                nip05 = if (item.has("nip05") && !item.isNull("nip05")) item.optString("nip05") else null,
-                followDistance = if (item.has("follow_distance") && !item.isNull("follow_distance")) {
-                    item.optInt("follow_distance")
-                } else {
-                    null
-                },
-                followedByFriends = item.optInt("followed_by_friends", 0),
+                subtitle = item.getString("subtitle"),
             )
         }
     }
@@ -208,9 +193,9 @@ internal class DriveShareClient(val directory: String, val profileId: String) {
                     val m = membersJson.getJSONObject(i)
                     add(
                         DriveShareMemberInfo(
+                            person = m.sharePerson(),
                             profileId = m.getString("profile_id"),
                             displayName = m.optString("display_name", "Someone"),
-                            npub = m.optString("npub"),
                             role = m.optString("role", "reader"),
                             roleLabel = m.optString("role_label", "Viewer"),
                             isSelf = m.optBoolean("is_self"),
@@ -228,9 +213,9 @@ internal class DriveShareClient(val directory: String, val profileId: String) {
                     val c = contributorsJson.getJSONObject(i)
                     add(
                         DriveShareLinkContributorInfo(
+                            person = c.sharePerson(),
                             profileId = c.getString("profile_id"),
                             displayName = c.optString("display_name", "Someone"),
-                            npub = c.optString("npub"),
                         ),
                     )
                 }
@@ -520,13 +505,13 @@ internal fun DriveItemShareDialog(
                             OutlinedTextField(
                                 value = personKey,
                                 onValueChange = { personKey = it },
-                                label = { Text("Search name, nip05, or npub1…") },
+                                label = { Text("Search by name or address") },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth().testTag("itemShareAddPersonInput"),
                             )
                             if (searchingPeople && personSuggestions.isEmpty()) {
                                 Text(
-                                    "Searching Nostr social graph…",
+                                    "Searching…",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Muted,
                                 )
@@ -559,20 +544,10 @@ internal fun DriveItemShareDialog(
                                                     .padding(horizontal = 12.dp, vertical = 8.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
-                                                Column(Modifier.weight(1f)) {
-                                                    Text(
-                                                        contact.displayName,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                    )
-                                                    Text(
-                                                        contact.subtitle,
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = Muted,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                    )
-                                                }
+                                                PersonLabel(
+                                                    contact.person, contact.displayName, contact.subtitle,
+                                                    Modifier.weight(1f),
+                                                )
                                                 Text(
                                                     "Add",
                                                     style = MaterialTheme.typography.labelMedium,
@@ -614,16 +589,7 @@ internal fun DriveItemShareDialog(
                             Text("Edited via link", fontWeight = FontWeight.SemiBold)
                             loaded.linkContributors.forEach { contributor ->
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(contributor.displayName)
-                                        if (contributor.npub.isNotBlank()) {
-                                            Text(
-                                                contributor.npub.take(14) + "…",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = Muted,
-                                            )
-                                        }
-                                    }
+                                    PersonLabel(contributor.person, contributor.displayName, modifier = Modifier.weight(1f))
                                     OutlinedButton(
                                         onClick = {
                                             runAction("Adding editor…", onSuccess = {
@@ -641,16 +607,7 @@ internal fun DriveItemShareDialog(
                             Text("People with access", fontWeight = FontWeight.SemiBold)
                             loaded.members.forEach { member ->
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(if (member.isSelf) "${member.displayName} (You)" else member.displayName)
-                                        if (member.npub.isNotBlank()) {
-                                            Text(
-                                                member.npub.take(14) + "…",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = Muted,
-                                            )
-                                        }
-                                    }
+                                    PersonLabel(member.person, if (member.isSelf) "${member.displayName} (You)" else member.displayName, modifier = Modifier.weight(1f))
                                     if (member.canChangeRole) {
                                         var menuOpen by remember { mutableStateOf(false) }
                                         Box {

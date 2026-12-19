@@ -6,6 +6,7 @@ mod device_storage_ui;
 mod ffi;
 mod native_link_input;
 mod native_provider;
+mod people;
 mod share_members;
 pub mod state;
 pub mod web_provider;
@@ -21,6 +22,7 @@ pub use native_link_input::{
     validate_device_invite_input, validate_link_input,
 };
 pub use native_provider::browser_share::search_share_people_json;
+pub use people::ShareSuggestion;
 pub use state::{NativeAppState, UiState};
 
 uniffi::setup_scaffolding!();

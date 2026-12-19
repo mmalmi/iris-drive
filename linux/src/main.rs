@@ -75,8 +75,6 @@ struct Ui {
     status_pill: gtk::Label,
     status: gtk::Label,
     folder: gtk::Label,
-    app_key: gtk::Label,
-    device: gtk::Label,
     snapshot: gtk::Label,
     files: gtk::Label,
     storage: gtk::Label,
@@ -490,27 +488,16 @@ fn apply_share_dialog_link(model: &AppRef, classification: &LinkInputClassificat
         .share_source_entry
         .set_text(classification.share_source_path.trim());
 
-    let recipient = first_non_empty([
-        classification.share_recipient_display_name.as_str(),
-        classification.share_recipient_npub_hint.as_str(),
-        classification.share_recipient_profile_id.as_str(),
-    ]);
-    if recipient.is_empty() {
-        model.ui.notice.set_text("Share folder selected");
-    } else {
+    if let Some(recipient) =
+        iris_drive_core::display_names::readable_name(&classification.share_recipient_display_name)
+    {
         model
             .ui
             .notice
             .set_text(&format!("Share folder selected for {recipient}"));
+    } else {
+        model.ui.notice.set_text("Share folder selected");
     }
-}
-
-fn first_non_empty(values: [&str; 3]) -> &str {
-    values
-        .into_iter()
-        .map(str::trim)
-        .find(|value| !value.is_empty())
-        .unwrap_or("")
 }
 
 fn clear_gtk_box(container: &gtk::Box) {

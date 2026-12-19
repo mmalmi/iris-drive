@@ -34,6 +34,7 @@ targets:
     platform: iOS
     sources:
       - path: Sources
+      - path: ../apple/IrisDrivePerson.swift
       - path: Resources
         optional: true
       - path: ../LICENSE
@@ -67,6 +68,7 @@ targets:
     sources:
       - path: FileProvider
       - path: Sources/IrisDriveNativeCore.swift
+      - path: ../apple/IrisDrivePerson.swift
     settings:
       base:
         PRODUCT_NAME: IrisDriveFileProvider
@@ -93,6 +95,7 @@ targets:
       - path: ShareExtension
       - path: Sources/IrisDriveShareUpload.swift
       - path: Sources/IrisDriveNativeCore.swift
+      - path: ../apple/IrisDrivePerson.swift
       - path: FileProvider/FileProviderStorage.swift
       - path: FileProvider/DriveProviderThumbnail.swift
       - path: FileProvider/FileProviderItem.swift

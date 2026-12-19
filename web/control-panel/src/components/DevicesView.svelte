@@ -1,7 +1,7 @@
 <script lang="ts">
   import QrCode from './QrCode.svelte';
   import { fetchRecoverySecret } from '../lib/api';
-  import { copyText, shortKey } from '../lib/format';
+  import { copyText } from '../lib/format';
   import type { RecoverySecretExport, UiState } from '../lib/types';
 
   let {
@@ -77,7 +77,7 @@
         <div class="list-item">
           <div>
             <strong>{req.label || 'New device'}</strong>
-            <div class="muted mono">{shortKey(req.app_key_pubkey)}</div>
+            <button class="btn sm" onclick={() => handleCopy(req.app_key_pubkey, 'Device ID')}>Copy device ID</button>
           </div>
           <div class="row">
             <button
@@ -198,7 +198,7 @@
           {#if actor.is_online}
             <span class="pill ok" style="margin-left: 6px;">Online</span>
           {/if}
-          <div class="muted mono">{shortKey(actor.pubkey)} · {actor.state_label}</div>
+          <div class="muted">{actor.state_label}</div>
         </div>
         <div class="row">
           <button
@@ -230,7 +230,7 @@
           class="input"
           style="flex: 2; min-width: 220px;"
           bind:value={requestInput}
-          placeholder="Paste join-request URL or device npub"
+          placeholder="Paste a request link or device ID"
         />
         <input
           class="input"

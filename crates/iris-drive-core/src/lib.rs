@@ -20,6 +20,7 @@ pub mod device_labels;
 pub mod device_storage;
 mod dir_builder;
 pub mod direct_root_transport;
+pub mod display_names;
 mod drive_root_clock;
 mod fips_bootstrap;
 pub mod fips_status;

@@ -886,13 +886,13 @@ fn normalize_pubkey_hex(input: &str) -> Result<String> {
     let trimmed = input.trim();
     if trimmed.starts_with("npub1") {
         return Ok(PublicKey::from_bech32(trimmed)
-            .context("parsing npub")?
+            .context("Invalid profile ID")?
             .to_hex());
     }
     if trimmed.len() == 64 && trimmed.chars().all(|ch| ch.is_ascii_hexdigit()) {
         return Ok(trimmed.to_ascii_lowercase());
     }
-    anyhow::bail!("expected npub1... or 64-char hex pubkey, got {trimmed}")
+    anyhow::bail!("Enter a valid profile ID.")
 }
 
 fn default_share_display_name(source_path: &str) -> String {

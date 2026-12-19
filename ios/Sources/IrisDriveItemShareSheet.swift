@@ -73,39 +73,25 @@ private func irisDriveSearchSharePeople(
 ) -> UnsafeMutablePointer<CChar>?
 
 struct DriveShareSearchContact: Decodable, Identifiable, Equatable {
+    var person: IrisDrivePerson?
     let pubkey: String
     let npub: String
     let displayName: String
-    let nip05: String?
-    let followDistance: UInt32?
-    let followedByFriends: Int
+    let subtitle: String
 
     var id: String { pubkey }
 
-    var subtitle: String {
-        if followDistance == 1 { return "You follow them" }
-        if followedByFriends > 0 {
-            return followedByFriends == 1
-                ? "Followed by 1 friend"
-                : "Followed by \(followedByFriends) friends"
-        }
-        if let nip05, !nip05.isEmpty { return nip05 }
-        guard npub.count > 18 else { return npub }
-        return "\(npub.prefix(12))…\(npub.suffix(6))"
-    }
-
     enum CodingKeys: String, CodingKey {
-        case pubkey, npub, nip05
+        case person
+        case pubkey, npub, subtitle
         case displayName = "display_name"
-        case followDistance = "follow_distance"
-        case followedByFriends = "followed_by_friends"
     }
 }
 
 struct DriveShareMember: Decodable, Identifiable, Equatable {
+    var person: IrisDrivePerson?
     let profileId: String
     let displayName: String
-    let npub: String
     let role: String
     let roleLabel: String
     let isSelf: Bool
@@ -115,7 +101,8 @@ struct DriveShareMember: Decodable, Identifiable, Equatable {
     var id: String { profileId }
 
     enum CodingKeys: String, CodingKey {
-        case npub, role
+        case person
+        case role
         case profileId = "profile_id"
         case displayName = "display_name"
         case roleLabel = "role_label"
@@ -126,14 +113,14 @@ struct DriveShareMember: Decodable, Identifiable, Equatable {
 }
 
 struct DriveShareLinkContributor: Decodable, Identifiable, Equatable {
+    var person: IrisDrivePerson?
     let profileId: String
     let displayName: String
-    let npub: String
 
     var id: String { profileId }
 
     enum CodingKeys: String, CodingKey {
-        case npub
+        case person
         case profileId = "profile_id"
         case displayName = "display_name"
     }
@@ -476,7 +463,7 @@ struct IrisDriveItemShareSheet: View {
             }
 
             Section("Add person") {
-                TextField("Search name, nip05, or npub1…", text: $personKey)
+                TextField("Search by name or address", text: $personKey)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .accessibilityIdentifier("itemShareAddPersonInput")
@@ -489,7 +476,7 @@ struct IrisDriveItemShareSheet: View {
                 if searchingPeople && personSuggestions.isEmpty {
                     HStack(spacing: 8) {
                         ProgressView()
-                        Text("Searching Nostr social graph…")
+                        Text("Searching…")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -499,13 +486,8 @@ struct IrisDriveItemShareSheet: View {
                         Task { await addPerson(key: contact.npub, displayName: contact.displayName) }
                     } label: {
                         HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(contact.displayName)
-                                    .foregroundStyle(.primary)
-                                Text(contact.subtitle)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
+                            DrivePersonLabel(person: contact.person, name: contact.displayName,
+                                             detail: contact.subtitle, size: 28)
                             Spacer()
                             Image(systemName: "person.badge.plus")
                                 .foregroundStyle(.tint)
@@ -526,14 +508,7 @@ struct IrisDriveItemShareSheet: View {
             Section("Edited via link") {
                 ForEach(info.linkContributors) { contributor in
                     HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(contributor.displayName)
-                            if !contributor.npub.isEmpty {
-                                Text(shortKey(contributor.npub))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
+                        DrivePersonLabel(person: contributor.person, name: contributor.displayName)
                         Spacer()
                         Button("Make editor") {
                             Task { await promoteContributor(contributor) }
@@ -549,14 +524,7 @@ struct IrisDriveItemShareSheet: View {
             Section("People with access") {
                 ForEach(info.members) { member in
                     HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(member.isSelf ? "\(member.displayName) (You)" : member.displayName)
-                            if !member.npub.isEmpty {
-                                Text(shortKey(member.npub))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
+                        DrivePersonLabel(person: member.person, name: member.isSelf ? "\(member.displayName) (You)" : member.displayName)
                         Spacer()
                         if member.canChangeRole {
                             Menu(member.roleLabel) {
@@ -672,11 +640,6 @@ struct IrisDriveItemShareSheet: View {
         } footer: {
             Text("Creates a fixed snapshot link anyone can view without signing in. Future edits won’t change it.")
         }
-    }
-
-    private func shortKey(_ value: String) -> String {
-        guard value.count > 20 else { return value }
-        return "\(value.prefix(12))…\(value.suffix(6))"
     }
 
     @MainActor private func loadInfo() async {

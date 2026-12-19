@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PersonLabel from './PersonLabel.svelte';
   import QrCode from './QrCode.svelte';
   import { searchSharePeople } from '../lib/api';
   import { copyText } from '../lib/format';
@@ -28,19 +29,6 @@
   let personSearching = $state<Record<string, boolean>>({});
   const searchTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const searchGenerations = new Map<string, number>();
-
-  function contactSubtitle(contact: ShareSearchContact): string {
-    if (contact.follow_distance === 1) return 'You follow them';
-    if (contact.followed_by_friends > 0) {
-      return contact.followed_by_friends === 1
-        ? 'Followed by 1 friend'
-        : `Followed by ${contact.followed_by_friends} friends`;
-    }
-    if (contact.nip05) return contact.nip05;
-    return contact.npub.length > 18
-      ? `${contact.npub.slice(0, 12)}…${contact.npub.slice(-6)}`
-      : contact.npub;
-  }
 
   function handlePersonInput(shareId: string, value: string) {
     personInputs = { ...personInputs, [shareId]: value };
@@ -381,10 +369,7 @@
               <div class="muted" style="font-size: 0.85em;">Edited via link</div>
               {#each share.link_contributors ?? [] as contributor (contributor.profile_id)}
                 <div class="row" style="justify-content: space-between;">
-                  <div class="muted">
-                    <strong style="color: var(--text);">{contributor.name || contributor.display_name}</strong>
-                    · Edited via link
-                  </div>
+                  <PersonLabel person={contributor.person} name={contributor.name} detail="Edited via link" />
                   <button
                     class="btn sm"
                     disabled={busy}
@@ -413,7 +398,7 @@
                   style="flex: 1;"
                   value={personInputs[share.share_id] ?? ''}
                   oninput={(e) => handlePersonInput(share.share_id, e.currentTarget.value)}
-                  placeholder="Search name, nip05, or paste npub1..."
+                  placeholder="Search by name or address"
                   onkeydown={(e) => e.key === 'Enter' && handleAddPerson(share.share_id)}
                 />
                 <select
@@ -434,7 +419,7 @@
                 </button>
               </div>
               {#if personSearching[share.share_id] && !(personSuggestions[share.share_id]?.length)}
-                <div class="muted" style="font-size: 0.85em;">Searching Nostr social graph…</div>
+                <div class="muted" style="font-size: 0.85em;">Searching…</div>
               {/if}
               {#if (personSuggestions[share.share_id]?.length ?? 0) > 0}
                 <div class="suggestions-box">
@@ -445,10 +430,7 @@
                       disabled={busy}
                       onclick={() => handleAddPerson(share.share_id, contact.npub, contact.display_name)}
                     >
-                      <span>
-                        <strong>{contact.display_name}</strong>
-                        <span class="muted" style="margin-left: 6px;">{contactSubtitle(contact)}</span>
-                      </span>
+                      <PersonLabel person={contact.person} name={contact.display_name} detail={contact.subtitle} />
                       <span class="muted">Add</span>
                     </button>
                   {/each}
@@ -461,9 +443,7 @@
             <div class="stack" style="margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border);">
               {#each share.members as member (member.profile_id)}
                 <div class="row" style="justify-content: space-between;">
-                  <div class="muted">
-                    <strong style="color: var(--text);">{member.name}</strong> · {member.detail}
-                  </div>
+                  <PersonLabel person={member.person} name={member.name} detail={member.detail} />
                   {#if member.can_revoke}
                     <button
                       class="btn sm danger"

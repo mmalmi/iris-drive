@@ -908,6 +908,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "ciborium"
+version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "42e69ffd6f0917f5c029256a24d0161db17cea3997d185db0d35926308770f0e"
+dependencies = [
+ "ciborium-io",
+ "ciborium-ll",
+ "serde",
+]
+
+[[package]]
+name = "ciborium-io"
+version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "05afea1e0a06c9be33d539b876f1ce3692f4afea2cb41f740e7743225ed1c757"
+
+[[package]]
+name = "ciborium-ll"
+version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "57663b653d948a338bfb3eeba9bb2fd5fcfaecb9e199e87e1eda4d9e8b240fd9"
+dependencies = [
+ "ciborium-io",
+ "half",
+]
+
+[[package]]
 name = "cipher"
 version = "0.4.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1119,6 +1146,12 @@ name = "crossbeam-utils"
 version = "0.8.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
+
+[[package]]
+name = "crunchy"
+version = "0.2.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "460fbee9c2c2f33933d720630a6a0bac33ba7053db5344fac858d4b8952d77d5"
 
 [[package]]
 name = "crypto-bigint"
@@ -1555,6 +1588,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
+name = "fdeflate"
+version = "0.3.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1e6853b52649d4ac5c0bd02320cddc5ba956bdb407c4b75a2c6b75bf51500f8c"
+dependencies = [
+ "simd-adler32",
+]
+
+[[package]]
 name = "ff"
 version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1609,7 +1651,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6e634e2e0ebac1ee034020da1ca582e17ffe4e0f5e985823721e168928136dcb"
 dependencies = [
  "crc32fast",
- "miniz_oxide",
+ "miniz_oxide 0.9.1",
  "zlib-rs",
 ]
 
@@ -1931,9 +1973,9 @@ dependencies = [
 
 [[package]]
 name = "git-remote-htree"
-version = "0.4.20"
+version = "0.4.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2a1184635d022aa462e758248ca003f590eb9b16e82e3a8aa1e4ebc248d149fd"
+checksum = "5cfcf6a077584bc8c422c6f501276111f9c9954fe1c7a3ab4bb82f95d8fdcf00"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1966,6 +2008,7 @@ dependencies = [
  "tokio-tungstenite 0.26.2",
  "tracing",
  "tracing-subscriber",
+ "zeroize",
 ]
 
 [[package]]
@@ -2202,6 +2245,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "half"
+version = "2.7.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6ea2d84b969582b4b1864a92dc5d27cd2b77b622a8d79306834f1be5ba20d84b"
+dependencies = [
+ "cfg-if",
+ "crunchy",
+ "zerocopy 0.8.63",
+]
+
+[[package]]
 name = "hashbrown"
 version = "0.14.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2237,10 +2291,32 @@ dependencies = [
 ]
 
 [[package]]
-name = "hashtree-blossom"
-version = "0.3.9"
+name = "hashtree-bittorrent"
+version = "0.2.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7bcb3f8405eb07991197e7b14406f14bc8cc0da3c05fbfbd11bfe103a85cd62d"
+checksum = "9d12d4faa9fd90ac6ebad01f2907deb9017d13aca64213f25ab597b8a4f7ee99"
+dependencies = [
+ "async-trait",
+ "futures",
+ "hashtree-core",
+ "hashtree-nvpn-exit",
+ "hex",
+ "rand 0.8.8",
+ "serde",
+ "serde_json",
+ "sha1",
+ "sha2 0.10.9",
+ "thiserror 1.0.69",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
+name = "hashtree-blossom"
+version = "0.3.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c332ec2f8b8926d32c11aee06b97dbf5bcf2f5a06ddf4bf63858cb56c292cb7d"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2277,9 +2353,9 @@ dependencies = [
 
 [[package]]
 name = "hashtree-cli"
-version = "0.5.29"
+version = "0.5.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0140c618230d05edd7a1608c7d8cbebb34dac59d7f694ffe1675952debb99315"
+checksum = "471cdb773bf6975fb37fef9b32b23beacb2a1701f139f7543f217797dc8c8c68"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2291,6 +2367,7 @@ dependencies = [
  "dirs",
  "futures",
  "git-remote-htree",
+ "hashtree-bittorrent",
  "hashtree-blossom",
  "hashtree-buckets",
  "hashtree-config",
@@ -2305,6 +2382,7 @@ dependencies = [
  "hashtree-nostr",
  "hashtree-nostr-pubsub",
  "hashtree-nostr-social-graph-heed",
+ "hashtree-nvpn-exit",
  "hashtree-paid-retrieval",
  "hashtree-peer-payments",
  "hashtree-resolver",
@@ -2327,6 +2405,7 @@ dependencies = [
  "rand 0.8.8",
  "reqwest",
  "rmp-serde",
+ "rpassword",
  "rusqlite",
  "rustls",
  "secp256k1 0.29.1",
@@ -2345,13 +2424,14 @@ dependencies = [
  "tracing-subscriber",
  "uuid",
  "webpki-roots 1.0.10",
+ "zeroize",
 ]
 
 [[package]]
 name = "hashtree-client"
-version = "0.2.13"
+version = "0.2.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "368037bdff7d4d0a00ffe540723b518abe27cb7294968cc4a7bf71ffca54560b"
+checksum = "f6e8b103d258bf9abd7927649d46c1f653abbb7ca0bde25151aafcded00dc234"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2386,9 +2466,9 @@ dependencies = [
 
 [[package]]
 name = "hashtree-config"
-version = "0.2.88"
+version = "0.2.89"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "44dffd18370a25036e6c016e83198aa93aa0324ac6904cb150a1201b35f8088b"
+checksum = "cadf26341c5e15849debbc62ee4062b088908efc7efe8f85a04e759db88ec00a"
 dependencies = [
  "anyhow",
  "dirs",
@@ -2419,9 +2499,9 @@ dependencies = [
 
 [[package]]
 name = "hashtree-embedded"
-version = "0.4.22"
+version = "0.4.25"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7f5c769a9ff04563bee5cfea255f0704c4cdad8097904d5bf6461cadaa16bdb7"
+checksum = "bf146e27b150ccbac70145ccef3d6d512deac79b3e555799fb0092aa8484b3b0"
 dependencies = [
  "anyhow",
  "hashtree-cli",
@@ -2447,9 +2527,9 @@ dependencies = [
 
 [[package]]
 name = "hashtree-fips-transport"
-version = "0.5.11"
+version = "0.5.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5e447ccc1fe47b56bafaab0effaf557ffc5c5363de8478ca1bd8c7301c3094da"
+checksum = "127ced1d0886a58578f1cbc1f362201ed43558341a84fbba6f8f5ed4b0c1ba22"
 dependencies = [
  "async-trait",
  "hashtree-core",
@@ -2464,9 +2544,9 @@ dependencies = [
 
 [[package]]
 name = "hashtree-fs"
-version = "0.3.12"
+version = "0.3.13"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "54b0c3d557a0fbc31546037bf5902876464a3bfc402e6e67285867d03725659e"
+checksum = "0f2316d9f1de2bda65ed5233be41dc31c1e4c49859a22d69dd9d18d3684b3c09"
 dependencies = [
  "async-trait",
  "hashtree-core",
@@ -2544,9 +2624,9 @@ dependencies = [
 
 [[package]]
 name = "hashtree-lmdb"
-version = "0.3.11"
+version = "0.3.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c78cb6c399275233ab9c1a5a1fd331281d895682bdaceecf9c1f0d30e3853e32"
+checksum = "0a85ca624537dee62ba9e685a808d1f6c0dce4ed563cecf16590e7cf8724ec84"
 dependencies = [
  "async-trait",
  "hashtree-core",
@@ -2573,9 +2653,9 @@ dependencies = [
 
 [[package]]
 name = "hashtree-network"
-version = "0.4.6"
+version = "0.4.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "edc6edc76e4adb51f3a88fa190d2a911f984394f1cc6ab474dae1de0f92151ee"
+checksum = "71b799f77a06305b2893ce00e3db41856c7c365bccf0692740f8fa4a460a89c4"
 dependencies = [
  "async-trait",
  "futures",
@@ -2634,10 +2714,39 @@ dependencies = [
 ]
 
 [[package]]
-name = "hashtree-paid-retrieval"
-version = "0.1.8"
+name = "hashtree-nvpn-exit"
+version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "83150189ce835e0bd3a0c3e03ed5e602a6bfb016da6b39bc0c2a784982c32dd5"
+checksum = "2d750fe50e036cf0563bf37b87c2754fe94c1a431a24ee6b3c4f2219020d34ae"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "ciborium",
+ "flate2",
+ "hex",
+ "nostr",
+ "nostr-sdk",
+ "nvpn-fips-core",
+ "nvpn-fips-tcp",
+ "nvpn-fips-tcp-endpoint",
+ "rand 0.8.8",
+ "reqwest",
+ "secp256k1 0.29.1",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 1.0.69",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
+name = "hashtree-paid-retrieval"
+version = "0.1.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "54d915dacbc1f6ffa9a1bf8c36f6d10f356e9a0b2eaf1e09af7253a20e08fc8a"
 dependencies = [
  "async-trait",
  "cashu-service",
@@ -2686,9 +2795,9 @@ dependencies = [
 
 [[package]]
 name = "hashtree-resolver"
-version = "0.3.7"
+version = "0.3.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a97af6c113282bebdce8f4ff6c9c90e8ef615cffbddca1ac1f8765c6f0328afc"
+checksum = "3d6ad1b33de1edba1af9a05e7f4e1a150fd24c71f5c7571725c0aebdb10957ab"
 dependencies = [
  "async-trait",
  "hashtree-core",
@@ -2703,9 +2812,9 @@ dependencies = [
 
 [[package]]
 name = "hashtree-updater"
-version = "0.3.10"
+version = "0.3.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d15803e0019b3fc2756307e630dec8f06f0c0ecf58ff4707e22451c4edeb72de"
+checksum = "f483e132747a83fc48d1c6cf42cad9399f231af8f6c9da8e020593e131fa7092"
 dependencies = [
  "async-trait",
  "flate2",
@@ -2713,6 +2822,7 @@ dependencies = [
  "hashtree-core",
  "hashtree-network",
  "hashtree-resolver",
+ "nostr",
  "nostr-pubsub",
  "semver",
  "serde",
@@ -3198,19 +3308,24 @@ name = "iris-drive-app-core"
 version = "0.1.62"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "dirs",
  "hashtree-core",
  "hashtree-fs",
  "hashtree-provider",
+ "hex",
+ "hmac 0.13.0",
  "iris-drive-core",
  "jni",
  "nostr-connect",
  "nostr-sdk",
+ "png",
  "qrcode",
  "reqwest",
  "rustls",
  "serde",
  "serde_json",
+ "sha2 0.11.1",
  "tempfile",
  "tokio",
  "tracing",
@@ -3628,6 +3743,16 @@ name = "minimal-lexical"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "68354c5c6bd36d73ff3feceb05efa59b6acb7626617f4962be322a825e61f79a"
+
+[[package]]
+name = "miniz_oxide"
+version = "0.8.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1fa76a2c86f704bdb222d66965fb3d63269ce38518b83cb0575fca855ebb6316"
+dependencies = [
+ "adler2",
+ "simd-adler32",
+]
 
 [[package]]
 name = "miniz_oxide"
@@ -4652,6 +4777,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
+name = "png"
+version = "0.17.16"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "82151a2fc869e011c153adc57cf2789ccb8d9906ce52c0b39a6b5697749d7526"
+dependencies = [
+ "bitflags 1.3.2",
+ "crc32fast",
+ "fdeflate",
+ "flate2",
+ "miniz_oxide 0.8.9",
+]
+
+[[package]]
 name = "poly1305"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5187,6 +5325,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "rpassword"
+version = "7.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1fa2c5d9304b618df61ff17f3d3485c6e1854a3d94902a49abbb8d43dfbe0464"
+dependencies = [
+ "libc",
+ "rtoolbox",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "rtcp"
 version = "0.17.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5213,6 +5362,16 @@ dependencies = [
  "nix 0.30.1",
  "thiserror 1.0.69",
  "tokio",
+]
+
+[[package]]
+name = "rtoolbox"
+version = "0.0.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9a1efe12a1469752d0e6ff5ebec0b6ef4924cc5c4c71046b0ec730040535819d"
+dependencies = [
+ "libc",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

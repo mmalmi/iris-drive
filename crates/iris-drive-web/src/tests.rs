@@ -334,6 +334,13 @@ async fn api_setup_qr_widget_and_file_crud_round_trip() {
     let contacts = search_res["contacts"].as_array().expect("contacts array");
     assert_eq!(contacts.len(), 1);
     assert_eq!(contacts[0]["npub"], json!(direct_npub));
+    assert_eq!(contacts[0]["subtitle"], "Generated name");
+    assert!(
+        !contacts[0]["display_name"]
+            .as_str()
+            .unwrap()
+            .contains("npub")
+    );
 
     // Widget payload reflects live state
     let final_state = FfiApp::new(dir.path().display().to_string(), "0.1.53".to_string()).state();

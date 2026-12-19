@@ -155,8 +155,18 @@ pub struct UiShare {
     pub location: String,
 }
 
+/// Shared across suggestions, people with access, contributors and invitations.
+#[derive(uniffi::Record, Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct UiPerson {
+    pub avatar_png: String,
+    pub badge: String,
+    pub indirect: bool,
+}
+
 #[derive(uniffi::Record, Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct UiLinkContributor {
+    #[serde(default)]
+    pub person: UiPerson,
     pub profile_id: String,
     pub name: String,
     pub display_name: String,
@@ -167,6 +177,8 @@ pub struct UiLinkContributor {
 
 #[derive(uniffi::Record, Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct UiPendingShareInvite {
+    #[serde(default)]
+    pub person: UiPerson,
     pub representative_npub_hint: String,
     pub display_name: String,
     pub role: String,
@@ -178,6 +190,8 @@ pub struct UiPendingShareInvite {
 
 #[derive(uniffi::Record, Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct UiShareMember {
+    #[serde(default)]
+    pub person: UiPerson,
     pub profile_id: String,
     /// What the row shows first: the person's name, "You" for this profile,
     /// or "Someone" when no name is known. Never an id.
@@ -214,6 +228,8 @@ pub struct UiProfile {
     pub social_profile_facet_count: u64,
     #[serde(default)]
     pub linked_social_npubs: Vec<String>,
+    #[serde(default)]
+    pub linked_social_names: std::collections::HashMap<String, String>,
     pub missing_key_wraps: Vec<String>,
     pub can_export_recovery_phrase: bool,
     pub app_key_link_request: String,
@@ -278,6 +294,8 @@ pub struct UiFriendBackups {
 #[derive(uniffi::Record, Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct UiBackupFriend {
     pub npub: String,
+    #[serde(default)]
+    pub display_name: String,
     pub label: String,
     pub quota_bytes: u64,
     pub used_bytes: u64,
@@ -431,6 +449,8 @@ pub struct UiFipsStatus {
 
 #[derive(uniffi::Record, Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct UiFipsPeerStatus {
+    #[serde(default)]
+    pub display_name: String,
     pub npub: String,
     pub transport_type: String,
     pub srtt_ms: Option<u64>,

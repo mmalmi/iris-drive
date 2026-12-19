@@ -24,9 +24,6 @@ struct RevokedDeviceSetupView: View {
                 .font(.title2.weight(.semibold))
             Text("This device no longer has access to Iris Drive.")
                 .foregroundStyle(.secondary)
-            if let device = status.deviceNpub, !device.isEmpty {
-                keyedValue("Current Device ID", device)
-            }
             if status.deviceNpub?.isEmpty == false {
                 IrisDriveCopyButton(
                     title: "Copy Device ID",
@@ -41,18 +38,6 @@ struct RevokedDeviceSetupView: View {
                 buttonLabel("Log out", systemImage: "rectangle.portrait.and.arrow.right")
             }
             .buttonStyle(.bordered)
-        }
-    }
-
-    private func keyedValue(_ title: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Text(value)
-                .font(.system(.caption, design: .monospaced))
-                .lineLimit(2)
-                .textSelection(.enabled)
         }
     }
 

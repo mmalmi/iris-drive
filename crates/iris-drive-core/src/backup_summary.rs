@@ -118,6 +118,9 @@ fn backup_target_detail(target: &BackupTarget) -> String {
 
 fn backup_target_display_target(target: &BackupTarget) -> String {
     if target.kind == BackupTargetKind::Fips {
+        if crate::display_names::readable_name(&target.target).is_none() {
+            return crate::display_names::generated_name(&target.target);
+        }
         short_status_value(&target.target)
     } else {
         target.target.clone()

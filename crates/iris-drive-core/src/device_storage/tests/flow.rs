@@ -59,6 +59,10 @@ async fn a_device_reports_what_it_holds_and_shows_what_the_others_hold() {
         |_| false,
         now(),
     );
+    for row in &pending.devices {
+        assert_eq!(row.name, crate::display_names::generated_name(&row.pubkey));
+        assert_eq!(row.npub, crate::app_key_summary::pubkey_npub(&row.pubkey));
+    }
     assert_eq!(pending.summary, "");
     assert_eq!(pending.devices[0].age_label, "");
     let event = reporter

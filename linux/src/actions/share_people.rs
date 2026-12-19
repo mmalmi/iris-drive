@@ -3,32 +3,7 @@ use super::*;
 
 use std::cell::Cell;
 
-use iris_drive_core::RankedShareContact;
-
-fn contact_subtitle(contact: &RankedShareContact) -> String {
-    if contact.follow_distance == Some(1) {
-        return "You follow them".to_owned();
-    }
-    if contact.followed_by_friends > 0 {
-        return if contact.followed_by_friends == 1 {
-            "Followed by 1 friend".to_owned()
-        } else {
-            format!("Followed by {} friends", contact.followed_by_friends)
-        };
-    }
-    if let Some(nip05) = contact.nip05.as_deref().filter(|s| !s.is_empty()) {
-        return nip05.to_owned();
-    }
-    if contact.npub.len() > 18 {
-        format!(
-            "{}…{}",
-            &contact.npub[..12],
-            &contact.npub[contact.npub.len() - 6..]
-        )
-    } else {
-        contact.npub.clone()
-    }
-}
+use iris_drive_app_core::ShareSuggestion;
 
 fn dispatch_add_person(
     model: Rc<AppModel>,
@@ -81,7 +56,7 @@ pub(crate) fn append_add_people_section(model: &AppRef, body: &gtk::Box, share_i
 
     let person_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let person_entry = gtk::Entry::new();
-    person_entry.set_placeholder_text(Some("Search name, nip05, or npub1..."));
+    person_entry.set_placeholder_text(Some("Search by name or address"));
     person_entry.set_hexpand(true);
     let role_list = gtk::StringList::new(&["Editor", "Reader"]);
     let role_dropdown = gtk::DropDown::new(Some(role_list), gtk::Expression::NONE);
@@ -161,7 +136,7 @@ pub(crate) fn append_add_people_section(model: &AppRef, body: &gtk::Box, share_i
                     while let Some(child) = suggestions.first_child() {
                         suggestions.remove(&child);
                     }
-                    let contacts: Vec<RankedShareContact> = payload
+                    let contacts: Vec<ShareSuggestion> = payload
                         .ok()
                         .and_then(|value| value.get("contacts").cloned())
                         .and_then(|value| serde_json::from_value(value).ok())
@@ -170,10 +145,13 @@ pub(crate) fn append_add_people_section(model: &AppRef, body: &gtk::Box, share_i
                         suggestions.set_visible(false);
                         return;
                     }
-                    for contact in contacts {
-                        let subtitle = contact_subtitle(&contact);
-                        let label = format!("{} — {}", contact.display_name, subtitle);
-                        let row_btn = gtk::Button::with_label(&label);
+                    for ShareSuggestion { contact, person } in contacts {
+                        let row_btn = gtk::Button::new();
+                        row_btn.set_child(Some(&person_label(
+                            &person,
+                            &contact.display_name,
+                            &contact.subtitle,
+                        )));
                         row_btn.set_has_frame(false);
                         let model = Rc::clone(&model);
                         let id = id.clone();

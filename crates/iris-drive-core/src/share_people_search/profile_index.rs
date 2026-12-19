@@ -43,6 +43,8 @@ struct StoredProfileEntry {
     name: Option<String>,
     #[serde(default)]
     nip05: Option<String>,
+    #[serde(default)]
+    picture: Option<String>,
 }
 
 struct RootCacheState {
@@ -232,6 +234,7 @@ pub async fn search_profile_index_with_store<S: Store + 'static>(
                 pubkey,
                 display_name: stored.name.filter(|name| !name.trim().is_empty()),
                 nip05: stored.nip05.filter(|nip| !nip.trim().is_empty()),
+                picture: stored.picture.filter(|url| url.len() <= 2048),
                 order: PUBLISHED_ORDER_OFFSET + order,
             })
         })

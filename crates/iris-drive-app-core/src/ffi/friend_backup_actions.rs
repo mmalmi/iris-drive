@@ -55,6 +55,14 @@ pub(super) fn friend_backup_ui(config_dir: &Path) -> UiFriendBackups {
                 .friends
                 .into_iter()
                 .map(|friend| UiBackupFriend {
+                    display_name: friend
+                        .label
+                        .as_deref()
+                        .and_then(iris_drive_core::display_names::readable_name)
+                        .map_or_else(
+                            || iris_drive_core::display_names::generated_name(&friend.npub),
+                            str::to_owned,
+                        ),
                     npub: friend.npub,
                     label: friend.label.unwrap_or_default(),
                     quota_bytes: friend.quota_bytes,

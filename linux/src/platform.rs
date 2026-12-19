@@ -150,6 +150,15 @@ pub(crate) fn install_css() {
         .iris-peer-offline {
           background: alpha(@window_fg_color, 0.24);
         }
+        .iris-follow-check {
+            background-color: #0a84ff;
+            color: white;
+            border-radius: 50%;
+            padding: 1px;
+            min-width: 12px;
+            min-height: 12px;
+        }
+        .iris-follow-check.indirect { background-color: #8e8e93; }
         .iris-row-title {
           font-weight: 700;
         }

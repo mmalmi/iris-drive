@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using WpfBrush = System.Windows.Media.Brush;
 using WpfButton = System.Windows.Controls.Button;
 using WpfClipboard = System.Windows.Clipboard;
@@ -140,7 +141,7 @@ public partial class MainWindow
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-        var text = ShareDetail($"{member.Name} \u00b7 {member.Detail}");
+        var text = PersonLabel(member.Person, member.Name, member.Detail);
         var tag = new ShareMemberActionTag(share.ShareId, member.ProfileId, member.Name, ShareName(share));
         Grid.SetColumn(text, 0);
         row.Children.Add(text);
@@ -187,15 +188,50 @@ public partial class MainWindow
         return row;
     }
 
-    private TextBlock PendingShareInviteText(PendingShareInviteRow invite)
+    private DockPanel PersonLabel(SharePerson? person, string name, string detail)
+    {
+        var row = new DockPanel { VerticalAlignment = VerticalAlignment.Center };
+        if (person is { AvatarPng.Length: > 0 })
+        {
+            using var data = new System.IO.MemoryStream(Convert.FromBase64String(person.AvatarPng));
+            var image = BitmapFrame.Create(data, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+            row.Children.Add(new System.Windows.Controls.Image {
+                Source = image, Width = 28, Height = 28, Margin = new Thickness(0, 0, 9, 0)
+            });
+        }
+        var labels = new StackPanel();
+        var title = new DockPanel { HorizontalAlignment = WpfHorizontalAlignment.Left };
+        if (person is { Badge.Length: > 0 })
+        {
+            var badge = new Border {
+                Width = 14, Height = 14, CornerRadius = new CornerRadius(7),
+                Margin = new Thickness(4, 0, 0, 0), ToolTip = person.Badge,
+                Background = new SolidColorBrush(person.Indirect
+                    ? System.Windows.Media.Color.FromRgb(142, 142, 147)
+                    : System.Windows.Media.Color.FromRgb(10, 132, 255)),
+                Child = new TextBlock { Text = "✓", FontSize = 10, FontWeight = FontWeights.Bold,
+                    Foreground = System.Windows.Media.Brushes.White, TextAlignment = TextAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center }
+            };
+            AutomationProperties.SetName(badge, person.Badge);
+            DockPanel.SetDock(badge, Dock.Right);
+            title.Children.Add(badge);
+        }
+        title.Children.Add(new TextBlock { Text = name, TextTrimming = TextTrimming.CharacterEllipsis });
+        labels.Children.Add(title);
+        labels.Children.Add(ShareDetail(detail));
+        row.Children.Add(labels);
+        return row;
+    }
+
+    private DockPanel PendingShareInviteText(PendingShareInviteRow invite)
     {
         var display = string.IsNullOrWhiteSpace(invite.DisplayName)
             ? "Pending contact"
             : invite.DisplayName;
         var role = string.IsNullOrWhiteSpace(invite.RoleLabel) ? invite.Role : invite.RoleLabel;
         var status = string.IsNullOrWhiteSpace(invite.StatusLabel) ? invite.Status : invite.StatusLabel;
-        return ShareDetail(
-            $"{display} \u00b7 {role} \u00b7 {status} \u00b7 {IrisDriveStatusData.ShortText(invite.RepresentativeNpubHint)}");
+        return PersonLabel(invite.Person, display, $"{role} \u00b7 {status}");
     }
 
     private TextBlock ShareDetail(string text) =>
@@ -275,10 +311,7 @@ public partial class MainWindow
 
         ShareSourceBox.Text = classification.ShareSourcePath.Trim();
 
-        var recipient = FirstNonEmpty(
-            classification.ShareRecipientDisplayName,
-            classification.ShareRecipientNpubHint,
-            classification.ShareRecipientProfileId);
+        var recipient = classification.ShareRecipientDisplayName;
         ShowSharesNotice(string.IsNullOrWhiteSpace(recipient)
             ? "Share folder selected"
             : $"Share folder selected for {recipient}");
@@ -414,18 +447,6 @@ public partial class MainWindow
         {
             NoticeText.Text = error.Message;
         }
-    }
-
-    private static string FirstNonEmpty(params string[] values)
-    {
-        foreach (var value in values)
-        {
-            if (!string.IsNullOrWhiteSpace(value))
-            {
-                return value.Trim();
-            }
-        }
-        return "";
     }
 
     private async void CreateShare_Click(object sender, RoutedEventArgs e)

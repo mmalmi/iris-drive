@@ -178,23 +178,21 @@ pub fn normalize_app_key_pubkey(input: &str) -> Result<String> {
         return Err(anyhow!("public key is required"));
     }
     if trimmed.starts_with("npub1") {
-        let pubkey = PublicKey::from_bech32(trimmed).context("parsing npub")?;
+        let pubkey = PublicKey::from_bech32(trimmed).context("Invalid profile ID")?;
         return Ok(pubkey.to_hex());
     }
     if trimmed.starts_with("nprofile1") {
-        let decoded =
-            nostr_sdk::nips::nip19::Nip19::from_bech32(trimmed).context("parsing nprofile")?;
+        let decoded = nostr_sdk::nips::nip19::Nip19::from_bech32(trimmed)
+            .context("Invalid profile address")?;
         if let nostr_sdk::nips::nip19::Nip19::Profile(profile) = decoded {
             return Ok(profile.public_key.to_hex());
         }
-        return Err(anyhow!("expected nprofile1... public key, got {trimmed}"));
+        return Err(anyhow!("Enter a valid profile address."));
     }
     if trimmed.len() == 64 && trimmed.chars().all(|ch| ch.is_ascii_hexdigit()) {
         return Ok(trimmed.to_ascii_lowercase());
     }
-    Err(anyhow!(
-        "expected npub1..., nprofile1..., or 64-char hex pubkey, got {trimmed}"
-    ))
+    Err(anyhow!("Enter a valid profile or device ID."))
 }
 
 fn classify_app_key_approval_link_input(input: &str) -> Option<LinkInputClassification> {
@@ -558,9 +556,9 @@ fn parse_drive_mutable_file_route(route: &str) -> Result<DriveMutableFileLink> {
         .trim()
         .to_ascii_lowercase();
     if !decoded_npub.starts_with("npub1") {
-        return Err(anyhow!("expected npub1... content owner"));
+        return Err(anyhow!("Invalid content owner"));
     }
-    let pubkey = PublicKey::from_bech32(&decoded_npub).context("invalid npub")?;
+    let pubkey = PublicKey::from_bech32(&decoded_npub).context("Invalid profile ID")?;
     let npub = pubkey_npub(&pubkey.to_hex());
 
     let tree_name = percent_decode_path_component(
