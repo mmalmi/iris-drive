@@ -236,6 +236,13 @@ def allocation_environment(
     checks: List[Dict[str, Any]], mappings: List[str]
 ) -> Dict[str, str]:
     environment = os.environ.copy()
+    # Apple's Python launcher sets the host SDK. Let Cargo select the SDK
+    # per target when a lab job builds both host tools and iOS binaries.
+    sdk = Path(environment.get("SDKROOT", "")).name
+    if sdk.startswith("MacOSX") and sdk.endswith(".sdk") and any(
+        check["spec"].startswith(("ios-simulator:", "ios-device:")) for check in checks
+    ):
+        del environment["SDKROOT"]
     for mapping in mappings:
         kind, separator, variable = mapping.partition("=")
         if not separator or not kind or not variable.isidentifier():

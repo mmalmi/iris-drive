@@ -21,6 +21,17 @@ import native_lab  # noqa: E402
 
 
 class NativeLabTests(unittest.TestCase):
+    def test_mobile_builds_resolve_their_own_sdk_instead_of_the_python_host_sdk(self):
+        simulator = [{"spec": "ios-simulator:test", "available": True, "allocation": "test"}]
+        for host in ("/SDKs/MacOSX.sdk", "/SDKs/MacOSX27.2.sdk"):
+            with self.subTest(host=host), mock.patch.dict(os.environ, SDKROOT=host):
+                self.assertNotIn("SDKROOT", native_lab.allocation_environment(simulator, []))
+                self.assertEqual(native_lab.allocation_environment([], [])["SDKROOT"], host)
+                self.assertEqual(os.environ["SDKROOT"], host)
+        target = "/SDKs/iPhoneSimulator27.3.sdk"
+        with mock.patch.dict(os.environ, SDKROOT=target):
+            self.assertEqual(native_lab.allocation_environment(simulator, [])["SDKROOT"], target)
+
     def run_lab(self, *args: str) -> subprocess.CompletedProcess:
         environment = os.environ.copy()
         environment["IRIS_NATIVE_LAB_STATE_DIR"] = self.state_dir

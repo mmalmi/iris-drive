@@ -24,6 +24,7 @@ if [[ $# -gt 0 ]]; then
   FRAMEWORKS="$(cd "$(dirname "$1")/../Frameworks" && pwd)"
   RUNTIME_INPUTS+=("$FRAMEWORKS/libiris_drive_macos_core.dylib")
   INPUTS+=(
+    "$ROOT/apple/IrisDrivePerson.swift"
     "$ROOT/macos/FileProvider/FileProviderNativeBridge.swift"
     "$ROOT/macos/Sources/IrisDriveDesktopCore.swift"
     "$ROOT/macos/Sources/IrisDriveUpdateCheck.swift"
