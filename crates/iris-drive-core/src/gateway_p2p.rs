@@ -82,21 +82,24 @@ impl Default for GatewayPeerBudgetConfig {
 impl GatewayPeerBudgetConfig {
     #[must_use]
     pub fn default_for_os(os: &str) -> Self {
+        // The pinned embedded server reserves whole blobs. Keep a burst for a
+        // first read and per-tier caps until it supports a shared node budget.
+        // Operators can donate more by raising the two baseline rates.
         if is_mobile_os(os) {
             Self {
                 enabled: true,
-                baseline_upload_kib_per_sec: 64,
+                baseline_upload_kib_per_sec: 4,
                 baseline_burst_kib: 256,
                 baseline_max_concurrent: 1,
                 baseline_allow_forwarding: false,
-                global_baseline_upload_kib_per_sec: 128,
+                global_baseline_upload_kib_per_sec: 16,
                 helpful_upload_kib_per_sec: 1024,
                 helpful_burst_kib: 2048,
                 helpful_max_concurrent: 2,
                 helpful_allow_forwarding: true,
                 helpful_min_received_kib: 64,
-                reciprocity_multiplier: 4,
-                helpful_grace_kib: 1024,
+                reciprocity_multiplier: 1,
+                helpful_grace_kib: 0,
                 paying_upload_kib_per_sec: 4096,
                 paying_burst_kib: 8192,
                 paying_max_concurrent: 4,
@@ -105,18 +108,18 @@ impl GatewayPeerBudgetConfig {
         } else {
             Self {
                 enabled: true,
-                baseline_upload_kib_per_sec: 128,
+                baseline_upload_kib_per_sec: 8,
                 baseline_burst_kib: 512,
                 baseline_max_concurrent: 1,
                 baseline_allow_forwarding: false,
-                global_baseline_upload_kib_per_sec: 256,
+                global_baseline_upload_kib_per_sec: 32,
                 helpful_upload_kib_per_sec: 2048,
                 helpful_burst_kib: 4096,
                 helpful_max_concurrent: 4,
                 helpful_allow_forwarding: true,
                 helpful_min_received_kib: 64,
-                reciprocity_multiplier: 4,
-                helpful_grace_kib: 2048,
+                reciprocity_multiplier: 1,
+                helpful_grace_kib: 0,
                 paying_upload_kib_per_sec: 8192,
                 paying_burst_kib: 16384,
                 paying_max_concurrent: 8,
@@ -273,8 +276,7 @@ impl GatewayP2pConfig {
             contents.len() as u64 <= MAX_GATEWAY_P2P_CONFIG_BYTES,
             "gateway P2P settings file is too large"
         );
-        let mut config: Self =
-            toml::from_str(&contents).context("reading gateway P2P settings")?;
+        let mut config: Self = toml::from_str(&contents).context("reading gateway P2P settings")?;
         config.normalize();
         config.validate()?;
         Ok(config)
@@ -460,6 +462,20 @@ mod tests {
         let android = GatewayP2pConfig::default_for_os("android");
         assert!(!android.enable_webrtc);
         assert!(!android.enable_lan_discovery);
+    }
+
+    #[test]
+    fn embedded_budget_keeps_free_service_small_and_rewards_useful_bytes_one_for_one() {
+        for (os, peer, total) in [("linux", 8, 32), ("ios", 4, 16), ("android", 4, 16)] {
+            let cfg = GatewayPeerBudgetConfig::default_for_os(os);
+            let budget = cfg.to_embedded_json();
+            assert_eq!(budget["baseline_upload_bytes_per_sec"], peer * 1024);
+            assert_eq!(budget["global_baseline_upload_bytes_per_sec"], total * 1024);
+            assert_eq!(budget["reciprocity_multiplier"], 1);
+            assert_eq!(budget["helpful_grace_bytes"], 0);
+            assert!(!cfg.baseline_allow_forwarding);
+            assert!(cfg.helpful_allow_forwarding);
+        }
     }
 
     #[test]
