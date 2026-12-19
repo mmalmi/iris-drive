@@ -781,7 +781,6 @@ struct NativeDevice: Codable {
     var stateLabel: String
     var connectionState: String
     var connectionLabel: String
-    var detail: String
     var isCurrentDevice: Bool
     var isOnline: Bool
     var canRevoke: Bool
@@ -799,7 +798,6 @@ struct NativeDevice: Codable {
         case stateLabel = "state_label"
         case connectionState = "connection_state"
         case connectionLabel = "connection_label"
-        case detail
         case isCurrentDevice = "is_current_app_key"
         case isOnline = "is_online"
         case canRevoke = "can_revoke"

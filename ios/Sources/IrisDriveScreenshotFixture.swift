@@ -33,13 +33,13 @@ extension IrisDriveMobileModel {
 
         devices = [
             IrisDriveDevice(
+                id: "device1irisdriveiphone",
                 label: "iPhone",
                 actorKind: "device",
                 role: "Admin",
                 state: "Linked",
                 connectionState: "online",
                 connectionLabel: "Online",
-                detail: "device1irisdriveiphone",
                 isCurrentDevice: true,
                 isOnline: true,
                 canRevoke: false,
@@ -47,13 +47,13 @@ extension IrisDriveMobileModel {
                 canDemoteAdmin: false
             ),
             IrisDriveDevice(
+                id: "device1irisdrivemacbook",
                 label: "MacBook",
                 actorKind: "device",
                 role: "Admin",
                 state: "Linked",
                 connectionState: "online",
                 connectionLabel: "Online",
-                detail: "device1irisdrivemacbook",
                 isCurrentDevice: false,
                 isOnline: true,
                 canRevoke: true,
@@ -61,13 +61,13 @@ extension IrisDriveMobileModel {
                 canDemoteAdmin: true
             ),
             IrisDriveDevice(
+                id: "device1irisdrivehomeserver",
                 label: "Home server",
                 actorKind: "device",
                 role: "Member",
                 state: "Linked",
                 connectionState: "online",
                 connectionLabel: "Online",
-                detail: "device1irisdrivehomeserver",
                 isCurrentDevice: false,
                 isOnline: true,
                 canRevoke: true,

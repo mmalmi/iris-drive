@@ -2129,6 +2129,7 @@ final class IrisDriveMobileModel: ObservableObject {
         assignIfChanged(\.relay, nextRelays.first ?? defaultRelay)
         assignIfChanged(\.devices, state.ui.devices.map { device in
             IrisDriveDevice(
+                id: device.pubkey,
                 label: device.displayLabel,
                 actorKind: device.actorKind
                     ?? (device.role == "recovery" || device.connectionState == "recovery" ? "recovery_key" : "device"),
@@ -2136,7 +2137,6 @@ final class IrisDriveMobileModel: ObservableObject {
                 state: device.stateLabel,
                 connectionState: device.connectionState,
                 connectionLabel: device.connectionLabel,
-                detail: device.detail,
                 isCurrentDevice: device.isCurrentDevice,
                 isOnline: device.isOnline,
                 canRevoke: device.canRevoke,

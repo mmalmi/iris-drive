@@ -885,11 +885,6 @@ struct DevicesView: View {
                 } label: {
                     Label("Copy Device ID", systemImage: "doc.on.doc")
                 }
-            } else if !device.detail.isEmpty {
-                Text(device.detail)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
             }
             if canRename || device.canAppointAdmin || device.canDemoteAdmin || device.canRevoke {
                 VStack(alignment: .leading, spacing: 8) {
