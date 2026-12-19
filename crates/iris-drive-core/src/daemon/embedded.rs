@@ -300,7 +300,7 @@ fn public_catalog_read_relays(config: &AppConfig) -> BTreeMap<String, &'static s
         return BTreeMap::new();
     }
     let owner = crate::gateway::IRIS_SITES_PORTAL_NPUB;
-    ["cashu-me", "iris-stack-site", "webvm-site"]
+    ["appstore", "cashu-me", "iris-stack-site", "wallet", "webvm-site"]
         .into_iter()
         .map(|tree| (format!("{owner}/{tree}"), "wss://upload.iris.to/ws"))
         .collect()
