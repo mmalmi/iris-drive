@@ -92,7 +92,7 @@ private struct DriveFolderView: View {
         .navigationTitle(recent ? "Recent" : folder.title)
         .toolbar {
             if folder.path.isEmpty {
-                ToolbarItem(placement: .topBarLeading) { DriveToolsMenu(open: openTools) }
+                ToolbarItem(placement: .topBarLeading) { DriveToolsMenu(recent: recent, open: openTools) }
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if !folder.path.isEmpty && !recent && listing?.canShare == true {

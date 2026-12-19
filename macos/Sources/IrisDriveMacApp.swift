@@ -2182,8 +2182,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             status.backupTargets =
                 (ui["backups"] as? [[String: Any]] ?? []).map(IrisDriveBackupTarget.init)
             status.friendBackups = IrisDriveFriendBackups(json: ui["friend_backups"] as? [String: Any] ?? [:])
-            status.shares =
-                (ui["shares"] as? [[String: Any]] ?? []).map(IrisDriveShareStatus.init)
+            status.navigation = [DriveDestination].fromDriveJSON(ui["navigation"]) ?? []
+            status.shares = (ui["shares"] as? [[String: Any]] ?? []).map(IrisDriveShareStatus.init)
             status.pendingShareJoins = (ui["pending_share_joins"] as? [[String: Any]] ?? []).map(IrisDrivePendingShareJoin.init)
             status.shareableFolders = ui["shareable_folders"] as? [String] ?? []
             let lastShareInvite = ui["last_share_invite"] as? String ?? ""

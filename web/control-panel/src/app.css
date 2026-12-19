@@ -87,6 +87,27 @@ button {
   color: var(--muted);
 }
 
+.page {
+  min-width: 0;
+}
+
+@media (min-width: 960px) {
+  .workspace {
+    display: grid;
+    grid-template-columns: 172px minmax(0, 1fr);
+    gap: 20px;
+    align-items: start;
+  }
+
+  .tabs {
+    position: sticky;
+    top: 16px;
+    flex-direction: column;
+  }
+
+  .tab .pill { margin-left: auto; }
+}
+
 .tabs {
   display: flex;
   gap: 6px;

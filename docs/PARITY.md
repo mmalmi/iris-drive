@@ -1,8 +1,17 @@
 # Platform GUI parity
 
-macOS is the current behavior reference for the native control panel. Linux,
-Windows, iOS, and Android should expose the same user-visible sync controls
-where the platform allows it, even when their OS file-provider backends differ.
+The native apps and web control panel use the navigation in the Rust app-core
+snapshot. My Drive, Devices, Shares, Backups and Settings have the same order,
+titles, summaries and attention counts. Each platform supplies icons, navigation
+controls, file browsing and provider integration.
+
+Shares starts with a folder list. New share, Join and People and access each
+have a separate view. Use the share row from app-core for the summary, notices
+and available actions. Keep the profile and device identifiers out of display
+labels. Navigation from a file picker or incoming link should open the relevant
+task directly. Mac folder mirrors are managed from Settings or My Drive’s More
+menu. Desktop network controls belong in Settings.
+
 `UI scaffold` means the shell exposes the control and state shape, but still
 needs the full mobile app-core/idrive backend hookup before it is production
 equivalent to desktop.

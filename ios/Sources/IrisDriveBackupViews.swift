@@ -33,12 +33,12 @@ struct BackupView: View {
                     .accessibilityIdentifier("addBackupButton")
                 }
             } header: {
-                Text("Backups of My Drive")
+                Text(model.navigation.first(where: { $0.id == .backups })?.summary ?? "")
             } footer: {
                 Text("Encrypted copies of My Drive kept on a file server, with a friend, or in a folder.")
             }
         }
-        .navigationTitle("Backup")
+        .navigationTitle("Backups")
     }
 
     private func addBackup() {

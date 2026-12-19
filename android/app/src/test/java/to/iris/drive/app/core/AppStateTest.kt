@@ -278,7 +278,10 @@ class AppStateTest {
             """
             {
               "ui": {
+                "navigation": [{"id":"shares","title":"Shares","summary":"1 shared folder","badge":1}],
                 "shares": [{
+                  "row": {"summary":"Admin · 1 person · My Drive/Projects","open":"Open","add":null,
+                          "notice":"1 device needs access","repair":"Repair access","exit":"Stop sharing"},
                   "share_id": "123e4567-e89b-42d3-a456-426614174000",
                   "display_name": "Projects",
                   "source_path": "My Drive/Projects",
@@ -308,6 +311,10 @@ class AppStateTest {
         )
 
         val share = state.shares.single()
+        assertEquals(DriveDestination("shares", "Shares", "1 shared folder", 1), state.navigation.single())
+        assertEquals("Open", share.row?.open)
+        assertEquals("Repair access", share.row?.repair)
+        assertEquals(null, share.row?.add)
         assertEquals("Projects", share.displayName)
         assertEquals("My Drive/Projects", share.sourcePath)
         assertEquals("Shared with me/Projects", share.sharedWithMePath)

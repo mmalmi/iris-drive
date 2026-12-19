@@ -171,8 +171,14 @@ extension IrisDriveMobileModel {
         ]
 
         let ownerProfileId = localProfileId.isEmpty ? "fixture-owner" : localProfileId
+        navigation = DriveDestination.preview(
+            drive: "247 files · 8.6 GB used · 3 of 3 online", online: "3 of 3 online",
+            approvals: 0, shares: "2 shared folders"
+        )
         shares = [
             IrisDriveShare(
+                row: DriveShareRow(summary: "Admin · 3 people · My Drive/Photos/Family", notice: "",
+                                   open: "Open", add: nil, remove: nil, repair: nil, exit: "Stop sharing"),
                 shareId: "fixture-family-photos",
                 displayName: "Family Photos",
                 sourcePath: "/Photos/Family",
@@ -231,9 +237,11 @@ extension IrisDriveMobileModel {
                     ),
                 ],
                 pendingInvites: [],
-                shortcutPaths: ["/Shared/Family Photos"]
+                shortcutPaths: ["/Shared/Family Photos"], owned: true, location: "Photos/Family"
             ),
             IrisDriveShare(
+                row: DriveShareRow(summary: "Admin · 2 people · My Drive/Projects/Studio", notice: "",
+                                   open: "Open", add: nil, remove: nil, repair: nil, exit: "Stop sharing"),
                 shareId: "fixture-project",
                 displayName: "Studio Project",
                 sourcePath: "/Projects/Studio",
@@ -255,7 +263,7 @@ extension IrisDriveMobileModel {
                 appKeyCount: 3,
                 members: [],
                 pendingInvites: [],
-                shortcutPaths: ["/Shared/Studio Project"]
+                shortcutPaths: ["/Shared/Studio Project"], owned: true, location: "Projects/Studio"
             ),
         ]
         #endif

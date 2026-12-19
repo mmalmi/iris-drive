@@ -103,7 +103,6 @@ pub(crate) fn build_ui(app: &adw::Application, present: bool) {
     actions.append(&open_snapshot_button);
     actions.append(&stop_button);
     actions.append(&start_button);
-    main.append(&actions);
 
     let dashboard = page_box();
     dashboard.set_hexpand(true);
@@ -132,6 +131,7 @@ pub(crate) fn build_ui(app: &adw::Application, present: bool) {
     status_pill.add_css_class("iris-status-pill");
     drive_header.append(&status_pill);
     dashboard.append(&drive_header);
+    dashboard.append(&actions);
 
     let status = value_label();
     let folder = value_label();
@@ -144,7 +144,6 @@ pub(crate) fn build_ui(app: &adw::Application, present: bool) {
     metrics.append(&metric_tile("Files", &files));
     metrics.append(&metric_tile("Storage", &storage));
     metrics.append(&metric_tile("Devices", &devices));
-    dashboard.append(&metrics);
 
     let drives = gtk::ListBox::new();
     drives.add_css_class("iris-drive-list");
@@ -157,7 +156,6 @@ pub(crate) fn build_ui(app: &adw::Application, present: bool) {
     dashboard.append(&notice);
 
     let peers_page = page_box();
-    peers_page.append(&section_title("Devices"));
     let account_device = value_label();
     let account_authorization = value_label();
     let copy_device_button = icon_button("edit-copy-symbolic", "Copy device ID");
@@ -212,7 +210,6 @@ pub(crate) fn build_ui(app: &adw::Application, present: bool) {
     let device_storage = device_storage_section();
 
     let backups_page = page_box();
-    backups_page.append(&section_title("Backup"));
     let backups = gtk::ListBox::new();
     backups.add_css_class("iris-drive-list");
     backups.set_selection_mode(gtk::SelectionMode::None);
@@ -234,11 +231,51 @@ pub(crate) fn build_ui(app: &adw::Application, present: bool) {
     backups_page.append(&backup_controls);
 
     let shares_page = page_box();
-    shares_page.append(&section_title("Shares"));
+    let share_pages = gtk::Stack::new();
+    share_pages.set_vhomogeneous(false);
+    share_pages.set_hhomogeneous(false);
+    let list_page = page_box();
+    let share_actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let new_share = primary_button("New share");
+    let join_share = text_button("Join");
+    share_actions.append(&new_share);
+    share_actions.append(&join_share);
+    list_page.append(&share_actions);
     let shares = gtk::ListBox::new();
     shares.add_css_class("iris-drive-list");
     shares.set_selection_mode(gtk::SelectionMode::None);
-    shares_page.append(&shares);
+    list_page.append(&shares);
+    share_pages.add_named(&list_page, Some("list"));
+
+    let share_people = gtk::ListBox::new();
+    share_people.add_css_class("iris-drive-list");
+    share_people.set_selection_mode(gtk::SelectionMode::None);
+    share_pages.add_named(&share_people, Some("people"));
+    let back = action_button("go-previous-symbolic", "Shares", "Back to shared folders");
+    back.set_halign(gtk::Align::Start);
+    back.set_visible(false);
+    shares_page.append(&back);
+    shares_page.append(&share_pages);
+    share_pages.connect_visible_child_name_notify({
+        let back = back.downgrade();
+        move |pages| {
+            if let Some(back) = back.upgrade() {
+                back.set_visible(pages.visible_child_name().as_deref() != Some("list"));
+            }
+        }
+    });
+    for (button, page) in [
+        (&new_share, "create"),
+        (&join_share, "join"),
+        (&back, "list"),
+    ] {
+        let pages = share_pages.downgrade();
+        button.connect_clicked(move |_| {
+            if let Some(pages) = pages.upgrade() {
+                pages.set_visible_child_name(page);
+            }
+        });
+    }
 
     let share_create_controls = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let share_source_entry = setup_entry("Folder path");
@@ -247,7 +284,7 @@ pub(crate) fn build_ui(app: &adw::Application, present: bool) {
         action_button("folder-new-symbolic", "Create", "Create shared folder");
     share_create_controls.append(&share_source_entry);
     share_create_controls.append(&create_share_button);
-    shares_page.append(&share_create_controls);
+    share_pages.add_named(&share_create_controls, Some("create"));
 
     let share_accept_controls = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let share_invite_entry = setup_entry("Paste a share link");
@@ -256,7 +293,7 @@ pub(crate) fn build_ui(app: &adw::Application, present: bool) {
         action_button("mail-mark-read-symbolic", "Join", "Join with a share link");
     share_accept_controls.append(&share_invite_entry);
     share_accept_controls.append(&accept_share_invite_button);
-    shares_page.append(&share_accept_controls);
+    share_pages.add_named(&share_accept_controls, Some("join"));
 
     let last_invite_grid = gtk::Grid::new();
     last_invite_grid.add_css_class("iris-summary");
@@ -273,10 +310,10 @@ pub(crate) fn build_ui(app: &adw::Application, present: bool) {
         &last_share_invite,
         &copy_last_share_invite_button,
     );
-    shares_page.append(&last_invite_grid);
+    last_invite_grid.set_visible(false);
+    list_page.append(&last_invite_grid);
 
     let network_page = page_box();
-    network_page.append(&section_title("Network"));
     let fips = gtk::ListBox::new();
     fips.add_css_class("iris-drive-list");
     fips.set_selection_mode(gtk::SelectionMode::None);
@@ -306,7 +343,9 @@ pub(crate) fn build_ui(app: &adw::Application, present: bool) {
     network_page.append(&relay_controls);
 
     let settings_page = page_box();
-    settings_page.append(&section_title("Settings"));
+    let details = gtk::Expander::new(Some("Drive details"));
+    details.set_child(Some(&metrics));
+    settings_page.append(&details);
     settings_page.append(&device_storage.root);
     let tray_on_close = gtk::CheckButton::with_label("Tray on close");
     tray_on_close.add_css_class("iris-setting-check");
@@ -389,33 +428,44 @@ pub(crate) fn build_ui(app: &adw::Application, present: bool) {
         "Recovery phrase",
         "Recovery phrase",
     );
+    let network = gtk::Expander::new(Some("Network"));
+    network.set_child(Some(&network_page));
+    settings_page.append(&network);
     settings_page.append(&recovery_phrase_button);
     let logout_button = action_button("system-log-out-symbolic", "Log Out", "Log out");
     logout_button.add_css_class("destructive-action");
     settings_page.append(&logout_button);
 
-    stack.add_titled(&dashboard, Some("drive"), "My Drive");
-    stack.add_titled(&peers_page, Some("devices"), "Devices");
-    stack.add_titled(&shares_page, Some("shares"), "Shares");
-    stack.add_titled(&backups_page, Some("backups"), "Backup");
-    stack.add_titled(&network_page, Some("network"), "Network");
-    stack.add_titled(&settings_page, Some("settings"), "Settings");
-
-    let nav_items = [
-        ("drive", "drive-harddisk-symbolic", "My Drive"),
-        ("devices", "system-users-symbolic", "Devices"),
-        ("shares", "emblem-shared-symbolic", "Shares"),
-        ("backups", "security-high-symbolic", "Backup"),
-        ("network", "network-workgroup-symbolic", "Network"),
-        ("settings", "preferences-system-symbolic", "Settings"),
-    ];
     let mut nav_buttons = Vec::new();
-    for (name, icon, label) in nav_items {
-        let button = sidebar_button(icon, label);
+    let mut nav_badges = Vec::new();
+    for item in UiState::default().primary_navigation() {
+        let (page, icon) = match item.id.as_str() {
+            "drive" => (&dashboard, "folder-symbolic"),
+            "devices" => (&peers_page, "computer-symbolic"),
+            "shares" => (&shares_page, "system-users-symbolic"),
+            "backups" => (&backups_page, "drive-harddisk-symbolic"),
+            "settings" => (&settings_page, "preferences-system-symbolic"),
+            other => unreachable!("missing page {other}"),
+        };
+        let subtitle = if item.id == "drive" {
+            drive_message.clone()
+        } else {
+            let subtitle = gtk::Label::new(None);
+            subtitle.add_css_class("iris-muted");
+            subtitle.set_xalign(0.0);
+            subtitle.set_visible(false);
+            page.prepend(&subtitle);
+            page.prepend(&section_title(&item.title));
+            subtitle
+        };
+        stack.add_titled(page, Some(&item.id), &item.title);
+        let (button, badge) = sidebar_button(icon, &item.title);
         let stack_for_button = stack.clone();
-        button.connect_clicked(move |_| stack_for_button.set_visible_child_name(name));
+        let name = item.id.clone();
+        button.connect_clicked(move |_| stack_for_button.set_visible_child_name(&name));
         sidebar.append(&button);
-        nav_buttons.push((name.to_string(), button));
+        nav_badges.push((item.id.clone(), badge, subtitle));
+        nav_buttons.push((item.id, button));
     }
 
     sidebar.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
@@ -480,6 +530,7 @@ pub(crate) fn build_ui(app: &adw::Application, present: bool) {
             drive_title,
             drive_message,
             status_pill,
+            nav_badges,
             status,
             folder,
             snapshot,
@@ -499,6 +550,9 @@ pub(crate) fn build_ui(app: &adw::Application, present: bool) {
             device_storage,
             backups,
             shares,
+            share_pages,
+            share_people,
+            last_invite_grid,
             fips,
             relays,
             blossom,
@@ -554,6 +608,7 @@ pub(crate) fn build_ui(app: &adw::Application, present: bool) {
         tray_sync_running: Arc::new(AtomicBool::new(false)),
         closed_to_tray: Cell::new(false),
         launch_on_startup_synced: Cell::new(None),
+        selected_share: RefCell::new(String::new()),
         last_rendered_state: RefCell::new(None),
         last_periodic_refresh_stamp: RefCell::new(None),
         update_progress_polling: Cell::new(false),

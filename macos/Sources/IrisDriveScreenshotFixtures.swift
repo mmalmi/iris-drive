@@ -84,28 +84,37 @@ enum IrisDriveScreenshotFixtures {
             "https://blossom.primal.net",
             "https://cdn.satellite.earth",
         ]
+        #if DEBUG
+        status.navigation = DriveDestination.preview(
+            drive: "1284 files · 38.7 GB used · 3 of 4 online", online: "3 of 4 online",
+            approvals: 1, shares: "3 shared folders · 1 waiting for access"
+        )
+        #endif
         status.shares = [
             IrisDriveShareStatus(json: [
                 "share_id": "11111111-1111-4111-8111-111111111111", "display_name": "Trip photos",
                 "source_path": "Photos/Trip", "role": "admin", "role_label": "Admin", "can_admin": true,
                 "can_write": true, "participant_count": 3, "owned": true, "location": "Photos/Trip",
+                "row": ["summary": "Admin · 3 people · My Drive/Photos/Trip", "notice": "", "open": "Open", "exit": "Stop sharing"],
                 "members": [
                     ["profile_id": "a", "name": "You", "detail": "Admin", "status": "active",
                      "person": ["badge": "You", "indirect": false]],
-                    ["profile_id": "b", "name": "Alice", "detail": "Editor", "status": "active",
+                    ["profile_id": "b", "can_revoke": true, "name": "Alice", "detail": "Editor", "status": "active",
                      "person": ["badge": "Following", "indirect": false]],
-                    ["profile_id": "c", "name": "Sam", "detail": "Reader", "status": "active",
+                    ["profile_id": "c", "can_revoke": true, "name": "Sam", "detail": "Reader", "status": "active",
                      "person": ["badge": "Followed by your network", "indirect": true]],
                 ],
             ]),
             IrisDriveShareStatus(json: [
                 "share_id": "33333333-3333-4333-8333-333333333333", "display_name": "Recipes",
                 "role": "editor", "role_label": "Editor", "can_write": true, "participant_count": 4,
+                "row": ["summary": "Editor · 4 people · My Drive/Recipes", "notice": "", "open": "Open", "remove": "Remove from My Drive", "exit": "Leave"],
                 "owned": false, "location": "Recipes", "shortcut_paths": ["Recipes"],
             ]),
             IrisDriveShareStatus(json: [
                 "share_id": "44444444-4444-4444-8444-444444444444", "display_name": "Old projects",
                 "role": "reader", "role_label": "Reader", "participant_count": 2,
+                "row": ["summary": "Reader · 2 people · Not in My Drive", "notice": "", "add": "Add to My Drive", "exit": "Leave"],
                 "owned": false, "location": "",
             ]),
         ]

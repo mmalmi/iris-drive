@@ -73,6 +73,7 @@ struct Ui {
     drive_title: gtk::Label,
     drive_message: gtk::Label,
     status_pill: gtk::Label,
+    nav_badges: Vec<(String, gtk::Label, gtk::Label)>,
     status: gtk::Label,
     folder: gtk::Label,
     snapshot: gtk::Label,
@@ -92,6 +93,9 @@ struct Ui {
     device_storage: DeviceStorageSection,
     backups: gtk::ListBox,
     shares: gtk::ListBox,
+    share_pages: gtk::Stack,
+    share_people: gtk::ListBox,
+    last_invite_grid: gtk::Grid,
     fips: gtk::ListBox,
     relays: gtk::ListBox,
     blossom: gtk::ListBox,
@@ -144,6 +148,7 @@ struct AppModel {
     tray_sync_running: Arc<AtomicBool>,
     closed_to_tray: Cell<bool>,
     launch_on_startup_synced: Cell<Option<bool>>,
+    selected_share: RefCell<String>,
     last_rendered_state: RefCell<Option<(NativeAppState, bool)>>,
     last_periodic_refresh_stamp: RefCell<Option<String>>,
     update_progress_polling: Cell<bool>,
@@ -483,6 +488,7 @@ fn apply_share_dialog_link(model: &AppRef, classification: &LinkInputClassificat
         return;
     }
 
+    model.ui.share_pages.set_visible_child_name("create");
     model
         .ui
         .share_source_entry

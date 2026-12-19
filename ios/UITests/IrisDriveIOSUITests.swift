@@ -379,7 +379,7 @@ final class IrisDriveIOSUITests: XCTestCase {
 
         devicesSummary.tap()
         XCTAssertTrue(app.navigationBars["Devices"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["closeDriveTool"].exists)
+        XCTAssertTrue(app.tabBars.buttons["Devices"].isSelected)
     }
 
     func testDevicesTabDoesNotWaitForInviteQrRendering() throws {
@@ -395,8 +395,7 @@ final class IrisDriveIOSUITests: XCTestCase {
         ])
         ensureMyDriveReady(in: app)
 
-        app.openDriveMenu()
-        let devices = app.buttons["Devices"]
+        let devices = app.tabBars.buttons["Devices"]
         XCTAssertTrue(devices.waitForExistence(timeout: 10))
         let started = Date()
         devices.tap()
@@ -413,16 +412,16 @@ final class IrisDriveIOSUITests: XCTestCase {
         let app = launchApp()
         ensureMyDriveReady(in: app)
 
-        let sharesTab = tabButton("Shared", in: app)
+        let sharesTab = tabButton("Shares", in: app)
         XCTAssertTrue(sharesTab.waitForExistence(timeout: 10))
         sharesTab.tap()
 
-        XCTAssertTrue(app.navigationBars["Shared"].waitForExistence(timeout: 10))
-        app.buttons["Share a folder"].tap()
+        XCTAssertTrue(app.navigationBars["Shares"].waitForExistence(timeout: 10))
+        app.buttons["New share"].tap()
         XCTAssertTrue(app.textFields["shareSourceInput"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["createShareButton"].waitForExistence(timeout: 10))
-        app.buttons["Share a folder"].tap()
-        app.buttons["Join with a link"].tap()
+        app.navigationBars.buttons["Shares"].tap()
+        app.buttons["Join"].tap()
         XCTAssertTrue(app.textFields["shareInviteInput"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["acceptShareInviteButton"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["copyShareIdentityButton"].exists, "Sharing is by link; no identity to copy")
@@ -440,12 +439,11 @@ final class IrisDriveIOSUITests: XCTestCase {
         ])
         ensureMyDriveReady(in: app)
 
-        app.openDriveMenu()
-        let backupTab = app.buttons["Backup"]
+        let backupTab = app.tabBars.buttons["Backups"]
         XCTAssertTrue(backupTab.waitForExistence(timeout: 10))
         backupTab.tap()
 
-        XCTAssertTrue(app.navigationBars["Backup"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["Backups"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["upload.iris.to"].waitForExistence(timeout: 10))
         app.buttons["Add Backup"].firstMatch.tap()
         XCTAssertTrue(app.textFields["backupTargetInput"].waitForExistence(timeout: 10))

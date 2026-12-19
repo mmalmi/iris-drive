@@ -623,6 +623,8 @@ private fun BackupsPanel(
     }
 }
 
+private enum class SharePage { List, Create, Join, People }
+
 @Composable
 private fun SharesPanel(
     state: AppState,
@@ -640,6 +642,13 @@ private fun SharesPanel(
     onCancelShareJoin: (String) -> Unit,
     onRepairShareWraps: (String) -> Unit,
 ) {
+    var page by remember { mutableStateOf(SharePage.List) }
+    var selectedId by remember { mutableStateOf("") }
+    val selected = state.shares.firstOrNull { it.shareId == selectedId }
+    BackHandler(enabled = page != SharePage.List) { page = SharePage.List }
+    LaunchedEffect(selectedId, selected != null) {
+        if (page == SharePage.People && selected == null) page = SharePage.List
+    }
     var sourceInput by remember { mutableStateOf("") }
     var inviteInput by remember { mutableStateOf("") }
     var inviteTarget by remember { mutableStateOf<ShareState?>(null) }
@@ -648,7 +657,13 @@ private fun SharesPanel(
 
     LaunchedEffect(shareDialogRequest?.id) {
         val request = shareDialogRequest ?: return@LaunchedEffect
-        if (request.joinLink.isNotBlank()) inviteInput = request.joinLink else sourceInput = request.sourcePath
+        if (request.joinLink.isNotBlank()) {
+            inviteInput = request.joinLink
+            page = SharePage.Join
+        } else {
+            sourceInput = request.sourcePath
+            page = SharePage.Create
+        }
     }
 
     inviteTarget?.let { share ->
@@ -736,102 +751,128 @@ private fun SharesPanel(
         )
     }
 
-    CardSection(title = "Shares", trailing = "${state.shares.size}") {
-        Text("Create Shared Folder", fontWeight = FontWeight.SemiBold)
-        OutlinedTextField(
-            value = sourceInput,
-            onValueChange = { sourceInput = it },
-            label = { Text("Folder in My Drive, e.g. Photos/Trip") },
-            singleLine = true,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("shareSourceInput"),
-        )
-        if (state.shareableFolders.isNotEmpty()) {
-            var choosing by remember { mutableStateOf(false) }
-            Box {
-                OutlinedButton(onClick = { choosing = true }, modifier = Modifier.testTag("shareFolderMenu")) {
-                    Text("Choose folder")
-                }
-                DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
-                    state.shareableFolders.take(200).forEach { folder ->
-                        DropdownMenuItem(
-                            text = { Text(folder) },
-                            onClick = {
-                                sourceInput = folder
-                                choosing = false
-                            },
-                        )
+    val heading = when (page) {
+        SharePage.Create -> "New share"
+        SharePage.Join -> "Join a shared folder"
+        SharePage.List -> "Shared folders"
+        SharePage.People -> "People and access"
+    }
+    CardSection(title = heading, trailing = "") {
+        if (page != SharePage.List) {
+            TextButton(onClick = { page = SharePage.List }, modifier = Modifier.testTag("backToShares")) {
+                Text("‹ Shares")
+            }
+        }
+        if (page == SharePage.Create) {
+            OutlinedTextField(
+                value = sourceInput,
+                onValueChange = { sourceInput = it },
+                label = { Text("Folder in My Drive, e.g. Photos/Trip") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("shareSourceInput"),
+            )
+            if (state.shareableFolders.isNotEmpty()) {
+                var choosing by remember { mutableStateOf(false) }
+                Box {
+                    OutlinedButton(onClick = { choosing = true }, modifier = Modifier.testTag("shareFolderMenu")) {
+                        Text("Choose folder")
+                    }
+                    DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
+                        state.shareableFolders.take(200).forEach { folder ->
+                            DropdownMenuItem(
+                                text = { Text(folder) },
+                                onClick = {
+                                    sourceInput = folder
+                                    choosing = false
+                                },
+                            )
+                        }
                     }
                 }
             }
-        }
-        Button(
-            onClick = {
-                onCreateShare(sourceInput, "")
-                sourceInput = ""
-            },
-            enabled = sourceInput.isNotBlank(),
-        ) {
-            Text("Create shared folder")
-        }
-
-        Text("Open or Join Link", fontWeight = FontWeight.SemiBold)
-        state.pendingShareJoins.forEach { join ->
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.weight(1f).testTag("pendingShareJoin")) {
-                    Text("Waiting to join “${join.displayName}”", color = Ink)
-                    Text("Drive checks your access when it syncs.", color = Muted, style = MaterialTheme.typography.bodySmall)
-                }
-                TextButton(onClick = { onCancelShareJoin(join.shareId) }) { Text("Cancel") }
-            }
-        }
-        val shareContext = LocalContext.current
-        OutlinedTextField(
-            value = inviteInput,
-            onValueChange = { inviteInput = it },
-            label = { Text("Paste a drive.iris.to or share link") },
-            singleLine = true,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("shareInviteInput"),
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(
+            Button(
                 onClick = {
-                    val trimmed = inviteInput.trim()
-                    val classified = to.iris.drive.app.core.NativeCore.classifyLinkInput(trimmed)
-                    val kind = classified.optString("kind")
-                    if (kind == "nhash_file" || kind == "mutable_file") {
-                        RemoteLinkBus.open(trimmed, classified.optString("open_display_name"))
-                    } else {
-                        onAcceptShareInvite(trimmed)
-                    }
-                    inviteInput = ""
+                    onCreateShare(sourceInput, "")
+                    sourceInput = ""
+                    page = SharePage.List
                 },
-                enabled = inviteInput.isNotBlank(),
-                modifier = Modifier.testTag("acceptShareInviteButton"),
+                enabled = sourceInput.isNotBlank(),
             ) {
-                Text("Open in Drive")
+                Text("Create shared folder")
             }
-            val trimmedInvite = inviteInput.trim()
-            if (trimmedInvite.startsWith("https://", ignoreCase = true) || trimmedInvite.startsWith("http://", ignoreCase = true)) {
-                TextButton(
-                    onClick = { openInExternalBrowser(shareContext, trimmedInvite) },
-                    modifier = Modifier.testTag("openShareLinkInBrowserButton"),
+            return@CardSection
+        }
+        if (page == SharePage.Join) {
+            val shareContext = LocalContext.current
+            OutlinedTextField(
+                value = inviteInput,
+                onValueChange = { inviteInput = it },
+                label = { Text("Paste a drive.iris.to or share link") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("shareInviteInput"),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        val trimmed = inviteInput.trim()
+                        val classified = to.iris.drive.app.core.NativeCore.classifyLinkInput(trimmed)
+                        val kind = classified.optString("kind")
+                        if (kind == "nhash_file" || kind == "mutable_file") {
+                            RemoteLinkBus.open(trimmed, classified.optString("open_display_name"))
+                        } else {
+                            onAcceptShareInvite(trimmed)
+                        }
+                        inviteInput = ""
+                        page = SharePage.List
+                    },
+                    enabled = inviteInput.isNotBlank(),
+                    modifier = Modifier.testTag("acceptShareInviteButton"),
                 ) {
-                    Text("Open in browser")
+                    Text("Open in Drive")
+                }
+                val trimmedInvite = inviteInput.trim()
+                if (trimmedInvite.startsWith("https://", ignoreCase = true) || trimmedInvite.startsWith("http://", ignoreCase = true)) {
+                    TextButton(
+                        onClick = { openInExternalBrowser(shareContext, trimmedInvite) },
+                        modifier = Modifier.testTag("openShareLinkInBrowserButton"),
+                    ) {
+                        Text("Open in browser")
+                    }
                 }
             }
+            return@CardSection
         }
-
-        if (state.shares.isEmpty()) {
-            Text("No shared folders", color = Muted)
+        if (page == SharePage.List) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { page = SharePage.Create }) { Text("New share") }
+                OutlinedButton(onClick = { page = SharePage.Join }) { Text("Join") }
+            }
+            state.pendingShareJoins.forEach { join ->
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.weight(1f).testTag("pendingShareJoin")) {
+                        Text("Waiting to join “${join.displayName}”", color = Ink)
+                        Text("Drive checks your access when it syncs.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    }
+                    TextButton(onClick = { onCancelShareJoin(join.shareId) }) { Text("Cancel") }
+                }
+            }
+            if (state.shares.isEmpty() && state.pendingShareJoins.isEmpty()) {
+                Text("No shared folders", color = Muted)
+            }
         }
-        state.shares.forEach { share ->
+        val visible = if (page == SharePage.People) listOfNotNull(selected) else state.shares
+        visible.forEach { share ->
             ShareItem(
                 share = share,
-                localProfileId = state.profile?.profileId.orEmpty(),
+                details = page == SharePage.People,
+                onShowPeople = {
+                    selectedId = share.shareId
+                    page = SharePage.People
+                },
                 onOpen = { onOpenSharePath(share.location) },
                 onInvite = { inviteTarget = share },
                 onRepair = { onRepairShareWraps(share.shareId) },
@@ -920,7 +961,8 @@ private fun InviteShareMemberDialog(
 @Composable
 private fun ShareItem(
     share: ShareState,
-    localProfileId: String,
+    details: Boolean,
+    onShowPeople: () -> Unit,
     onOpen: () -> Unit,
     onInvite: () -> Unit,
     onRepair: () -> Unit,
@@ -931,50 +973,36 @@ private fun ShareItem(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(displayShareName(share), fontWeight = FontWeight.SemiBold)
-        Text(
-            listOf(
-                share.roleLabel.ifBlank { share.role },
-                if (share.participantCount == 1) "1 person" else "${share.participantCount} people",
-                if (share.location.isBlank()) "Not in My Drive" else "My Drive/${shortText(share.location)}",
-            ).joinToString(" · "),
-            color = Muted,
-            style = MaterialTheme.typography.bodySmall,
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (share.location.isBlank()) {
-                TextButton(onClick = onShortcut, modifier = Modifier.testTag("addShareToMyDrive")) {
-                    Text("Add to My Drive")
+        share.row?.let { row ->
+            Text(row.summary, color = Muted, style = MaterialTheme.typography.bodySmall)
+            if (row.notice.isNotEmpty()) {
+                Text(row.notice, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.add?.let { title ->
+                    TextButton(onClick = onShortcut, modifier = Modifier.testTag("addShareToMyDrive")) { Text(title) }
                 }
-            } else {
-                TextButton(onClick = onOpen) {
-                    Text("Open")
+                row.open?.let { title -> TextButton(onClick = onOpen) { Text(title) } }
+                if (share.canAdmin) TextButton(onClick = onInvite) { Text("Share") }
+                if (!details) TextButton(onClick = onShowPeople, modifier = Modifier.testTag("sharePeople-" + share.shareId)) {
+                    Text("People")
                 }
             }
-            if (share.canAdmin) {
-                TextButton(onClick = onInvite) {
-                    Text("Share")
+            if (!details) return@Column
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.repair?.let { title -> TextButton(onClick = onRepair) { Text(title) } }
+                row.remove?.let { title ->
+                    TextButton(onClick = onRemoveShortcut, modifier = Modifier.testTag("removeShareFromMyDrive")) {
+                        Text(title)
+                    }
                 }
-            }
-            if (share.repairNeeded || share.missingKeyWraps.isNotEmpty()) {
-                TextButton(onClick = onRepair) {
-                    Text("Repair")
-                }
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (!share.owned && share.location.isNotBlank()) {
-                TextButton(onClick = onRemoveShortcut, modifier = Modifier.testTag("removeShareFromMyDrive")) {
-                    Text("Remove from My Drive")
-                }
-            }
-            TextButton(onClick = onDelete) {
-                Text(if (share.owned) "Stop sharing" else "Leave", color = Danger)
+                TextButton(onClick = onDelete) { Text(row.exit, color = Danger) }
             }
         }
         share.members.forEach { member ->
             ShareMemberRow(
                 member = member,
-                canRevoke = share.canAdmin && member.status != "revoked" && member.profileId != localProfileId,
+                canRevoke = member.canRevoke,
                 onRevoke = { onRevoke(member) },
             )
         }

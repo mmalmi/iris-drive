@@ -40,9 +40,12 @@ let setupButtonMinHeight: CGFloat = 44
 struct IrisDriveControlPanel: View {
     @ObservedObject var status: IrisDriveStatus
     let controller: AppDelegate
-    @State private var selectedTab = IrisDrivePanelTab.initialScreenshotSelection
+    @State private var selectedTab = DrivePage.initialScreenshotSelection
+    @State private var showMirrors = IrisDriveScreenshotFixtures.enabled && IrisDriveScreenshotFixtures.tabArgument == "mirrors"
     @State private var relayInput = ""
     @State private var backupURLInput = ""
+    private enum SharePage: Equatable { case list, create, join, people(String) }
+    @State private var sharePage = SharePage.list
     @State private var shareSourceInput = ""
     @State private var shareInviteInput = ""
     @State private var editingRelayURL: String?
@@ -103,8 +106,15 @@ struct IrisDriveControlPanel: View {
                 controller.ensureFileProviderDomainIfProfileExists()
             }
             applyPendingShareDialog()
-            if IrisDriveScreenshotFixtures.enabled, IrisDriveScreenshotFixtures.tabArgument == "share-link" {
-                inviteShare = status.shares.first
+            if IrisDriveScreenshotFixtures.enabled {
+                switch IrisDriveScreenshotFixtures.tabArgument {
+                case "share-link": inviteShare = status.shares.first
+                case "share-people":
+                    if let share = status.shares.first { sharePage = .people(share.shareId) }
+                case "share-new": sharePage = .create
+                case "share-join": sharePage = .join
+                default: break
+                }
             }
         }
         .onChange(of: status.stateLoaded) { _, loaded in
@@ -149,7 +159,7 @@ struct IrisDriveControlPanel: View {
         }
         .onChange(of: status.pendingDeviceApproval?.id, initial: true) { _, _ in applyPendingDeviceApproval() }
         .onChange(of: status.pendingBackupInvite, initial: true) { _, invite in
-            if invite != nil { selectedTab = .backup }
+            if invite != nil { selectedTab = .backups }
         }
         .task(id: status.stateLoaded) {
             await revealStartupLoadingIfNeeded()
@@ -286,15 +296,19 @@ struct IrisDriveControlPanel: View {
     @ViewBuilder
     private var content: some View {
         switch selectedTab {
+        case .drive where showMirrors, .settings where showMirrors:
+            page {
+                backButton(selectedTab == .drive ? "My Drive" : "Settings") { showMirrors = false }
+                Text("Mirrored folders").font(.title2.weight(.semibold))
+                MirrorFoldersView(model: controller.folderMirrors)
+            }
         case .drive:
             page { driveHome }
-        case .mirrors:
-            page { MirrorFoldersView(model: controller.folderMirrors) }
-        case .peers:
+        case .devices:
             page { peers }
         case .shares:
             page { shares }
-        case .backup:
+        case .backups:
             page { backup }
         case .settings:
             settingsForm
@@ -343,7 +357,7 @@ struct IrisDriveControlPanel: View {
     private func applyPendingDeviceApproval() {
         guard let request = status.pendingDeviceApproval else { return }
         status.pendingDeviceApproval = nil
-        (selectedTab, showAddDevice, approveDeviceKey) = (.peers, true, request.requestURL)
+        (selectedTab, showAddDevice, approveDeviceKey) = (.devices, true, request.requestURL)
         confirmApproveDevice(request.requestURL, force: true)
     }
 
@@ -689,33 +703,19 @@ struct IrisDriveControlPanel: View {
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ForEach(IrisDrivePanelTab.allCases) { tab in
+            ForEach(status.navigation) { item in
                 SidebarRow(
-                    symbol: tab.symbol,
-                    title: tab.title,
-                    selected: selectedTab == tab
-                ) { selectedTab = tab }
-                .accessibilityIdentifier(tab == .peers ? "sidebarDevices" : "sidebar\(tab.rawValue)")
-            }
-            Divider()
-                .padding(.vertical, 4)
-            Button {
-                controller.showDriveFolder()
-            } label: {
-                HStack(spacing: 7) {
-                    Image(systemName: "folder.fill")
-                        .frame(width: 16)
-                    Text(status.openingFinder ? "Opening…" : "Open")
-                    Spacer(minLength: 0)
+                    symbol: item.id.symbol,
+                    title: item.title,
+                    badge: item.badge,
+                    selected: selectedTab == item.id
+                ) {
+                    showMirrors = false
+                    sharePage = .list
+                    selectedTab = item.id
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier(item.id == .devices ? "sidebarDevices" : "sidebar\(item.id.rawValue)")
             }
-            .buttonStyle(.bordered)
-            .controlSize(.regular)
-            .disabled(status.openingFinder)
-            .accessibilityIdentifier("sidebarOpenDrive")
-            .accessibilityLabel("Open")
-            .padding(.bottom, 4)
             Spacer()
         }
         .padding(.vertical, 18)
@@ -726,35 +726,32 @@ struct IrisDriveControlPanel: View {
 
     // MARK: My Drive
 
-    private var driveHome: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(spacing: 16) {
-                    heroStatusIcon
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(status.driveName)
-                            .font(.title2.weight(.semibold)).accessibilityIdentifier("driveTitle")
-                        Text("File sync · \(heroText)")
-                            .font(.headline)
-                            .foregroundStyle(heroColor)
-                    }
-                    Spacer()
-                }
-                Divider()
-                Text(summaryLine)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
-            .padding(18)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(nsColor: .textBackgroundColor))
-            .clipShape(RoundedRectangle(cornerRadius: 8))
+    private func backButton(_ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(label, systemImage: "chevron.left").font(.headline)
+        }.buttonStyle(.link)
+    }
 
-            DriveHomeActions(openingFinder: status.openingFinder,
-                            appsAvailable: status.localNhashResolverEnabled && status.sitesPortalURL != nil,
-                            openFinder: controller.showDriveFolder, openApps: controller.openSitesPortal,
-                            openWeb: controller.openDriveLink)
+    private var driveHome: some View {
+        VStack(spacing: 12) {
+            heroStatusIcon
+            Text(status.driveName)
+                .font(.title.weight(.semibold)).accessibilityIdentifier("driveTitle")
+            Text(heroText)
+                .font(.headline)
+                .foregroundStyle(heroColor)
+            Text(status.navigation.first(where: { $0.id == .drive })?.summary ?? "")
+                .foregroundStyle(.secondary)
+            HStack(spacing: 10) {
+                DriveHomeActions(openingFinder: status.openingFinder,
+                                 appsAvailable: status.localNhashResolverEnabled && status.sitesPortalURL != nil,
+                                 openFinder: controller.showDriveFolder, openApps: controller.openSitesPortal,
+                                 openWeb: controller.openDriveLink, openMirrors: { showMirrors = true })
+            }
+            .padding(.top, 12)
         }
+        .padding(.top, 78)
+        .frame(maxWidth: .infinity)
     }
 
     @ViewBuilder
@@ -835,16 +832,14 @@ struct IrisDriveControlPanel: View {
         }
     }
 
-    private var summaryLine: String {
-        let files = status.fileCount ?? 0
-        let usedBytes = status.visibleFileBytes ?? 0
-        let parts: [String?] = [
-            countLabel(files, "file"),
-            "\(byteString(usedBytes)) used",
-            "\(status.onlineDeviceCount)/\(status.authorizedDeviceCount) online",
-            status.daemonRunning ? nil : "daemon not running",
-        ]
-        return parts.compactMap { $0 }.joined(separator: "  ·  ")
+    @ViewBuilder
+    private func pageHeading(_ id: DrivePage) -> some View {
+        if let page = status.navigation.first(where: { $0.id == id }) {
+            VStack(alignment: .leading, spacing: 3) {
+                SectionTitle(page.title)
+                Text(page.summary).font(.callout).foregroundStyle(.secondary)
+            }
+        }
     }
 
     // MARK: Devices
@@ -860,7 +855,7 @@ struct IrisDriveControlPanel: View {
     private var peers: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                SectionTitle("Devices")
+                pageHeading(.devices)
                 Spacer()
                 if status.canAdminProfile {
                     Button {
@@ -1292,6 +1287,8 @@ struct IrisDriveControlPanel: View {
         selectedTab = .shares
         guard request.fromFinder else {
             shareSourceInput = request.sourcePath
+            sharePage = .create
+            status.pendingShareDialog = nil
             return
         }
         // From Finder there is no form: share the folder if it isn't yet, then show its link.
@@ -1306,13 +1303,43 @@ struct IrisDriveControlPanel: View {
         }
     }
 
+    private func shareRow(_ share: IrisDriveShareStatus, details: Bool) -> some View {
+        ShareStatusRow(
+            share: share,
+            details: details,
+            showPeople: { sharePage = .people(share.shareId) },
+            driveLink: shareDriveLink(share, status: status),
+            onOpen: {
+                controller.openShareFolder(path: share.location)
+            },
+            onAddToMyDrive: { controller.addShareShortcut(shareId: share.shareId) },
+            onRemoveFromMyDrive: {
+                controller.removeShareFromMyDrive(
+                    shareId: share.shareId,
+                    providerPaths: shareProviderSignalPaths(share)
+                )
+            },
+            onOpenDriveLink: { link in
+                openDriveIrisLink(link)
+            },
+            onInvite: { inviteShare = share },
+            onDelete: { deleteShare = share },
+            onRepair: { controller.repairShareWraps(shareId: share.shareId) },
+            onRevoke: { member in
+                revokeShareMember = ShareMemberRevokeTarget(
+                    share: share,
+                    member: member
+                )
+            }
+        )
+    }
+
     private var shares: some View {
         VStack(alignment: .leading, spacing: 14) {
-            SectionTitle("Shares")
-
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Create Shared Folder")
-                    .font(.headline)
+            switch sharePage {
+            case .create:
+                backButton("Shares") { sharePage = .list }
+                Text("New share").font(.title2.weight(.semibold))
                 HStack(spacing: 8) {
                     TextField("Folder in My Drive", text: $shareSourceInput)
                         .textFieldStyle(.roundedBorder)
@@ -1333,6 +1360,7 @@ struct IrisDriveControlPanel: View {
                     let source = shareSourceInput.trimmingCharacters(in: .whitespacesAndNewlines)
                     controller.createShare(sourcePath: source) {
                         shareSourceInput = ""
+                        sharePage = .list
                         inviteShare = status.shares.first { $0.sourcePath == source && $0.canAdmin }
                     }
                 } label: {
@@ -1340,11 +1368,9 @@ struct IrisDriveControlPanel: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(shareSourceInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Join Shared Folder")
-                    .font(.headline)
+            case .join:
+                backButton("Shares") { sharePage = .list }
+                Text("Join a shared folder").font(.title2.weight(.semibold))
                 TextField("Paste a share link", text: $shareInviteInput)
                     .textFieldStyle(.roundedBorder)
                     .disableAutocorrection(true)
@@ -1367,50 +1393,39 @@ struct IrisDriveControlPanel: View {
                     Button {
                         controller.joinSharedFolder(shareInviteInput)
                         shareInviteInput = ""
+                        sharePage = .list
                     } label: {
                         Label("Join", systemImage: "tray.and.arrow.down.fill")
                     }
                     .buttonStyle(.borderedProminent)
                     .disabled(shareInviteInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
-            }
-
-            PendingShareJoinRows(joins: status.pendingShareJoins) { join in
-                controller.cancelShareJoin(shareId: join.id)
-            }
-            if status.shares.isEmpty {
-                if status.pendingShareJoins.isEmpty {
-                    emptyState("No shared folders")
+            case let .people(id):
+                backButton("Shares") { sharePage = .list }
+                if let share = status.shares.first(where: { $0.shareId == id }) {
+                    shareRow(share, details: true)
+                } else {
+                    Text("This folder is no longer shared.").foregroundStyle(.secondary)
                 }
-            } else {
-                ForEach(status.shares) { share in
-                    ShareStatusRow(
-                        share: share,
-                        localProfileId: status.profileId,
-                        driveLink: shareDriveLink(share, status: status),
-                        onOpen: {
-                            controller.openShareFolder(path: share.location)
-                        },
-                        onAddToMyDrive: { controller.addShareShortcut(shareId: share.shareId) },
-                        onRemoveFromMyDrive: {
-                            controller.removeShareFromMyDrive(
-                                shareId: share.shareId,
-                                providerPaths: shareProviderSignalPaths(share)
-                            )
-                        },
-                        onOpenDriveLink: { link in
-                            openDriveIrisLink(link)
-                        },
-                        onInvite: { inviteShare = share },
-                        onDelete: { deleteShare = share },
-                        onRepair: { controller.repairShareWraps(shareId: share.shareId) },
-                        onRevoke: { member in
-                            revokeShareMember = ShareMemberRevokeTarget(
-                                share: share,
-                                member: member
-                            )
-                        }
-                    )
+            case .list:
+                HStack {
+                    pageHeading(.shares)
+                    Spacer()
+                    Button { sharePage = .join } label: { Label("Join", systemImage: "link") }
+                    Button { sharePage = .create } label: { Label("New share", systemImage: "plus") }
+                        .buttonStyle(.borderedProminent)
+                }
+                PendingShareJoinRows(joins: status.pendingShareJoins) { join in
+                    controller.cancelShareJoin(shareId: join.id)
+                }
+                if status.shares.isEmpty {
+                    if status.pendingShareJoins.isEmpty {
+                        emptyState("No shared folders")
+                    }
+                } else {
+                    ForEach(status.shares) { share in
+                        shareRow(share, details: false)
+                    }
                 }
             }
         }
@@ -1479,7 +1494,7 @@ struct IrisDriveControlPanel: View {
     // MARK: Backup
     private var backup: some View {
         VStack(alignment: .leading, spacing: 14) {
-            SectionTitle("Backup")
+            pageHeading(.backups)
             FriendBackupsSection(status: status, controller: controller)
             Divider().padding(.vertical, 6)
             HStack {
@@ -1565,6 +1580,10 @@ struct IrisDriveControlPanel: View {
     private var settingsForm: some View {
         Form {
             Section("General") {
+                Button { showMirrors = true } label: {
+                    Label("Mirrored folders", systemImage: "folder.fill.badge.plus")
+                }
+                .accessibilityIdentifier("sidebarmirrors")
                 Toggle(
                     "Keep in menu bar when closed",
                     isOn: Binding(
@@ -1853,10 +1872,6 @@ struct IrisDriveControlPanel: View {
 
     private var appVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—"
-    }
-
-    private func countLabel(_ value: Int, _ singular: String) -> String {
-        "\(value) \(singular)\(value == 1 ? "" : "s")"
     }
 
     private func byteString(_ bytes: Int64) -> String {
@@ -2155,7 +2170,8 @@ private struct MacRecoveryPhraseView: View {
 
 private struct ShareStatusRow: View {
     let share: IrisDriveShareStatus
-    let localProfileId: String?
+    let details: Bool
+    let showPeople: () -> Void
     let driveLink: String?
     let onOpen: () -> Void
     let onAddToMyDrive: () -> Void
@@ -2169,25 +2185,37 @@ private struct ShareStatusRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(shareDisplayName(share))
-                        .font(.headline)
-                    Text(shareSummary(share))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                if details {
+                    Text(shareDisplayName(share)).font(.title2.weight(.semibold))
+                } else {
+                    Button(action: showPeople) {
+                        HStack(spacing: 10) {
+                            Image(systemName: "folder.fill").font(.title2).foregroundStyle(.tint)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(shareDisplayName(share)).font(.headline)
+                                Text(share.row?.summary ?? "")
+                                    .font(.caption).foregroundStyle(.secondary)
+                                    .lineLimit(1).truncationMode(.middle)
+                            }
+                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("View people and access")
                 }
                 Spacer()
-                if share.location.isEmpty {
+                if let title = share.row?.add {
                     Button {
                         onAddToMyDrive()
                     } label: {
-                        Label("Add to My Drive", systemImage: "plus.rectangle.on.folder")
+                        Label(title, systemImage: "plus.rectangle.on.folder")
                     }
-                } else {
+                } else if let title = share.row?.open {
                     Button {
                         onOpen()
                     } label: {
-                        Label("Open", systemImage: "folder")
+                        Label(title, systemImage: "folder.fill")
                     }
                 }
                 if share.canAdmin {
@@ -2198,18 +2226,23 @@ private struct ShareStatusRow: View {
                     }
                 }
                 Menu {
+                    if !details {
+                        Button("People and access", action: showPeople)
+                    }
                     if let driveLink = driveLink?.trimmingCharacters(in: .whitespacesAndNewlines),
                        !driveLink.isEmpty {
                         Button("Open on drive.iris.to") { onOpenDriveLink(driveLink) }
                     }
-                    if !share.owned, !share.location.isEmpty {
-                        Button("Remove from My Drive") { onRemoveFromMyDrive() }
+                    if let title = share.row?.remove {
+                        Button(title) { onRemoveFromMyDrive() }
                     }
-                    if share.repairNeeded || !share.missingKeyWraps.isEmpty {
-                        Button("Repair Access") { onRepair() }
+                    if let title = share.row?.repair {
+                        Button(title) { onRepair() }
                     }
-                    Divider()
-                    Button(share.owned ? "Stop Sharing…" : "Leave…", role: .destructive) { onDelete() }
+                    if let title = share.row?.exit {
+                        Divider()
+                        Button(title + "…", role: .destructive) { onDelete() }
+                    }
                 } label: {
                     Image(systemName: "ellipsis.circle.fill")
                 }
@@ -2217,24 +2250,31 @@ private struct ShareStatusRow: View {
                 .fixedSize()
                 .accessibilityLabel("More")
             }
-            ForEach(share.members) { member in
-                HStack {
-                    DrivePersonLabel(person: member.person, name: member.name, detail: member.detail)
-                    Spacer()
-                    if share.canAdmin,
-                       member.status != "revoked",
-                       member.profileId != localProfileId {
-                        Button(role: .destructive) {
-                            onRevoke(member)
-                        } label: {
-                            Label("Remove", systemImage: "person.fill.xmark")
+            if let notice = share.row?.notice, !notice.isEmpty {
+                Label(notice, systemImage: "exclamationmark.triangle.fill")
+                    .font(.callout).foregroundStyle(.orange)
+            }
+            if details {
+                Text(share.row?.summary ?? "").foregroundStyle(.secondary)
+                Divider()
+                Text("People and access").font(.headline)
+                ForEach(share.members) { member in
+                    HStack {
+                        DrivePersonLabel(person: member.person, name: member.name, detail: member.detail)
+                        Spacer()
+                        if member.canRevoke {
+                            Button(role: .destructive) {
+                                onRevoke(member)
+                            } label: {
+                                Label("Remove", systemImage: "person.fill.xmark")
+                            }
                         }
                     }
                 }
-            }
-            ForEach(share.pendingInvites) { invite in
-                DrivePersonLabel(person: invite.person, name: pendingShareInviteDisplayName(invite),
-                                 detail: pendingShareInviteSummary(invite))
+                ForEach(share.pendingInvites) { invite in
+                    DrivePersonLabel(person: invite.person, name: pendingShareInviteDisplayName(invite),
+                                     detail: pendingShareInviteSummary(invite))
+                }
             }
         }
         .padding(14)
@@ -2248,18 +2288,6 @@ private func shareDisplayName(_ share: IrisDriveShareStatus) -> String {
     share.displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         ? "Shared folder"
         : share.displayName
-}
-
-private func shareSummary(_ share: IrisDriveShareStatus) -> String {
-    [
-        share.roleLabel.isEmpty ? share.role : share.roleLabel,
-        sharePeopleCount(share.participantCount),
-        share.location.isEmpty ? "Not in My Drive" : "My Drive/\(share.location)",
-    ].joined(separator: " · ")
-}
-
-private func sharePeopleCount(_ count: Int) -> String {
-    "\(count) \(count == 1 ? "person" : "people")"
 }
 
 private func shareProviderSignalPaths(_ share: IrisDriveShareStatus) -> [String] {
@@ -2341,6 +2369,7 @@ private struct AccountInfoRow: View {
 private struct SidebarRow: View {
     let symbol: String
     let title: String
+    let badge: Int
     var selected = false
     let action: () -> Void
 
@@ -2351,6 +2380,13 @@ private struct SidebarRow: View {
                     .frame(width: 16)
                 Text(title)
                 Spacer(minLength: 0)
+                if badge > 0 {
+                    Text(String(badge))
+                        .font(.caption.bold()).monospacedDigit()
+                        .padding(.horizontal, 5).frame(minHeight: 16)
+                        .background(Color.accentColor, in: Capsule())
+                        .foregroundStyle(.white)
+                }
             }
             .font(.callout.weight(selected ? .semibold : .regular))
             .padding(.vertical, 6)

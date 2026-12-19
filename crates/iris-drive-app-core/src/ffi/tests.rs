@@ -440,6 +440,24 @@ fn app_state_surfaces_shared_with_me_rows_and_shortcuts() {
     assert_eq!(share.share_id, folder.share_id.to_string());
     assert_eq!(share.display_name, "Alpha");
     assert_eq!(share.source_path, "Projects/Alpha");
+    let ui = serde_json::to_value(&refreshed.ui).unwrap();
+    let pages = ui["navigation"].as_array().expect("shared navigation");
+    let titles: Vec<_> = pages
+        .iter()
+        .map(|page| page["title"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        titles,
+        ["My Drive", "Devices", "Shares", "Backups", "Settings"]
+    );
+    assert_eq!(pages[2]["summary"], "1 shared folder");
+    assert_eq!(pages[2]["badge"], 0);
+    let row = &ui["shares"][0]["row"];
+    assert_eq!(row["summary"], "Admin · 1 person · My Drive/Projects/Alpha");
+    assert_eq!(row["open"], "Open");
+    assert_eq!(row["exit"], "Stop sharing");
+    assert!(row["remove"].is_null());
+    assert!(row["repair"].is_null());
     // Shared folders are on disk only where they sit in My Drive.
     assert_eq!(share.shared_with_me_path, "");
     assert_eq!(share.role, "admin");
@@ -519,6 +537,8 @@ fn app_state_surfaces_share_missing_wrap_detail() {
         .copied()
         .unwrap();
     remove_share_wrap_for_epoch(&mut folder, current_epoch, &recipient_pubkey);
+    let recipient = iris_drive_core::shared_folder_view(&folder, &[], &recipient_pubkey);
+    assert!(!recipient.can_repair);
     config.upsert_shared_folder(folder);
     config.save(config_path_in(dir.path())).unwrap();
 
@@ -529,6 +549,11 @@ fn app_state_surfaces_share_missing_wrap_detail() {
     let phone = share.members.iter().find(|m| m.name == "Phone").unwrap();
     assert_eq!(phone.detail, "Reader");
     assert_eq!(share.key_status, "repair_needed");
+    let ui = serde_json::to_value(&refreshed.ui).unwrap();
+    assert_eq!(ui["navigation"][2]["badge"], 1);
+    let row = &ui["shares"][0]["row"];
+    assert_eq!(row["notice"], "1 device needs access");
+    assert_eq!(row["repair"], "Repair access");
     assert!(share.repair_needed);
     assert_eq!(share.missing_key_wrap_count, 1);
     assert_eq!(
@@ -537,6 +562,18 @@ fn app_state_surfaces_share_missing_wrap_detail() {
             &recipient_pubkey
         )]
     );
+}
+
+fn assert_joined_reader(share: &crate::state::UiShare) {
+    assert_eq!(share.role, "reader");
+    assert_eq!(share.members.len(), 2);
+    assert_eq!(share.shortcut_paths, vec!["Alpha"]);
+    let row = &share.row;
+    assert_eq!(row.exit, "Leave");
+    assert_eq!(row.open.as_deref(), Some("Open"));
+    assert_eq!(row.remove.as_deref(), Some("Remove from My Drive"));
+    assert!(row.add.is_none());
+    assert!(row.repair.is_none());
 }
 
 #[test]
@@ -605,9 +642,7 @@ fn app_actions_manage_share_invite_accept_shortcut_and_revoke() {
     assert!(accepted.error.is_empty(), "{}", accepted.error);
     assert_eq!(accepted.ui.shares.len(), 1);
     assert_eq!(accepted.ui.shares[0].share_id, share_id);
-    assert_eq!(accepted.ui.shares[0].role, "reader");
-    assert_eq!(accepted.ui.shares[0].members.len(), 2);
-    assert_eq!(accepted.ui.shares[0].shortcut_paths, vec!["Alpha"]);
+    assert_joined_reader(&accepted.ui.shares[0]);
 
     let promoted = owner_app.dispatch(NativeAppAction::SetShareMemberRole {
         share_id: share_id.clone(),

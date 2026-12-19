@@ -235,14 +235,31 @@ pub(crate) fn render_shares(model: &AppRef, state: &NativeAppState) {
         list.append(&row);
     }
     for share in &state.ui.shares {
-        list.append(&share_row(model, share));
+        list.append(&share_row(model, share, false));
+    }
+    if model.ui.share_pages.visible_child_name().as_deref() == Some("people") {
+        render_people(model, state);
     }
     if list.first_child().is_none() {
         list.append(&simple_row("No shared folders", ""));
     }
 }
 
-fn share_row(model: &AppRef, share: &iris_drive_app_core::state::UiShare) -> gtk::ListBoxRow {
+fn render_people(model: &AppRef, state: &NativeAppState) {
+    clear_list(&model.ui.share_people);
+    let id = model.selected_share.borrow();
+    if let Some(share) = state.ui.shares.iter().find(|share| share.share_id == *id) {
+        model.ui.share_people.append(&share_row(model, share, true));
+    } else {
+        model.ui.share_pages.set_visible_child_name("list");
+    }
+}
+
+fn share_row(
+    model: &AppRef,
+    share: &iris_drive_app_core::state::UiShare,
+    details: bool,
+) -> gtk::ListBoxRow {
     let row = gtk::ListBoxRow::new();
     row.set_selectable(false);
 
@@ -269,49 +286,38 @@ fn share_row(model: &AppRef, share: &iris_drive_app_core::state::UiShare) -> gtk
     title.set_xalign(0.0);
     labels.append(&title);
 
-    let mut metadata = Vec::new();
-    if !share.role_label.is_empty() {
-        metadata.push(share.role_label.clone());
-    }
-    metadata.push(share_participant_text(share.participant_count));
-    metadata.push(if share.location.is_empty() {
-        "Not in My Drive".to_string()
-    } else {
-        format!("My Drive/{}", short_text(&share.location))
-    });
-    labels.append(&share_detail_label(&metadata.join(" · "), 72));
-    let repair_text = share_repair_text(share);
-    if let Some(repair_text) = repair_text.as_deref() {
-        labels.append(&share_detail_label(repair_text, 72));
+    labels.append(&share_detail_label(&share.row.summary, 72));
+    if !share.row.notice.is_empty() {
+        labels.append(&share_detail_label(&share.row.notice, 72));
     }
     header.append(&labels);
 
     let open_path = share.location.clone();
-    if !open_path.is_empty() {
-        let open = icon_button("folder-open-symbolic", "Open share folder");
+    if let Some(title) = &share.row.open {
+        let open = icon_button("folder-open-symbolic", title);
         let model = Rc::clone(model);
         open.connect_clicked(move |_| open_share_folder(&model, open_path.clone()));
         header.append(&open);
     }
 
-    if repair_text.is_some() {
-        let repair = icon_button("emblem-synchronizing-symbolic", "Repair key wraps");
+    if let Some(title) = &share.row.repair {
+        let repair = icon_button("emblem-synchronizing-symbolic", title);
         let model = Rc::clone(model);
         let share_id = share.share_id.clone();
         repair.connect_clicked(move |_| repair_share_wraps(&model, share_id.clone()));
         header.append(&repair);
     }
 
-    if share.location.is_empty() {
-        let shortcut = icon_button("folder-new-symbolic", "Add to My Drive");
+    if let Some(title) = &share.row.add {
+        let shortcut = icon_button("folder-new-symbolic", title);
         let model = Rc::clone(model);
         let share_id = share.share_id.clone();
         shortcut.connect_clicked(move |_| {
             add_share_shortcut(&model, share_id.clone());
         });
         header.append(&shortcut);
-    } else if !share.owned {
-        let remove = icon_button("list-remove-symbolic", "Remove from My Drive");
+    } else if details && let Some(title) = &share.row.remove {
+        let remove = icon_button("list-remove-symbolic", title);
         let model = Rc::clone(model);
         let share_id = share.share_id.clone();
         remove.connect_clicked(move |_| {
@@ -339,11 +345,24 @@ fn share_row(model: &AppRef, share: &iris_drive_app_core::state::UiShare) -> gtk
         header.append(&invite);
     }
 
+    if !details {
+        let people = text_button("People");
+        let share_id = share.share_id.clone();
+        let model = Rc::clone(model);
+        people.connect_clicked(move |_| {
+            if let Some((state, _)) = model.last_rendered_state.borrow().as_ref() {
+                model.selected_share.replace(share_id.clone());
+                model.ui.share_pages.set_visible_child_name("people");
+                render_people(&model, state);
+            }
+        });
+        header.append(&people);
+        body.append(&header);
+        row.set_child(Some(&body));
+        return row;
+    }
     let owned = share.owned;
-    let delete = icon_button(
-        "user-trash-symbolic",
-        if owned { "Stop sharing" } else { "Leave" },
-    );
+    let delete = icon_button("user-trash-symbolic", &share.row.exit);
     delete.add_css_class("destructive-action");
     let delete_model = Rc::clone(model);
     let share_id = share.share_id.clone();
@@ -377,29 +396,6 @@ fn share_detail_label(text: &str, max_width_chars: i32) -> gtk::Label {
     label.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
     label.set_max_width_chars(max_width_chars);
     label
-}
-
-fn share_participant_text(count: u64) -> String {
-    let noun = if count == 1 { "person" } else { "people" };
-    format!("{count} {noun}")
-}
-
-fn share_repair_text(share: &iris_drive_app_core::state::UiShare) -> Option<String> {
-    if !share.repair_needed && share.missing_key_wrap_count == 0 {
-        return None;
-    }
-    if share.missing_key_wrap_count > 0 {
-        let plural = if share.missing_key_wrap_count == 1 {
-            ""
-        } else {
-            "s"
-        };
-        return Some(format!(
-            "{} missing access wrap{}",
-            share.missing_key_wrap_count, plural
-        ));
-    }
-    Some("Repair needed".to_string())
 }
 
 fn share_member_row(

@@ -429,6 +429,7 @@ struct NativeAppState: Codable {
 }
 
 struct NativeUiState: Codable {
+    var navigation: [DriveDestination]
     var roots: [NativeSyncRoot]
     var shares: [NativeShare]
     var profile: NativeProfile?
@@ -463,8 +464,7 @@ struct NativeUiState: Codable {
     var deviceStorage: NativeDeviceStorage?
 
     enum CodingKeys: String, CodingKey {
-        case roots
-        case shares
+        case navigation, roots, shares
         case profile
         case devices = "app_actors"
         case relays
@@ -571,6 +571,7 @@ struct NativeSyncRoot: Codable {
 }
 
 struct NativeShare: Codable {
+    var row: DriveShareRow?
     var shareId: String
     var displayName: String
     var sourcePath: String
@@ -597,8 +598,7 @@ struct NativeShare: Codable {
     var location: String
 
     enum CodingKeys: String, CodingKey {
-        case owned
-        case location
+        case row, owned, location
         case shareId = "share_id"
         case displayName = "display_name"
         case sourcePath = "source_path"
@@ -660,6 +660,7 @@ struct NativePendingShareInvite: Codable {
 }
 
 struct NativeShareMember: Codable {
+    var canRevoke: Bool
     var person: IrisDrivePerson?
     var profileId: String
     var name: String
@@ -675,8 +676,8 @@ struct NativeShareMember: Codable {
     enum CodingKeys: String, CodingKey {
         case person
         case profileId = "profile_id"
-        case name
-        case detail
+        case name, detail
+        case canRevoke = "can_revoke"
         case displayName = "display_name"
         case representativeNpubHint = "representative_npub_hint"
         case role

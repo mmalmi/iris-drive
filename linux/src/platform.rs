@@ -159,6 +159,14 @@ pub(crate) fn install_css() {
             min-height: 12px;
         }
         .iris-follow-check.indirect { background-color: #8e8e93; }
+        .iris-nav-count {
+            font-size: 0.85em;
+            font-weight: bold;
+            color: white;
+            background: @accent_bg_color;
+            border-radius: 12px;
+            padding: 1px 5px;
+        }
         .iris-row-title {
           font-weight: 700;
         }

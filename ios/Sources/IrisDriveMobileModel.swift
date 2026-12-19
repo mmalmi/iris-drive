@@ -84,6 +84,7 @@ final class IrisDriveMobileModel: ObservableObject {
     @Published var checkingBackupTargets: Set<String> = []
     @Published var backupCheckCompleted = 0
     @Published var backupCheckTotal = 0
+    @Published var navigation: [DriveDestination] = []
     @Published var shares: [IrisDriveShare] = []
     @Published var roots: [IrisDriveRoot] = []
     @Published var copyFeedback = ""
@@ -1720,6 +1721,7 @@ final class IrisDriveMobileModel: ObservableObject {
     ) {
         let sourcePath = sourcePath.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !sourcePath.isEmpty else { return }
+        shareInviteInput = ""
         shareSourceInput = sourcePath
         shareRecipientNpubHint = recipientNpubHint.trimmingCharacters(in: .whitespacesAndNewlines)
         shareRecipientDisplayName = recipientDisplayName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -2094,6 +2096,7 @@ final class IrisDriveMobileModel: ObservableObject {
             assignIfChanged(\.inboundAppKeyLinkRequests, [])
             assignIfChanged(\.roots, [])
             assignIfChanged(\.backups, [])
+            assignIfChanged(\.navigation, [])
             assignIfChanged(\.shares, [])
             assignIfChanged(\.relays, defaultRelays)
             assignIfChanged(\.relayStatuses, [])
@@ -2171,56 +2174,8 @@ final class IrisDriveMobileModel: ObservableObject {
                 enabled: backup.enabled
             )
         })
-        assignIfChanged(\.shares, state.ui.shares.map { share in
-            IrisDriveShare(
-                shareId: share.shareId,
-                displayName: share.displayName,
-                sourcePath: share.sourcePath,
-                sharedWithMePath: share.sharedWithMePath,
-                role: share.role,
-                roleLabel: share.roleLabel,
-                keyStatus: share.keyStatus,
-                keyStatusLabel: share.keyStatusLabel,
-                writeAuthorization: share.writeAuthorization,
-                writeAuthorizationLabel: share.writeAuthorizationLabel,
-                canWrite: share.canWrite,
-                canAdmin: share.canAdmin,
-                currentKeyEpoch: share.currentKeyEpoch,
-                hasCurrentKeyWrap: share.hasCurrentKeyWrap,
-                keyUnavailable: share.keyUnavailable,
-                repairNeeded: share.repairNeeded,
-                missingKeyWraps: share.missingKeyWraps,
-                participantCount: share.participantCount,
-                appKeyCount: share.appKeyCount,
-                members: share.members.map { member in
-                    IrisDriveShareMember(person: member.person,
-                        profileId: member.profileId,
-                        name: member.name,
-                        detail: member.detail,
-                        displayName: member.displayName,
-                        representativeNpubHint: member.representativeNpubHint,
-                        role: member.role,
-                        roleLabel: member.roleLabel,
-                        status: member.status,
-                        statusLabel: member.statusLabel,
-                        appKeyCount: member.appKeyCount
-                    )
-                },
-                pendingInvites: share.pendingInvites.map { invite in
-                    IrisDrivePendingShareInvite(person: invite.person,
-                        representativeNpubHint: invite.representativeNpubHint,
-                        displayName: invite.displayName,
-                        role: invite.role,
-                        roleLabel: invite.roleLabel,
-                        status: invite.status,
-                        statusLabel: invite.statusLabel
-                    )
-                },
-                shortcutPaths: share.shortcutPaths,
-                owned: share.owned,
-                location: share.location
-            )
-        })
+        assignIfChanged(\.navigation, state.ui.navigation)
+        assignIfChanged(\.shares, state.ui.shares.map(IrisDriveShare.fromNative))
         assignIfChanged(\.roots, state.ui.roots.map { IrisDriveRoot(name: $0.name, path: $0.localPath) })
         applyScreenshotFixtureIfRequested()
     }

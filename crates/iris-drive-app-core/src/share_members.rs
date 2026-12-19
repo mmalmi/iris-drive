@@ -43,7 +43,7 @@ pub(crate) fn ui_share_member(
     you: Option<&You<'_>>,
 ) -> UiShareMember {
     UiShareMember {
-        person: Default::default(),
+        person: crate::state::UiPerson::default(),
         name: member_name(&member, you),
         detail: member_detail(&member),
         profile_id: member.profile_id.to_string(),

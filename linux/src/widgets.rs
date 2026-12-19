@@ -80,7 +80,7 @@ pub(crate) fn flow_section(css_class: &str, min_children: u32, max_children: u32
     flow
 }
 
-pub(crate) fn sidebar_button(icon: &str, label: &str) -> gtk::Button {
+pub(crate) fn sidebar_button(icon: &str, label: &str) -> (gtk::Button, gtk::Label) {
     let button = gtk::Button::new();
     button.add_css_class("flat");
     button.add_css_class("iris-sidebar-button");
@@ -95,8 +95,12 @@ pub(crate) fn sidebar_button(icon: &str, label: &str) -> gtk::Button {
     text.set_xalign(0.0);
     text.set_hexpand(true);
     row.append(&text);
+    let badge = gtk::Label::new(None);
+    badge.add_css_class("iris-nav-count");
+    badge.set_visible(false);
+    row.append(&badge);
     button.set_child(Some(&row));
-    button
+    (button, badge)
 }
 
 pub(crate) fn update_sidebar_selection(stack: &gtk::Stack, buttons: &[(String, gtk::Button)]) {

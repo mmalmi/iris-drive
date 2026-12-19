@@ -39,6 +39,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.json.JSONObject
 import to.iris.drive.app.core.AppState
+import to.iris.drive.app.core.DriveDestination
+import to.iris.drive.app.core.ShareRow
 import to.iris.drive.app.core.PendingShareJoinState
 import to.iris.drive.app.core.BackupState
 import to.iris.drive.app.core.NativeActions
@@ -264,6 +266,7 @@ class IrisDriveAndroidGuiFlowTest {
         val created = mutableListOf<Pair<String, String>>()
         val removed = mutableListOf<Pair<String, String>>()
         val share = ShareState(
+            row = ShareRow("Admin · 1 person · My Drive/Alpha", "", "Open", null, null, null, "Stop sharing"),
             shareId = "123e4567-e89b-42d3-a456-426614174000",
             displayName = "Alpha",
             sourcePath = "My Drive/Alpha",
@@ -322,6 +325,11 @@ class IrisDriveAndroidGuiFlowTest {
         val removed = mutableListOf<String>()
         val added = mutableListOf<String>()
         fun share(id: String, name: String, location: String) = ShareState(
+            row = if (location.isBlank()) {
+                ShareRow("Reader · 2 people · Not in My Drive", "", null, "Add to My Drive", null, null, "Leave")
+            } else {
+                ShareRow("Reader · 2 people · My Drive/Trip", "", "Open", null, "Remove from My Drive", null, "Leave")
+            },
             shareId = id,
             displayName = name,
             sourcePath = "",
@@ -359,7 +367,9 @@ class IrisDriveAndroidGuiFlowTest {
 
         compose.onNodeWithTag("tabShares").activate()
         compose.onNodeWithText("Not in My Drive", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("sharePeople-1").performScrollTo().activate()
         compose.onNodeWithTag("removeShareFromMyDrive").performScrollTo().activate()
+        compose.onNodeWithTag("backToShares").performScrollTo().activate()
         compose.onNodeWithTag("addShareToMyDrive").performScrollTo().activate()
 
         assertEquals(listOf("1"), removed)
@@ -383,10 +393,10 @@ class IrisDriveAndroidGuiFlowTest {
         )
 
         compose.onNodeWithTag("sharesContent").assertIsDisplayed()
-        compose.onNodeWithText("Waiting to join “Book club”").assertIsDisplayed()
         compose.onNodeWithTag("shareInviteInput").assertTextContains(link)
         compose.onNodeWithTag("acceptShareInviteButton").assertIsEnabled().activate()
 
+        compose.onNodeWithText("Waiting to join “Book club”").assertIsDisplayed()
         assertEquals(listOf(link), joined)
     }
 
@@ -622,6 +632,7 @@ class IrisDriveAndroidGuiFlowTest {
         compose.onAllNodesWithText("Resume").assertCountEquals(0)
 
         stateFlow.value = running.copy(
+            navigation = stateFlow.value.navigation,
             sync = SyncState(running = false, status = "paused", statusLabel = "Sync paused"),
         )
         compose.waitForIdle()
@@ -791,7 +802,14 @@ class IrisDriveAndroidGuiFlowTest {
         isOpeningIrisApps: Boolean = false,
         shareDialogRequest: ShareDialogRequest? = null,
     ): MutableStateFlow<AppState> {
-        val stateFlow = MutableStateFlow(state)
+        val pages = listOf(
+            DriveDestination("drive", "My Drive", "", 0),
+            DriveDestination("devices", "Devices", "", 0),
+            DriveDestination("shares", "Shares", "", 0),
+            DriveDestination("backups", "Backups", "", 0),
+            DriveDestination("settings", "Settings", "", 0),
+        )
+        val stateFlow = MutableStateFlow(state.copy(navigation = pages))
         val shareDialogFlow = MutableStateFlow(shareDialogRequest)
         val selfUpdateStateFlow = MutableStateFlow(AndroidSelfUpdateState())
         val backupCheckProgressFlow = MutableStateFlow(BackupCheckProgress())

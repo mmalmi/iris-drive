@@ -40,6 +40,7 @@ struct IrisDriveBackup: Identifiable, Equatable {
 }
 
 struct IrisDriveShare: Identifiable, Equatable {
+    var row: DriveShareRow?
     var id: String { shareId }
     var shareId: String
     var displayName: String
@@ -81,6 +82,7 @@ struct IrisDrivePendingShareInvite: Identifiable, Equatable {
 }
 
 struct IrisDriveShareMember: Identifiable, Equatable {
+    var canRevoke = false
     var person: IrisDrivePerson?
     var id: String { profileId }
     var profileId: String
@@ -167,5 +169,62 @@ enum IrisDriveSharedContainer {
             return shared.appendingPathComponent(storageDirectoryName, isDirectory: true)
         }
         fatalError("Iris Drive app group is unavailable")
+    }
+}
+
+extension IrisDriveShare {
+    static func fromNative(_ share: NativeShare) -> Self {
+        IrisDriveShare(
+            row: share.row,
+            shareId: share.shareId,
+            displayName: share.displayName,
+            sourcePath: share.sourcePath,
+            sharedWithMePath: share.sharedWithMePath,
+            role: share.role,
+            roleLabel: share.roleLabel,
+            keyStatus: share.keyStatus,
+            keyStatusLabel: share.keyStatusLabel,
+            writeAuthorization: share.writeAuthorization,
+            writeAuthorizationLabel: share.writeAuthorizationLabel,
+            canWrite: share.canWrite,
+            canAdmin: share.canAdmin,
+            currentKeyEpoch: share.currentKeyEpoch,
+            hasCurrentKeyWrap: share.hasCurrentKeyWrap,
+            keyUnavailable: share.keyUnavailable,
+            repairNeeded: share.repairNeeded,
+            missingKeyWraps: share.missingKeyWraps,
+            participantCount: share.participantCount,
+            appKeyCount: share.appKeyCount,
+            members: share.members.map { member in
+                IrisDriveShareMember(
+                    canRevoke: member.canRevoke,
+                    person: member.person,
+                    profileId: member.profileId,
+                    name: member.name,
+                    detail: member.detail,
+                    displayName: member.displayName,
+                    representativeNpubHint: member.representativeNpubHint,
+                    role: member.role,
+                    roleLabel: member.roleLabel,
+                    status: member.status,
+                    statusLabel: member.statusLabel,
+                    appKeyCount: member.appKeyCount
+                )
+            },
+            pendingInvites: share.pendingInvites.map { invite in
+                IrisDrivePendingShareInvite(
+                    person: invite.person,
+                    representativeNpubHint: invite.representativeNpubHint,
+                    displayName: invite.displayName,
+                    role: invite.role,
+                    roleLabel: invite.roleLabel,
+                    status: invite.status,
+                    statusLabel: invite.statusLabel
+                )
+            },
+            shortcutPaths: share.shortcutPaths,
+            owned: share.owned,
+            location: share.location
+        )
     }
 }

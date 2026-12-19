@@ -71,6 +71,7 @@ pub(crate) fn create_share(model: &AppRef) {
     }) {
         Ok(_) => {
             model.ui.share_source_entry.set_text("");
+            model.ui.share_pages.set_visible_child_name("list");
             model.ui.notice.set_text("Share created");
             refresh(model);
         }
@@ -169,6 +170,7 @@ pub(crate) fn accept_share_invite(model: &AppRef) {
     match dispatch_desktop_action(NativeAppAction::AcceptShareInvite { invite }) {
         Ok(_) => {
             model.ui.share_invite_entry.set_text("");
+            model.ui.share_pages.set_visible_child_name("list");
             model.ui.notice.set_text("Opening shared item");
             refresh(model);
         }

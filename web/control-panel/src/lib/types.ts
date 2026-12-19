@@ -83,6 +83,15 @@ export interface UiLinkContributor {
 }
 
 export interface UiShare {
+  row: {
+    summary: string;
+    notice: string;
+    open: string | null;
+    add: string | null;
+    remove: string | null;
+    repair: string | null;
+    exit: string;
+  };
   share_id: string;
   display_name: string;
   source_path: string;
@@ -282,7 +291,15 @@ export interface UiFipsStatus {
   error: string;
 }
 
+export interface DriveDestination {
+  id: 'drive' | 'devices' | 'shares' | 'backups' | 'settings';
+  title: string;
+  summary: string;
+  badge: number;
+}
+
 export interface UiState {
+  navigation: DriveDestination[];
   shares: UiShare[];
   profile: UiProfile | null;
   app_actors: UiAppActor[];

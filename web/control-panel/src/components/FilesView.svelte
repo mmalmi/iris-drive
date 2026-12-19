@@ -17,11 +17,13 @@
   import type { FileEntry } from '../lib/types';
 
   let {
+    initialPath,
     daemonRunning,
     onNotice,
     onError,
     onRefreshState,
   }: {
+    initialPath: string;
     daemonRunning: boolean;
     onNotice: (message: string) => void;
     onError: (message: string) => void;
@@ -65,7 +67,7 @@
   }
 
   $effect(() => {
-    void loadDir('');
+    void loadDir(initialPath);
   });
 
   async function handleUploadFiles(files: FileList | File[]) {

@@ -680,6 +680,8 @@ pub struct SharedFolderView {
     pub has_current_key_wrap: bool,
     pub key_unavailable: bool,
     pub repair_needed: bool,
+    #[serde(default)]
+    pub can_repair: bool,
     pub missing_key_wrap_count: usize,
     pub missing_key_wrap_pubkeys: Vec<String>,
     pub participant_count: usize,
@@ -947,6 +949,9 @@ pub fn shared_folder_view(
         has_current_key_wrap,
         key_unavailable,
         repair_needed,
+        can_repair: repair_needed
+            && has_current_key_wrap
+            && repair_epoch(folder, &projection, current_app_pubkey).is_ok(),
         missing_key_wrap_count: missing_key_wrap_pubkeys.len(),
         missing_key_wrap_pubkeys,
         participant_count: active_share_member_count(folder),
@@ -2409,6 +2414,31 @@ pub fn shared_folder_from_invite_for_profile(
     Ok(bundle.shared_folder)
 }
 
+fn repair_epoch(
+    folder: &SharedFolder,
+    projection: &NostrIdentityRosterProjection,
+    signer_pubkey: &str,
+) -> Result<u64, SharingError> {
+    let Some((epoch, key_epoch)) = projection.secret_epochs.iter().next_back() else {
+        return Err(SharingError::NoKeyEpoch);
+    };
+    if key_epoch.signed_by_pubkey != signer_pubkey {
+        return Err(SharingError::CurrentAppKeyCannotRepairKeyEpoch {
+            signed_by_pubkey: key_epoch.signed_by_pubkey.clone(),
+        });
+    }
+    if !shared_folder_app_key_can_admin_with_projection(folder, projection, signer_pubkey) {
+        return Err(SharingError::CurrentAppKeyCannotAdminShare);
+    }
+    let Some(signer_facet) = projection.active_facets.get(signer_pubkey) else {
+        return Err(SharingError::CurrentAppKeyCannotRepairKeyEpochs);
+    };
+    if !signer_facet.capabilities.can_change_secret_epochs() {
+        return Err(SharingError::CurrentAppKeyCannotRepairKeyEpochs);
+    }
+    Ok(*epoch)
+}
+
 /// Add missing share-key wraps for the current key epoch without rotating the
 /// share key. Only the `AppKey` that signed the epoch may repair it, mirroring
 /// the profile key-wrap rule and keeping divergent roster repairs deterministic.
@@ -2418,26 +2448,7 @@ pub fn repair_shared_folder_key_epoch_wraps(
     created_at: i64,
 ) -> Result<ShareKeyRepairOutcome, SharingError> {
     let projection = folder.projection();
-    let Some((epoch, key_epoch)) = projection.secret_epochs.iter().next_back() else {
-        return Err(SharingError::NoKeyEpoch);
-    };
-    let epoch = *epoch;
-    let epoch_signer_pubkey = key_epoch.signed_by_pubkey.clone();
-    let signer_pubkey = signer_keys.public_key().to_hex();
-    if epoch_signer_pubkey != signer_pubkey {
-        return Err(SharingError::CurrentAppKeyCannotRepairKeyEpoch {
-            signed_by_pubkey: epoch_signer_pubkey,
-        });
-    }
-    if !shared_folder_app_key_can_admin_with_projection(folder, &projection, &signer_pubkey) {
-        return Err(SharingError::CurrentAppKeyCannotAdminShare);
-    }
-    let Some(signer_facet) = projection.active_facets.get(&signer_pubkey) else {
-        return Err(SharingError::CurrentAppKeyCannotRepairKeyEpochs);
-    };
-    if !signer_facet.capabilities.can_change_secret_epochs() {
-        return Err(SharingError::CurrentAppKeyCannotRepairKeyEpochs);
-    }
+    let epoch = repair_epoch(folder, &projection, &signer_keys.public_key().to_hex())?;
     let missing_pubkeys = active_share_key_recipients_missing_wraps(folder, &projection, epoch);
     if missing_pubkeys.is_empty() {
         return Ok(ShareKeyRepairOutcome {

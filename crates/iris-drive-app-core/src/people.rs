@@ -38,10 +38,10 @@ fn image(key: &str) -> Option<String> {
 
 fn remember(key: String, png: String) {
     if let Ok(mut cache) = IMAGES.lock() {
-        if cache.len() >= MAX_IMAGES {
-            if let Some(old) = cache.keys().next().cloned() {
-                cache.remove(&old);
-            }
+        if cache.len() >= MAX_IMAGES
+            && let Some(old) = cache.keys().next().cloned()
+        {
+            cache.remove(&old);
         }
         cache.insert(key, png);
     }
@@ -284,11 +284,15 @@ fn identicon(seed: &str) -> String {
 }
 
 fn circle(mut pixels: Vec<u8>) -> Option<String> {
-    for (index, p) in pixels.chunks_exact_mut(4).enumerate() {
-        let x = (index % 64) as f32 - 31.5;
-        let y = (index / 64) as f32 - 31.5;
+    for (index, p) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let index = u16::try_from(index).ok()?;
+        let x = f32::from(index % 64) - 31.5;
+        let y = f32::from(index / 64) - 31.5;
         let coverage = (32.5 - x.hypot(y)).clamp(0.0, 1.0);
-        p[3] = (f32::from(p[3]) * coverage).round() as u8;
+        // Coverage can only reduce the original byte's opacity.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let alpha = (f32::from(p[3]) * coverage).round() as u8;
+        p[3] = alpha;
     }
     let mut png = Vec::new();
     let mut encoder = png::Encoder::new(&mut png, SIDE, SIDE);

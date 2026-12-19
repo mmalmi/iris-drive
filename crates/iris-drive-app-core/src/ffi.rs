@@ -497,8 +497,10 @@ impl NativeAppRuntime {
     }
 
     fn state(&mut self) -> NativeAppState {
-        let _ = (&self.data_dir, &self.app_version);
-        self.state.clone()
+        let _ = &self.app_version;
+        let mut state = self.state.clone();
+        state.ui.navigation = state.ui.primary_navigation();
+        state
     }
 
     #[allow(clippy::too_many_lines)]
@@ -3664,6 +3666,7 @@ fn ui_shares_for_config(dir: &Path, config: &AppConfig, current_app_pubkey: &str
         (share, owned, location)
     })
     .map(|(share, owned, location)| UiShare {
+        row: crate::presentation::share_row(&share, owned, &location),
         owned,
         location,
         share_id: share.share_id.to_string(),

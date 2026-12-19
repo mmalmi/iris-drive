@@ -6,8 +6,8 @@ extension IrisDriveIOSUITests {
         let app = launchApp(environment: environment)
         ensureMyDriveReady(in: app)
         let bar = app.tabBars.firstMatch
-        for title in ["My Drive", "Recent", "Shared"] { XCTAssertTrue(bar.buttons[title].exists) }
-        for title in ["Devices", "Backup", "Settings"] { XCTAssertFalse(bar.buttons[title].exists) }
+        let titles = ["My Drive", "Devices", "Shares", "Backups", "Settings"]
+        XCTAssertEqual(bar.buttons.allElementsBoundByIndex.map(\.label), titles)
 
         let toggle = app.buttons["driveLayout"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 10))
@@ -27,7 +27,9 @@ extension IrisDriveIOSUITests {
         self.add(gridShot)
         tile.tap()
         XCTAssertTrue(app.navigationBars["Grid folder"].waitForExistence(timeout: 10))
-        bar.buttons["Recent"].tap()
+        app.navigationBars["Grid folder"].buttons.element(boundBy: 0).tap()
+        app.openDriveMenu()
+        app.buttons["Recent"].tap()
         XCTAssertTrue(app.buttons["driveItem-Grid folder"].waitForExistence(timeout: 10))
         app.buttons["driveItem-Grid folder"].tap()
         XCTAssertTrue(app.navigationBars["Grid folder"].waitForExistence(timeout: 10))
@@ -107,6 +109,7 @@ extension XCUIApplication {
     func openDriveMenu() {
         let done = buttons["closeDriveTool"]
         if done.exists { done.tap() }
+        if !tabBars.buttons["My Drive"].isSelected { tabBars.buttons["My Drive"].tap() }
         let menu = buttons["driveMenu"]
         XCTAssertTrue(menu.waitForExistence(timeout: 10), debugDescription)
         menu.tap()
@@ -114,7 +117,8 @@ extension XCUIApplication {
 
     func openDriveTool(_ title: String) {
         if navigationBars[title].exists { return }
-        openDriveMenu()
-        buttons[title].tap()
+        let tab = tabBars.buttons[title]
+        XCTAssertTrue(tab.waitForExistence(timeout: 10), debugDescription)
+        tab.tap()
     }
 }

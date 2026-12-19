@@ -55,14 +55,14 @@ public partial class MainWindow
     private WpfButton ShareMoreButton(ShareRow share)
     {
         var menu = new WpfContextMenu();
-        if (!share.Owned && !string.IsNullOrWhiteSpace(share.Location))
+        if (share.Row.Remove is { } removeTitle)
         {
-            var remove = new WpfMenuItem { Header = "Remove from My Drive" };
+            var remove = new WpfMenuItem { Header = removeTitle };
             remove.Click += async (_, _) => await RemoveShareFromMyDriveAsync(share.ShareId);
             menu.Items.Add(remove);
         }
 
-        var end = new WpfMenuItem { Header = share.Owned ? "Stop sharing…" : "Leave…" };
+        var end = new WpfMenuItem { Header = share.Row.Exit + "…" };
         end.Click += async (_, _) => await StopSharingOrLeaveAsync(share);
         menu.Items.Add(end);
 

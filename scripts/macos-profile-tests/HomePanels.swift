@@ -30,12 +30,12 @@ func checkHomePanels() {
     for ready in [true, false, true] {
         var count = 0
         let host = NSHostingView(rootView: ActionCountLayout(count: Binding(get: { count }, set: { count = $0 })) {
-            DriveHomeActions(openingFinder: false, appsAvailable: ready, openFinder: {}, openApps: {}, openWeb: {})
+            DriveHomeActions(openingFinder: false, appsAvailable: ready, openFinder: {}, openApps: {}, openWeb: {}, openMirrors: {})
         })
         window.contentView = host
         host.layoutSubtreeIfNeeded()
         _ = host.fittingSize
-        check(count == 3, "Expected three home controls with gateway ready=\(ready), got \(count)")
+        check(count == 2, "Expected Finder and More with gateway ready=\(ready), got \(count)")
     }
-    print("Home panels passed: three controls with and without a ready gateway")
+    print("Home actions passed with and without a ready gateway")
 }

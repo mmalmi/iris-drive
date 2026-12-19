@@ -6,11 +6,14 @@
 pub fn readable_name(value: &str) -> Option<&str> {
     let name = value.trim();
     let lower = name.to_ascii_lowercase();
-    (!name.is_empty()
-        && !lower.contains("npub1")
-        && !lower.contains("nprofile1")
-        && !(name.len() == 64 && name.bytes().all(|byte| byte.is_ascii_hexdigit())))
-    .then_some(name)
+    if name.is_empty()
+        || lower.contains("npub1")
+        || lower.contains("nprofile1")
+        || (name.len() == 64 && name.bytes().all(|byte| byte.is_ascii_hexdigit()))
+    {
+        return None;
+    }
+    Some(name)
 }
 
 /// Same word lists and hash as Iris Kit and Iris Games. Use canonical hex

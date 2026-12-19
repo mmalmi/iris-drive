@@ -40,9 +40,12 @@ fn strip_volatile_status_fields(value: serde_json::Value) -> serde_json::Value {
             }
             serde_json::Value::Object(out)
         }
-        serde_json::Value::Array(items) => {
-            serde_json::Value::Array(items.into_iter().map(strip_volatile_status_fields).collect())
-        }
+        serde_json::Value::Array(items) => serde_json::Value::Array(
+            items
+                .into_iter()
+                .map(strip_volatile_status_fields)
+                .collect(),
+        ),
         other => other,
     }
 }
@@ -124,17 +127,20 @@ pub(crate) fn refresh(model: &AppRef) {
                 render_awaiting_approval(model, &state, sync_running);
                 return;
             }
-            if model
-                .last_rendered_state
-                .borrow()
-                .as_ref()
-                .is_some_and(|(prev_state, prev_running)| {
-                    *prev_running == sync_running && *prev_state == state
-                })
-            {
+            if model.last_rendered_state.borrow().as_ref().is_some_and(
+                |(prev_state, prev_running)| *prev_running == sync_running && *prev_state == state,
+            ) {
                 return;
             }
             *model.last_rendered_state.borrow_mut() = Some((state.clone(), sync_running));
+            for (id, label, subtitle) in &model.ui.nav_badges {
+                if let Some(page) = state.ui.navigation.iter().find(|p| p.id == *id) {
+                    label.set_text(&page.badge.to_string());
+                    label.set_visible(page.badge > 0);
+                    subtitle.set_text(&page.summary);
+                    subtitle.set_visible(!page.summary.is_empty());
+                }
+            }
             model.ui.drive_title.set_text(&drive_name(&state));
             let primary_status_label = primary_status_label_value(&state);
             let shell_status_label = if sync_running {
@@ -147,7 +153,6 @@ pub(crate) fn refresh(model: &AppRef) {
             } else {
                 "Offline"
             };
-            model.ui.drive_message.set_text(shell_status_label);
             model.ui.status_pill.set_text(pill_status_label);
             model.ui.status.set_text(shell_status_label);
             model.ui.folder.set_text(&drive_mount_text(&state));
@@ -226,6 +231,10 @@ pub(crate) fn refresh(model: &AppRef) {
             if !sync_running && !model.ui.notice.text().starts_with("Could not start sync") {
                 model.ui.notice.set_text("daemon not running");
             }
+            model
+                .ui
+                .last_invite_grid
+                .set_visible(!state.ui.last_share_invite.is_empty());
             if state.ui.last_share_invite.is_empty() {
                 model.ui.last_share_invite.set_text("-");
                 model.ui.copy_last_share_invite_button.set_sensitive(false);
@@ -270,6 +279,7 @@ pub(crate) fn refresh(model: &AppRef) {
             model.ui.caldav_server_path.set_text("-");
             model.ui.caldav_port.set_text("-");
             model.ui.copy_caldav_url_button.set_sensitive(false);
+            model.ui.last_invite_grid.set_visible(false);
             model.ui.last_share_invite.set_text("-");
             model.ui.copy_last_share_invite_button.set_sensitive(false);
             model.ui.recovery_phrase_button.set_visible(false);
@@ -279,6 +289,8 @@ pub(crate) fn refresh(model: &AppRef) {
             clear_device_storage(&model.ui.device_storage);
             clear_list(&model.ui.backups);
             clear_list(&model.ui.shares);
+            clear_list(&model.ui.share_people);
+            model.ui.share_pages.set_visible_child_name("list");
             clear_list(&model.ui.relays);
             clear_list(&model.ui.blossom);
             render_update_state(model);

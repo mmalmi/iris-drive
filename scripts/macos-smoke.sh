@@ -595,7 +595,7 @@ RunLoop.current.run(until: Date().addingTimeInterval(0.2))
 SWIFT
 }
 
-request_sidebar_open_button() {
+request_open_in_finder() {
   /usr/bin/swift - "$APP_BUNDLE_ID" "$APP_PROCESS_NAME" >/dev/null <<'SWIFT'
 import AppKit
 import ApplicationServices
@@ -603,7 +603,7 @@ import Foundation
 
 let bundleIdentifier = CommandLine.arguments[1]
 let processName = CommandLine.arguments[2]
-let targetIdentifier = "sidebarOpenDrive"
+let targetIdentifier = "openDriveInFinder"
 let deadline = Date().addingTimeInterval(8)
 
 func stringAttribute(_ element: AXUIElement, _ attribute: String) -> String? {
@@ -626,15 +626,15 @@ func children(of element: AXUIElement) -> [AXUIElement] {
     return children
 }
 
-func findElement(_ element: AXUIElement, depth: Int = 0) -> AXUIElement? {
-    if stringAttribute(element, "AXIdentifier") == targetIdentifier {
+func findElement(_ element: AXUIElement, identifier: String, depth: Int = 0) -> AXUIElement? {
+    if stringAttribute(element, "AXIdentifier") == identifier {
         return element
     }
     guard depth < 20 else {
         return nil
     }
     for child in children(of: element) {
-        if let match = findElement(child, depth: depth + 1) {
+        if let match = findElement(child, identifier: identifier, depth: depth + 1) {
             return match
         }
     }
@@ -652,7 +652,7 @@ func runningApp() -> NSRunningApplication? {
     }
 }
 
-var lastError = "sidebar Open button not found"
+var lastError = "Open in Finder button not found"
 while Date() < deadline {
     guard let app = runningApp() else {
         lastError = "Iris Drive process not found"
@@ -661,12 +661,14 @@ while Date() < deadline {
     }
     app.activate(options: [.activateAllWindows])
     let axApp = AXUIElementCreateApplication(app.processIdentifier)
-    if let button = findElement(axApp) {
+    if let button = findElement(axApp, identifier: targetIdentifier) {
         let result = AXUIElementPerformAction(button, kAXPressAction as CFString)
         if result == .success {
             exit(0)
         }
-        lastError = "sidebar Open button AXPress failed: \(result.rawValue)"
+        lastError = "Open in Finder button AXPress failed: \(result.rawValue)"
+    } else if let drive = findElement(axApp, identifier: "sidebardrive") {
+        _ = AXUIElementPerformAction(drive, kAXPressAction as CFString)
     }
     RunLoop.current.run(until: Date().addingTimeInterval(0.1))
 }
@@ -946,8 +948,8 @@ raise SystemExit(0 if r.get("approval_publish_error") is None
   configure_macos_smoke_blossom "$SMOKE_DIR/macos-owner-link-joiner/Config" || return 1
   run_macos_owner_device_link_journey "$owner_config_dir" "$admin_app_key_npub" || return 1
 
-  if ! request_sidebar_open_button; then
-    echo "FAIL: could not click sidebar Open button during user journey." >&2
+  if ! request_open_in_finder; then
+    echo "FAIL: could not click Open in Finder button during user journey." >&2
     return 1
   fi
   if wait_for_log "Iris Drive mounted drive folder opened" 10 ||
@@ -1178,8 +1180,8 @@ fi
 
 if run_ui_smoke && ! run_user_journey_smoke; then
   open "$APP_PATH"
-  if ! request_show_control_panel || ! assert_single_sync_action_button || ! request_sidebar_open_button; then
-    echo "FAIL: could not verify desktop sync controls or click sidebar Open button." >&2
+  if ! request_show_control_panel || ! assert_single_sync_action_button || ! request_open_in_finder; then
+    echo "FAIL: could not verify desktop sync controls or click Open in Finder button." >&2
     show_recent_logs >&2
     exit 1
   fi

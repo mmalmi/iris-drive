@@ -34,6 +34,7 @@ final class IrisDriveStatus: ObservableObject {
     @Published var startupPhase = DriveStartupPhase.loading
     @Published var stateLoaded = false
     @Published var initialized = false
+    @Published var navigation: [DriveDestination] = []
     @Published var driveName = "Iris Drive"
     @Published var currentAppKeyNpub: String?
     @Published var deviceNpub: String?
@@ -354,6 +355,7 @@ struct IrisDriveRelayStatus: Identifiable, Equatable {
 }
 
 struct IrisDriveShareStatus: Identifiable, Equatable {
+    let row: DriveShareRow?
     let id: String
     let shareId: String
     let displayName: String
@@ -382,6 +384,7 @@ struct IrisDriveShareStatus: Identifiable, Equatable {
     let location: String
 
     init(json: [String: Any]) {
+        row = DriveShareRow.fromDriveJSON(json["row"])
         shareId = json["share_id"] as? String ?? UUID().uuidString
         id = shareId
         displayName = json["display_name"] as? String ?? ""
@@ -460,6 +463,7 @@ struct IrisDrivePendingShareInviteStatus: Identifiable, Equatable {
 }
 
 struct IrisDriveShareMemberStatus: Identifiable, Equatable {
+    let canRevoke: Bool
     var person: IrisDrivePerson?
     let id: String
     let profileId: String
@@ -479,6 +483,7 @@ struct IrisDriveShareMemberStatus: Identifiable, Equatable {
         id = profileId
         name = json["name"] as? String ?? ""
         detail = json["detail"] as? String ?? ""
+        canRevoke = json["can_revoke"] as? Bool ?? false
         displayName = json["display_name"] as? String ?? ""
         representativeNpubHint = json["representative_npub_hint"] as? String ?? ""
         role = json["role"] as? String ?? ""

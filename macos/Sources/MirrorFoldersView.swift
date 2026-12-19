@@ -11,8 +11,6 @@ struct MirrorFoldersView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("Mirrored folders").font(.title2.weight(.semibold))
-                Spacer()
                 Button { chooseSource(photoFolder: true) } label: { Label("Back up photo folder…", systemImage: "photo.on.rectangle") }
                 Button { chooseSource(photoFolder: false) } label: { Label("Mirror folder…", systemImage: "plus") }
                     .buttonStyle(.borderedProminent)

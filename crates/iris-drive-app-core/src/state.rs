@@ -1,8 +1,31 @@
 use serde::{Deserialize, Serialize};
 
+/// Primary destinations, in display order. A badge counts actions available here.
+#[derive(uniffi::Record, Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct UiDestination {
+    pub id: String,
+    pub title: String,
+    pub summary: String,
+    pub badge: u64,
+}
+
+/// An absent action must not be offered. Authority is still checked on dispatch.
+#[derive(uniffi::Record, Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct UiShareRow {
+    pub summary: String,
+    pub notice: String,
+    pub open: Option<String>,
+    pub add: Option<String>,
+    pub remove: Option<String>,
+    pub repair: Option<String>,
+    pub exit: String,
+}
+
 #[derive(uniffi::Record, Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[allow(clippy::struct_excessive_bools)]
 pub struct UiState {
+    #[serde(default)]
+    pub navigation: Vec<UiDestination>,
     pub roots: Vec<UiSyncRoot>,
     pub shares: Vec<UiShare>,
     pub profile: Option<UiProfile>,
@@ -123,6 +146,8 @@ pub struct UiSyncRoot {
 #[derive(uniffi::Record, Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[allow(clippy::struct_excessive_bools)]
 pub struct UiShare {
+    #[serde(default)]
+    pub row: UiShareRow,
     pub share_id: String,
     pub display_name: String,
     pub source_path: String,

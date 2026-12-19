@@ -227,46 +227,11 @@
 
       <Border Background="{StaticResource IrisSidebarBrush}">
         <StackPanel Margin="12,18">
-          <Button x:Name="NavDriveButton" Tag="Drive" Style="{StaticResource NavButton}" Click="Nav_Click" AutomationProperties.Name="My Drive">
-            <StackPanel Orientation="Horizontal">
-              <TextBlock Text="&#xE8B7;" Style="{StaticResource IconGlyph}" Margin="0,0,8,0" />
-              <TextBlock Text="My Drive" />
-            </StackPanel>
-          </Button>
+          <StackPanel x:Name="NavigationItems" />
           <Button x:Name="SidebarOpenButton" Style="{StaticResource SidebarActionButton}" Click="OpenDrive_Click">
             <StackPanel Orientation="Horizontal">
               <TextBlock Text="&#xE8B7;" Style="{StaticResource IconGlyph}" Margin="0,0,8,0" />
               <TextBlock Text="Open" />
-            </StackPanel>
-          </Button>
-          <Button x:Name="NavDevicesButton" Tag="Devices" Style="{StaticResource NavButton}" Click="Nav_Click" AutomationProperties.Name="Devices">
-            <StackPanel Orientation="Horizontal">
-              <TextBlock Text="&#xE716;" Style="{StaticResource IconGlyph}" Margin="0,0,8,0" />
-              <TextBlock Text="Devices" />
-            </StackPanel>
-          </Button>
-          <Button x:Name="NavSharesButton" Tag="Shares" Style="{StaticResource NavButton}" Click="Nav_Click" AutomationProperties.Name="Shares">
-            <StackPanel Orientation="Horizontal">
-              <TextBlock Text="&#xE8D7;" Style="{StaticResource IconGlyph}" Margin="0,0,8,0" />
-              <TextBlock Text="Shares" />
-            </StackPanel>
-          </Button>
-          <Button x:Name="NavBackupsButton" Tag="Backups" Style="{StaticResource NavButton}" Click="Nav_Click" AutomationProperties.Name="Backup">
-            <StackPanel Orientation="Horizontal">
-              <TextBlock Text="&#xE8C7;" Style="{StaticResource IconGlyph}" Margin="0,0,8,0" />
-              <TextBlock Text="Backup" />
-            </StackPanel>
-          </Button>
-          <Button x:Name="NavNetworkButton" Tag="Network" Style="{StaticResource NavButton}" Click="Nav_Click" AutomationProperties.Name="Network">
-            <StackPanel Orientation="Horizontal">
-              <TextBlock Text="&#xE968;" Style="{StaticResource IconGlyph}" Margin="0,0,8,0" />
-              <TextBlock Text="Network" />
-            </StackPanel>
-          </Button>
-          <Button x:Name="NavSettingsButton" Tag="Settings" Style="{StaticResource NavButton}" Click="Nav_Click" AutomationProperties.Name="Settings">
-            <StackPanel Orientation="Horizontal">
-              <TextBlock Text="&#xE713;" Style="{StaticResource IconGlyph}" Margin="0,0,8,0" />
-              <TextBlock Text="Settings" />
             </StackPanel>
           </Button>
         </StackPanel>
@@ -375,7 +340,8 @@
 
         <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
           <StackPanel Margin="24,12,24,24">
-            <Grid Margin="0,0,0,20">
+            <TextBlock x:Name="PageHeading" FontWeight="SemiBold" FontSize="18" Margin="0,0,0,10" />
+            <Grid x:Name="DriveHeader" Margin="0,0,0,12">
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
@@ -399,27 +365,8 @@
               </Border>
             </Grid>
 
+            <TextBlock x:Name="PageSummary" Foreground="{StaticResource IrisMutedBrush}" Margin="0,0,0,16" />
             <StackPanel x:Name="DrivePage">
-              <UniformGrid Columns="3" Margin="0,0,0,16">
-                <Border Style="{StaticResource PanelBorder}" Margin="0,0,10,0">
-                  <StackPanel>
-                    <TextBlock Text="Files" Style="{StaticResource FieldName}" />
-                    <TextBlock x:Name="FilesValue" Text="0" FontSize="23" FontWeight="Bold" />
-                  </StackPanel>
-                </Border>
-                <Border Style="{StaticResource PanelBorder}" Margin="0,0,10,0">
-                  <StackPanel>
-                    <TextBlock Text="Storage" Style="{StaticResource FieldName}" />
-                    <TextBlock x:Name="StorageValue" Text="0 B" FontSize="23" FontWeight="Bold" />
-                  </StackPanel>
-                </Border>
-                <Border Style="{StaticResource PanelBorder}">
-                  <StackPanel>
-                    <TextBlock Text="Devices" Style="{StaticResource FieldName}" />
-                    <TextBlock x:Name="DevicesValue" Text="0/0" FontSize="23" FontWeight="Bold" />
-                  </StackPanel>
-                </Border>
-              </UniformGrid>
               <TextBlock x:Name="NoticeText"
                          Foreground="{StaticResource IrisMutedBrush}"
                          TextWrapping="Wrap"
@@ -428,7 +375,6 @@
             </StackPanel>
 
             <StackPanel x:Name="DevicesPage" Visibility="Collapsed">
-              <TextBlock Text="Devices" FontWeight="SemiBold" FontSize="18" Margin="0,0,0,10" />
               <Border Style="{StaticResource PanelBorder}" Margin="0,0,0,14">
                 <Grid>
                   <Grid.ColumnDefinitions>
@@ -469,33 +415,42 @@
             </StackPanel>
 
             <StackPanel x:Name="SharesPage" Visibility="Collapsed">
-              <TextBlock Text="Shares" FontWeight="SemiBold" FontSize="18" Margin="0,0,0,10" />
-              <TextBlock Text="Create shared folder" Style="{StaticResource FieldName}" Margin="0,0,0,6" />
-              <DockPanel LastChildFill="True" Margin="0,0,0,12">
-                <Button DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Click="CreateShare_Click" Margin="8,0,0,0">
-                  <StackPanel Orientation="Horizontal">
-                    <TextBlock Text="&#xE710;" Style="{StaticResource IconGlyph}" Margin="0,0,7,0" />
-                    <TextBlock Text="Create" />
-                  </StackPanel>
-                </Button>
-                <Button x:Name="ChooseShareFolderButton" DockPanel.Dock="Right" Click="ChooseShareFolder_Click" Margin="8,0,0,0" AutomationProperties.Name="Choose folder" ToolTip="Choose a folder in My Drive">
-                  <StackPanel Orientation="Horizontal">
-                    <TextBlock Text="&#xE8B7;" Style="{StaticResource IconGlyph}" Margin="0,0,7,0" />
-                    <TextBlock Text="Choose" />
-                  </StackPanel>
-                </Button>
-                <TextBox x:Name="ShareSourceBox" Tag="Folder in My Drive" MinHeight="34" />
-              </DockPanel>
-              <TextBlock Text="Paste a share link" Style="{StaticResource FieldName}" Margin="0,0,0,6" />
-              <DockPanel LastChildFill="True" Margin="0,0,0,14">
-                <Button DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Click="AcceptShareInvite_Click" Margin="8,0,0,0">
-                  <StackPanel Orientation="Horizontal">
-                    <TextBlock Text="&#xE71B;" Style="{StaticResource IconGlyph}" Margin="0,0,7,0" />
-                    <TextBlock Text="Join" />
-                  </StackPanel>
-                </Button>
-                <TextBox x:Name="ShareInviteBox" Tag="https://drive.iris.to/#/share-join/..." MinHeight="34" />
-              </DockPanel>
+              <StackPanel x:Name="ShareListActions" Orientation="Horizontal" Margin="0,0,0,12">
+                <Button Content="New share" Style="{StaticResource PrimaryButton}" Click="NewShare_Click" />
+                <Button Content="Join" Margin="8,0,0,0" Click="JoinShare_Click" />
+              </StackPanel>
+              <Button x:Name="BackToShares" Content="‹ Shares" HorizontalAlignment="Left"
+                      Visibility="Collapsed" Click="BackToShares_Click" Margin="0,0,0,12" />
+              <StackPanel x:Name="NewShareForm" Visibility="Collapsed">
+                <TextBlock Text="Create shared folder" Style="{StaticResource FieldName}" Margin="0,0,0,6" />
+                <DockPanel LastChildFill="True" Margin="0,0,0,12">
+                  <Button DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Click="CreateShare_Click" Margin="8,0,0,0">
+                    <StackPanel Orientation="Horizontal">
+                      <TextBlock Text="&#xE710;" Style="{StaticResource IconGlyph}" Margin="0,0,7,0" />
+                      <TextBlock Text="Create" />
+                    </StackPanel>
+                  </Button>
+                  <Button x:Name="ChooseShareFolderButton" DockPanel.Dock="Right" Click="ChooseShareFolder_Click" Margin="8,0,0,0" AutomationProperties.Name="Choose folder" ToolTip="Choose a folder in My Drive">
+                    <StackPanel Orientation="Horizontal">
+                      <TextBlock Text="&#xE8B7;" Style="{StaticResource IconGlyph}" Margin="0,0,7,0" />
+                      <TextBlock Text="Choose" />
+                    </StackPanel>
+                  </Button>
+                  <TextBox x:Name="ShareSourceBox" Tag="Folder in My Drive" MinHeight="34" />
+                </DockPanel>
+              </StackPanel>
+              <StackPanel x:Name="JoinShareForm" Visibility="Collapsed">
+                <TextBlock Text="Paste a share link" Style="{StaticResource FieldName}" Margin="0,0,0,6" />
+                <DockPanel LastChildFill="True" Margin="0,0,0,14">
+                  <Button DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Click="AcceptShareInvite_Click" Margin="8,0,0,0">
+                    <StackPanel Orientation="Horizontal">
+                      <TextBlock Text="&#xE71B;" Style="{StaticResource IconGlyph}" Margin="0,0,7,0" />
+                      <TextBlock Text="Join" />
+                    </StackPanel>
+                  </Button>
+                  <TextBox x:Name="ShareInviteBox" Tag="https://drive.iris.to/#/share-join/..." MinHeight="34" />
+                </DockPanel>
+              </StackPanel>
               <TextBlock x:Name="SharesNotice"
                          Foreground="{StaticResource IrisMutedBrush}"
                          TextWrapping="Wrap"
@@ -508,7 +463,6 @@
             </StackPanel>
 
             <StackPanel x:Name="BackupsPage" Visibility="Collapsed">
-              <TextBlock Text="Backup" FontWeight="SemiBold" FontSize="18" Margin="0,0,0,10" />
               <ListBox x:Name="BackupsList" BorderBrush="{StaticResource IrisBorderBrush}" Margin="0,0,0,14" />
               <DockPanel LastChildFill="True">
                 <Button x:Name="SyncBackupsButton" DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Click="SyncBackups_Click" Margin="8,0,0,0">
@@ -535,27 +489,7 @@
               </StackPanel>
             </StackPanel>
 
-            <StackPanel x:Name="NetworkPage" Visibility="Collapsed">
-              <TextBlock Text="Network" FontWeight="SemiBold" FontSize="18" Margin="0,0,0,12" />
-              <TextBlock Text="FIPS" Style="{StaticResource FieldName}" Margin="0,0,0,6" />
-              <ListBox x:Name="FipsList" BorderBrush="{StaticResource IrisBorderBrush}" Margin="0,0,0,14" />
-              <TextBlock Text="File Servers" Style="{StaticResource FieldName}" Margin="0,0,0,6" />
-              <ListBox x:Name="BlossomList" BorderBrush="{StaticResource IrisBorderBrush}" Margin="0,0,0,14" />
-              <TextBlock Text="Relays" Style="{StaticResource FieldName}" Margin="0,0,0,6" />
-              <ListBox x:Name="RelaysList" BorderBrush="{StaticResource IrisBorderBrush}" Margin="0,0,0,10" />
-              <DockPanel LastChildFill="True">
-                <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Click="ResetRelays_Click" Margin="8,0,0,0">
-                  <TextBlock Text="&#xE777;" Style="{StaticResource IconGlyph}" />
-                </Button>
-                <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Click="AddRelay_Click" Margin="8,0,0,0">
-                  <TextBlock Text="&#xE710;" Style="{StaticResource IconGlyph}" />
-                </Button>
-                <TextBox x:Name="RelayBox" Tag="wss://relay.example" MinHeight="34" />
-              </DockPanel>
-            </StackPanel>
-
             <StackPanel x:Name="SettingsPage" Visibility="Collapsed">
-              <TextBlock Text="Settings" FontWeight="SemiBold" FontSize="18" Margin="0,0,0,12" />
               <StackPanel x:Name="DeviceStoragePanel" Visibility="Collapsed" Margin="0,14,0,0">
                 <TextBlock Text="Storage" Style="{StaticResource FieldName}" Margin="0,0,0,6" />
                 <TextBlock x:Name="DeviceStorageSummary"
@@ -645,6 +579,25 @@
                   <TextBlock Text="Recovery phrase" />
                 </StackPanel>
               </Button>
+              <Expander Header="Network" Margin="0,16,0,0">
+                <StackPanel Margin="0,10,0,0">
+                  <TextBlock Text="FIPS" Style="{StaticResource FieldName}" Margin="0,0,0,6" />
+                  <ListBox x:Name="FipsList" BorderBrush="{StaticResource IrisBorderBrush}" Margin="0,0,0,14" />
+                  <TextBlock Text="File Servers" Style="{StaticResource FieldName}" Margin="0,0,0,6" />
+                  <ListBox x:Name="BlossomList" BorderBrush="{StaticResource IrisBorderBrush}" Margin="0,0,0,14" />
+                  <TextBlock Text="Relays" Style="{StaticResource FieldName}" Margin="0,0,0,6" />
+                  <ListBox x:Name="RelaysList" BorderBrush="{StaticResource IrisBorderBrush}" Margin="0,0,0,10" />
+                  <DockPanel LastChildFill="True">
+                    <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Click="ResetRelays_Click" Margin="8,0,0,0">
+                      <TextBlock Text="&#xE777;" Style="{StaticResource IconGlyph}" />
+                    </Button>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Click="AddRelay_Click" Margin="8,0,0,0">
+                      <TextBlock Text="&#xE710;" Style="{StaticResource IconGlyph}" />
+                    </Button>
+                    <TextBox x:Name="RelayBox" Tag="wss://relay.example" MinHeight="34" />
+                  </DockPanel>
+                </StackPanel>
+              </Expander>
               <Button Click="Logout_Click" Margin="0,16,0,0" HorizontalAlignment="Left">
                 <StackPanel Orientation="Horizontal">
                   <TextBlock Text="&#xE8BB;" Style="{StaticResource IconGlyph}" Margin="0,0,7,0" />

@@ -7,6 +7,7 @@ mod ffi;
 mod native_link_input;
 mod native_provider;
 mod people;
+mod presentation;
 mod share_members;
 pub mod state;
 pub mod web_provider;

@@ -21,6 +21,7 @@ targets:
     sources:
       - path: Sources
       - path: ../apple/IrisDrivePerson.swift
+      - path: ../apple/DrivePresentation.swift
       - path: Shared
       - path: UpdaterShared
       - path: Resources

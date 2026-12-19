@@ -3,7 +3,36 @@ package to.iris.drive.app.core
 import org.json.JSONArray
 import org.json.JSONObject
 
+internal data class DriveDestination(val id: String, val title: String, val summary: String, val badge: Int)
+
+internal data class ShareRow(
+    val summary: String,
+    val notice: String,
+    val open: String?,
+    val add: String?,
+    val remove: String?,
+    val repair: String?,
+    val exit: String,
+)
+
+private fun JSONArray?.toNavigation(): List<DriveDestination> {
+    if (this == null) return emptyList()
+    return List(length()) { index ->
+        val item = getJSONObject(index)
+        DriveDestination(item.getString("id"), item.getString("title"), item.getString("summary"), item.getInt("badge"))
+    }
+}
+
+private fun JSONObject.toShareRow(): ShareRow {
+    fun action(key: String) = if (isNull(key)) null else getString(key)
+    return ShareRow(
+        getString("summary"), getString("notice"), action("open"), action("add"),
+        action("remove"), action("repair"), getString("exit"),
+    )
+}
+
 internal data class AppState(
+    val navigation: List<DriveDestination> = emptyList(),
     val isLoaded: Boolean = true,
     val profile: ProfileState? = null,
     val roots: List<SyncRoot> = emptyList(),
@@ -45,6 +74,7 @@ internal data class AppState(
             val ui = json.optJSONObject("ui") ?: JSONObject()
             return AppState(
                 isLoaded = true,
+                navigation = ui.optJSONArray("navigation").toNavigation(),
                 profile = ui.optJSONObject("profile")?.toProfile(),
                 roots = ui.optJSONArray("roots").toRoots(),
                 shares = ui.optJSONArray("shares").toShares(),
@@ -180,6 +210,7 @@ internal data class BackupState(
 )
 
 internal data class ShareState(
+    val row: ShareRow? = null,
     val shareId: String,
     val displayName: String,
     val sourcePath: String,
@@ -235,6 +266,7 @@ internal data class PendingShareInviteState(
 )
 
 internal data class ShareMemberState(
+    val canRevoke: Boolean = false,
     val profileId: String,
     val name: String,
     val detail: String,
@@ -810,6 +842,7 @@ private fun JSONArray?.toShares(): List<ShareState> {
             val item = optJSONObject(index) ?: continue
             add(
                 ShareState(
+                    row = item.optJSONObject("row")?.toShareRow(),
                     shareId = item.optString("share_id"),
                     displayName = item.optString("display_name"),
                     sourcePath = item.optString("source_path"),
@@ -847,6 +880,7 @@ private fun JSONArray?.toShareMembers(): List<ShareMemberState> {
             val item = optJSONObject(index) ?: continue
             add(
                 ShareMemberState(
+                    canRevoke = item.optBoolean("can_revoke"),
                     person = item.sharePerson(),
                     profileId = item.optString("profile_id"),
                     name = item.optString("name"),

@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -25,9 +26,40 @@ public partial class MainWindow
         Save,
     }
 
+    private enum SharePage { List, Create, Join, People }
+    private SharePage sharePage;
+    private string? selectedShareId;
+
+    private void NewShare_Click(object sender, RoutedEventArgs e) => ShowSharePage(SharePage.Create);
+    private void JoinShare_Click(object sender, RoutedEventArgs e) => ShowSharePage(SharePage.Join);
+    private void BackToShares_Click(object sender, RoutedEventArgs e) => ShowSharePage(SharePage.List);
+
+    private void ShowSharePage(SharePage page, string? id = null)
+    {
+        selectedShareId = id;
+        sharePage = page;
+        ShowSharesNotice("");
+        if (currentStatus is { } status) RenderShares(status);
+        if (page == SharePage.Create) ShareSourceBox.Focus();
+        if (page == SharePage.Join) ShareInviteBox.Focus();
+    }
+
     private void RenderShares(IrisDriveStatusData status)
     {
+        var selected = status.Shares.FirstOrDefault(share => share.ShareId == selectedShareId);
+        if (sharePage == SharePage.People && selected == null) sharePage = SharePage.List;
+        BackToShares.Visibility = sharePage == SharePage.List ? Visibility.Collapsed : Visibility.Visible;
+        ShareListActions.Visibility = sharePage == SharePage.List ? Visibility.Visible : Visibility.Collapsed;
+        NewShareForm.Visibility = sharePage == SharePage.Create ? Visibility.Visible : Visibility.Collapsed;
+        JoinShareForm.Visibility = sharePage == SharePage.Join ? Visibility.Visible : Visibility.Collapsed;
+        SharesList.Visibility = sharePage is SharePage.List or SharePage.People ? Visibility.Visible : Visibility.Collapsed;
         SharesList.Items.Clear();
+        if (sharePage == SharePage.People && selected != null)
+        {
+            SharesList.Items.Add(ShareListRow(selected, true));
+            return;
+        }
+        if (sharePage != SharePage.List) return;
         foreach (var join in status.PendingShareJoins)
         {
             SharesList.Items.Add(PendingShareJoinListRow(join));
@@ -53,7 +85,7 @@ public partial class MainWindow
             : Visibility.Visible;
     }
 
-    private Border ShareListRow(ShareRow share)
+    private Border ShareListRow(ShareRow share, bool details = false)
     {
         var titleBlock = new TextBlock
         {
@@ -63,19 +95,17 @@ public partial class MainWindow
         };
         var stack = new StackPanel { Orientation = WpfOrientation.Vertical };
         stack.Children.Add(titleBlock);
-        stack.Children.Add(ShareDetail(ShareSummary(share)));
-        if (!string.IsNullOrWhiteSpace(ShareRepairText(share)))
+        stack.Children.Add(ShareDetail(share.Row.Summary));
+        if (!string.IsNullOrWhiteSpace(share.Row.Notice))
         {
-            stack.Children.Add(ShareDetail(ShareRepairText(share)));
+            stack.Children.Add(ShareDetail(share.Row.Notice));
         }
 
-        foreach (var member in share.Members)
+        if (details)
         {
-            stack.Children.Add(ShareMemberRow(share, member));
-        }
-        foreach (var invite in share.PendingInvites)
-        {
-            stack.Children.Add(PendingShareInviteText(invite));
+            stack.Children.Add(new TextBlock { Text = "People and access", Margin = new Thickness(0, 12, 0, 0) });
+            foreach (var member in share.Members) stack.Children.Add(ShareMemberRow(share, member));
+            foreach (var invite in share.PendingInvites) stack.Children.Add(PendingShareInviteText(invite));
         }
 
         var actions = new StackPanel
@@ -85,15 +115,15 @@ public partial class MainWindow
             VerticalAlignment = VerticalAlignment.Top,
         };
 
-        if (string.IsNullOrWhiteSpace(share.Location))
+        if (share.Row.Add is { } addTitle)
         {
-            var shortcut = ShareActionButton("Add to My Drive", share.ShareId);
+            var shortcut = ShareActionButton(addTitle, share.ShareId);
             shortcut.Click += AddShareShortcut_Click;
             actions.Children.Add(shortcut);
         }
-        else
+        else if (share.Row.Open is { } openTitle)
         {
-            var open = ShareActionButton("Open", share.Location);
+            var open = ShareActionButton(openTitle, share.Location);
             open.Click += OpenShare_Click;
             actions.Children.Add(open);
         }
@@ -110,14 +140,23 @@ public partial class MainWindow
             actions.Children.Add(shareByLink);
         }
 
-        if (share.RepairNeeded || share.MissingKeyWrapCount > 0)
+        if (share.Row.Repair is { } repairTitle)
         {
-            var repair = ShareActionButton("Repair", share.ShareId);
+            var repair = ShareActionButton(repairTitle, share.ShareId);
             repair.Click += RepairShare_Click;
             actions.Children.Add(repair);
         }
 
-        actions.Children.Add(ShareMoreButton(share));
+        if (details)
+        {
+            actions.Children.Add(ShareMoreButton(share));
+        }
+        else
+        {
+            var people = ShareActionButton("People", share.ShareId);
+            people.Click += (_, _) => ShowSharePage(SharePage.People, share.ShareId);
+            actions.Children.Add(people);
+        }
 
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -131,7 +170,7 @@ public partial class MainWindow
         }
 
         var row = ListRow(grid, ShareName(share));
-        AutomationProperties.SetHelpText(row, ShareSummary(share));
+        AutomationProperties.SetHelpText(row, share.Row.Summary);
         return row;
     }
 
@@ -246,30 +285,6 @@ public partial class MainWindow
     private static string ShareName(ShareRow share) =>
         string.IsNullOrWhiteSpace(share.DisplayName) ? "Shared folder" : share.DisplayName.Trim();
 
-    private static string ShareSummary(ShareRow share)
-    {
-        var role = string.IsNullOrWhiteSpace(share.RoleLabel) ? share.Role : share.RoleLabel;
-        var people = $"{share.ParticipantCount} {(share.ParticipantCount == 1 ? "person" : "people")}";
-        var place = string.IsNullOrWhiteSpace(share.Location)
-            ? "Not in My Drive"
-            : $"My Drive/{share.Location}";
-        return $"{role} \u00b7 {people} \u00b7 {place}";
-    }
-
-    private static string ShareRepairText(ShareRow share)
-    {
-        if (!share.RepairNeeded && share.MissingKeyWrapCount == 0)
-        {
-            return "";
-        }
-        if (share.MissingKeyWrapCount > 0)
-        {
-            var noun = share.MissingKeyWrapCount == 1 ? "access wrap" : "access wraps";
-            return $"{share.MissingKeyWrapCount} missing {noun}";
-        }
-        return "Repair needed";
-    }
-
     private WpfButton ShareActionButton(string text, string shareId) =>
         new()
         {
@@ -292,14 +307,14 @@ public partial class MainWindow
 
     private void OpenShareDialogFromLink(IrisDriveLinkInputClassification classification)
     {
-        SelectPage("Shares");
+        SelectPage("shares");
         Show();
         if (WindowState == System.Windows.WindowState.Minimized)
         {
             WindowState = System.Windows.WindowState.Normal;
         }
         Activate();
-        ShareSourceBox.Focus();
+        ShowSharePage(SharePage.Create);
 
         if (!classification.IsValid || string.IsNullOrWhiteSpace(classification.ShareSourcePath))
         {
@@ -455,6 +470,7 @@ public partial class MainWindow
         {
             await service.CreateShareAsync(ShareSourceBox.Text);
             ShareSourceBox.Text = "";
+            ShowSharePage(SharePage.List);
             ShowSharesNotice("Share created");
             await RefreshAsync();
         }
@@ -477,6 +493,7 @@ public partial class MainWindow
         {
             await service.AcceptShareInviteAsync(link);
             ShareInviteBox.Text = "";
+            ShowSharePage(SharePage.List);
             ShowSharesNotice("Opening shared item");
             await RefreshAsync();
         }

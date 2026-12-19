@@ -5,8 +5,13 @@ using System.Text.Json;
 
 namespace IrisDrive.WindowsShell;
 
+public sealed record DriveDestination(string Id, string Title, string Summary, int Badge);
+public sealed record SharePresentation(
+    string Summary, string Notice, string? Open, string? Add, string? Remove, string? Repair, string Exit);
+
 public sealed class IrisDriveStatusData
 {
+    public IReadOnlyList<DriveDestination> Navigation { get; init; } = Array.Empty<DriveDestination>();
     public string RawNativeJson { get; init; } = "";
     public bool Initialized { get; init; }
     public string DriveName { get; init; } = "My Drive";
@@ -92,6 +97,11 @@ public sealed class IrisDriveStatusData
         {
             Initialized = profile.HasValue,
             DriveName = NativeDriveName(ui),
+            Navigation = ui.GetProperty("navigation").EnumerateArray().Select(page => new DriveDestination(
+                page.GetProperty("id").GetString()!,
+                page.GetProperty("title").GetString()!,
+                page.GetProperty("summary").GetString()!,
+                Int(page, "badge"))).ToArray(),
             CurrentAppKeyNpub = profile.HasValue ? String(profile.Value, "current_app_key_npub") : null,
             DeviceNpub = profile.HasValue ? String(profile.Value, "current_app_key_npub") : null,
             CanAdminProfile =
@@ -304,6 +314,7 @@ public sealed class IrisDriveStatusData
         var rows = new List<ShareRow>();
         foreach (var share in shares.EnumerateArray())
         {
+            var row = share.GetProperty("row");
             rows.Add(new ShareRow(
                 String(share, "share_id") ?? "",
                 String(share, "display_name") ?? "Shared folder",
@@ -327,7 +338,12 @@ public sealed class IrisDriveStatusData
                 Int(share, "app_key_count"),
                 NativeShareMemberRows(share),
                 NativePendingShareInviteRows(share),
-                NativeLinkContributorRows(share)));
+                NativeLinkContributorRows(share),
+                new SharePresentation(
+                    row.GetProperty("summary").GetString()!,
+                    row.GetProperty("notice").GetString()!,
+                    String(row, "open"), String(row, "add"), String(row, "remove"), String(row, "repair"),
+                    row.GetProperty("exit").GetString()!)));
         }
 
         return rows;
@@ -584,7 +600,8 @@ public sealed record ShareRow(
     int AppKeyCount,
     IReadOnlyList<ShareMemberRow> Members,
     IReadOnlyList<PendingShareInviteRow> PendingInvites,
-    IReadOnlyList<LinkContributorRow> LinkContributors);
+    IReadOnlyList<LinkContributorRow> LinkContributors,
+    SharePresentation Row);
 
 public sealed record LinkContributorRow(string ProfileId, string Name, string RepresentativeNpub);
 

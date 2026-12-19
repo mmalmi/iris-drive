@@ -84,8 +84,7 @@ extension IrisDriveIOSUITests {
     func testSettingsLogoutRequiresConfirmation() throws {
         let app = launchApp(environment: try isolatedBaseEnvironment())
         ensureMyDriveReady(in: app)
-        app.openDriveMenu()
-        let settings = app.buttons["Settings"]
+        let settings = app.tabBars.buttons["Settings"]
         let logout = app.buttons["Log out"]
         let confirmation = app.alerts["Log out of Iris Drive on this device?"]
         settings.tap()

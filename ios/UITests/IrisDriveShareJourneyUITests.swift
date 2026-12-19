@@ -9,13 +9,13 @@ final class IrisDriveShareJourneyUITests: XCTestCase {
 
     func testShareAFolderByLinkThenJoinAndCancelFromALink() throws {
         let app = launchFreshApp()
-        tab("Shared", in: app).tap()
-        XCTAssertTrue(app.navigationBars["Shared"].waitForExistence(timeout: 10))
+        tab("Shares", in: app).tap()
+        XCTAssertTrue(app.navigationBars["Shares"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["copyShareIdentityButton"].exists)
         keep("01-shares-empty")
 
         // Opening the sheet and selecting a role each allow explicit link creation.
-        app.buttons["Share a folder"].tap()
+        app.buttons["New share"].tap()
         let source = app.textFields["shareSourceInput"]
         XCTAssertTrue(source.waitForExistence(timeout: 10))
         source.tap()
@@ -48,22 +48,23 @@ final class IrisDriveShareJourneyUITests: XCTestCase {
         // The owner's folder is listed once, where it sits in My Drive.
         let row = app.staticTexts["Trip"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10), app.debugDescription)
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'In My Drive'")).firstMatch.exists)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'My Drive/Trip'")).firstMatch.exists)
         row.tap()
         keep("04-owned-share-row")
         let more = app.buttons["shareMoreMenu"]
         XCTAssertTrue(more.waitForExistence(timeout: 5))
         more.tap()
-        XCTAssertTrue(app.buttons["Stop Sharing…"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Stop sharing…"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Remove from My Drive"].exists)
         keep("05-owned-share-menu")
-        app.buttons["Stop Sharing…"].tap()
+        app.buttons["Stop sharing…"].tap()
         XCTAssertTrue(app.alerts["Stop sharing?"].waitForExistence(timeout: 5))
         keep("06-stop-sharing-confirm")
         app.alerts["Stop sharing?"].buttons["Cancel"].tap()
 
         // Someone else's link: ask to join, see it waiting, then stop waiting.
-        let joinControl = app.buttons["Join with a link"]
+        app.navigationBars.buttons["Shares"].tap()
+        let joinControl = app.buttons["Join"]
         for _ in 0..<4 where !joinControl.isHittable { app.swipeUp() }
         joinControl.tap()
         let join = app.textFields["shareInviteInput"]
@@ -83,7 +84,7 @@ final class IrisDriveShareJourneyUITests: XCTestCase {
 
     func testPhotoBackupShowsItsProgressAndLastBackup() throws {
         let app = launchFreshApp()
-        app.openDriveTool("Backup")
+        app.openDriveTool("Backups")
         let toggle = app.switches["photoBackupToggle"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 10), app.debugDescription)
         keep("10-photo-backup-off")

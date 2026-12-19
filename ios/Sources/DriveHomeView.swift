@@ -1,27 +1,17 @@
 import SwiftUI
 
-enum DriveUtility: String, Identifiable, CaseIterable {
-    case devices = "Devices", backup = "Backup", details = "Drive details", settings = "Settings"
-    var id: Self { self }
-
-    var symbol: String {
-        switch self {
-        case .devices: "desktopcomputer"
-        case .backup: "externaldrive.fill"
-        case .details: "info.circle"
-        case .settings: "gearshape.fill"
-        }
-    }
-}
+enum DriveUtility { case recent, details }
 
 struct DriveToolsMenu: View {
+    let recent: Bool
     let open: (DriveUtility) -> Void
 
     var body: some View {
         Menu {
-            ForEach(DriveUtility.allCases) { item in
-                Button(item.rawValue, systemImage: item.symbol) { open(item) }
+            Button(recent ? "My Drive" : "Recent", systemImage: recent ? "folder.fill" : "clock.fill") {
+                open(.recent)
             }
+            Button("Drive details", systemImage: "info.circle.fill") { open(.details) }
         } label: { Label("Drive menu", systemImage: "line.3.horizontal") }
         .accessibilityIdentifier("driveMenu")
     }
@@ -29,67 +19,75 @@ struct DriveToolsMenu: View {
 
 struct DriveHomeView: View {
     @ObservedObject var model: IrisDriveMobileModel
-    @State private var tab = HomeTab.drive
-    @State private var utility: DriveUtility?
+    @State private var tab = DrivePage.drive
+    @State private var recent = false
+    @State private var showingDetails = false
     @StateObject private var recents: DriveRecentHistory
     @StateObject private var thumbnails = DriveThumbnails()
-    private enum HomeTab { case drive, recent, shared }
 
     init(model: IrisDriveMobileModel) {
         self.model = model
         _recents = StateObject(wrappedValue: DriveRecentHistory(directory: model.sharedContainerPath, profile: model.localProfileId))
     }
 
-    private func openUtility(_ item: DriveUtility) {
-        model.isUtilitySheetPresented = true
-        utility = item
+    @ViewBuilder private func page(_ item: DriveDestination) -> some View {
+        switch item.id {
+        case .drive:
+            IrisDriveFilesView(model: model, recent: recent, visible: tab == .drive) { tool in
+                switch tool {
+                case .recent: recent.toggle()
+                case .details:
+                    model.isUtilitySheetPresented = true
+                    showingDetails = true
+                }
+            }
+            .id(recent)
+        case .devices: NavigationStack { DevicesView(model: model) }
+        case .shares: NavigationStack { SharesView(model: model) }
+        case .backups: NavigationStack { BackupView(model: model) }
+        case .settings: NavigationStack { SettingsView(model: model) }
+        }
     }
 
     var body: some View {
         TabView(selection: $tab) {
-            IrisDriveFilesView(model: model, recent: false, visible: tab == .drive, openTools: openUtility)
-                .tabItem { Label("My Drive", systemImage: "folder.fill") }.tag(HomeTab.drive)
-            IrisDriveFilesView(model: model, recent: true, visible: tab == .recent, openTools: openUtility)
-                .tabItem { Label("Recent", systemImage: "clock.fill") }.tag(HomeTab.recent)
-            NavigationStack {
-                SharesView(model: model)
-                    .toolbar {
-                        ToolbarItem(placement: .topBarLeading) { DriveToolsMenu(open: openUtility) }
-                    }
+            ForEach(model.navigation) { item in
+                page(item)
+                    .tabItem { Label(item.title, systemImage: item.id.symbol) }
+                    .tag(item.id)
+                    .badge(item.badge)
             }
-            .tabItem { Label("Shared", systemImage: "person.2.fill") }.tag(HomeTab.shared)
         }
         .environmentObject(recents)
         .environmentObject(thumbnails)
-        .sheet(item: $utility, onDismiss: { model.isUtilitySheetPresented = false }) { item in
+        .sheet(isPresented: $showingDetails, onDismiss: { model.isUtilitySheetPresented = false }) {
             NavigationStack {
-                Group {
-                    switch item {
-                    case .devices: DevicesView(model: model)
-                    case .backup: BackupView(model: model)
-                    case .settings: SettingsView(model: model)
-                    case .details: DriveDetailsView(model: model) { utility = .devices }
-                    }
+                DriveDetailsView(model: model) {
+                    showingDetails = false
+                    tab = .devices
                 }
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { utility = nil }.accessibilityIdentifier("closeDriveTool")
+                        Button("Done") { showingDetails = false }.accessibilityIdentifier("closeDriveTool")
                     }
                 }
             }
             .deviceApprovalConfirmationDialog(model: model, enabled: model.isUtilitySheetPresented)
         }
-        .onAppear { if model.shareDialogRequestId > 0 { tab = .shared } }
+        .onChange(of: tab) { _, selected in
+            if selected != .drive { recent = false }
+        }
+        .onAppear { if model.shareDialogRequestId > 0 { tab = .shares } }
         .onDisappear { model.isUtilitySheetPresented = false }
         .onChange(of: model.webRoute != nil) { _, hasRoute in
-            if hasRoute { utility = nil }
+            if hasRoute { showingDetails = false }
         }
         .onChange(of: model.pendingContentLink != nil) { _, hasLink in
-            if hasLink { utility = nil }
+            if hasLink { showingDetails = false }
         }
         .onChange(of: model.shareDialogRequestId) { _, _ in
-            utility = nil
-            tab = .shared
+            showingDetails = false
+            tab = .shares
         }
     }
 }

@@ -198,6 +198,14 @@ async fn api_setup_qr_widget_and_file_crud_round_trip() {
         .expect("created json");
     assert_eq!(created["state"]["ui"]["setup_complete"], json!(true));
     assert_eq!(created["state"]["error"], json!(""));
+    let navigation = created["state"]["ui"]["navigation"].as_array().unwrap();
+    assert_eq!(
+        navigation
+            .iter()
+            .map(|page| page["title"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["My Drive", "Devices", "Shares", "Backups", "Settings"]
+    );
 
     // Keep the test offline and deterministic by clearing default public endpoints.
     let _ = client

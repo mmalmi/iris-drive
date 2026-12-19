@@ -1,6 +1,6 @@
 using System;
 using System.Diagnostics;
-using System.Globalization;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -91,7 +91,7 @@ public partial class MainWindow : Window
                 await CheckUpdatesAsync(manual: false);
             }
         };
-        SelectPage("Drive");
+        SelectPage("drive");
         RenderLoading();
         RenderUpdateState();
 #if DEBUG
@@ -173,7 +173,7 @@ public partial class MainWindow : Window
                 {
                     await service.AcceptShareInviteAsync(argument);
                     await RefreshAsync();
-                    SelectPage("Shares");
+                    SelectPage("shares");
                 }
                 return;
             }
@@ -297,9 +297,7 @@ public partial class MainWindow : Window
         DriveTitle.Text = "My Drive";
         DriveMessage.Text = "Turning sync on";
         StatusPill.Text = "Sync on";
-        FilesValue.Text = "0";
-        StorageValue.Text = "0 B";
-        DevicesValue.Text = "0/0";
+        PageSummary.Text = "";
         NoticeText.Text = "";
         AuthValue.Text = "-";
     }
@@ -373,9 +371,7 @@ public partial class MainWindow : Window
         DriveTitle.Text = status.DriveName;
         DriveMessage.Text = shellStatus;
         StatusPill.Text = pillStatus;
-        FilesValue.Text = status.FileCount.ToString(CultureInfo.InvariantCulture);
-        StorageValue.Text = FormatBytes(status.VisibleFileBytes);
-        DevicesValue.Text = $"{status.OnlineDeviceCount}/{status.AuthorizedDeviceCount}";
+        RenderNavigation(status);
         NoticeText.Text = notice ?? (syncRunning ? "" : OfflineDaemonNotice(NoticeText.Text));
 
         CopySnapshotButton.IsEnabled = !string.IsNullOrWhiteSpace(status.SnapshotUrl);
@@ -426,9 +422,7 @@ public partial class MainWindow : Window
         DriveTitle.Text = "My Drive";
         DriveMessage.Text = "Unavailable";
         StatusPill.Text = "Paused";
-        FilesValue.Text = "0";
-        StorageValue.Text = "0 B";
-        DevicesValue.Text = "0/0";
+        PageSummary.Text = "";
         NoticeText.Text = message;
         AuthValue.Text = "-";
         CopySnapshotButton.IsEnabled = false;
@@ -1423,24 +1417,64 @@ public partial class MainWindow : Window
         }
     }
 
+    private string selectedPage = "drive";
+    private IReadOnlyList<DriveDestination> navigation = Array.Empty<DriveDestination>();
+
+    private void RenderNavigation(IrisDriveStatusData status)
+    {
+        if (navigation.SequenceEqual(status.Navigation)) return;
+        navigation = status.Navigation;
+        NavigationItems.Children.Clear();
+        foreach (var item in navigation)
+        {
+            var icon = item.Id switch
+            {
+                "drive" => "\uE8B7",
+                "devices" => "\uE772",
+                "shares" => "\uE716",
+                "backups" => "\uE753",
+                "settings" => "\uE713",
+                _ => throw new InvalidOperationException("Unknown Drive page"),
+            };
+            var label = new StackPanel { Orientation = WpfOrientation.Horizontal };
+            label.Children.Add(new TextBlock {
+                Text = icon, Style = (Style)FindResource("IconGlyph"), Margin = new Thickness(0, 0, 8, 0)
+            });
+            label.Children.Add(new TextBlock { Text = item.Title });
+            if (item.Badge > 0)
+            {
+                label.Children.Add(new Border {
+                    Background = (WpfBrush)FindResource("IrisAccentBrush"),
+                    CornerRadius = new CornerRadius(10), Margin = new Thickness(8, 0, 0, 0),
+                    Padding = new Thickness(5, 0, 5, 0),
+                    Child = new TextBlock { Text = item.Badge.ToString(), Foreground = WpfBrushes.White }
+                });
+            }
+            var button = new WpfButton { Tag = item.Id, Style = (Style)FindResource("NavButton"), Content = label };
+            AutomationProperties.SetName(button, item.Title);
+            AutomationProperties.SetHelpText(button, item.Summary);
+            button.Click += Nav_Click;
+            NavigationItems.Children.Add(button);
+        }
+        SelectPage(selectedPage);
+    }
+
     private void SelectPage(string page)
     {
-        DrivePage.Visibility = page == "Drive" ? Visibility.Visible : Visibility.Collapsed;
-        DevicesPage.Visibility = page == "Devices" ? Visibility.Visible : Visibility.Collapsed;
-        SharesPage.Visibility = page == "Shares" ? Visibility.Visible : Visibility.Collapsed;
-        BackupsPage.Visibility = page == "Backups" ? Visibility.Visible : Visibility.Collapsed;
-        NetworkPage.Visibility = page == "Network" ? Visibility.Visible : Visibility.Collapsed;
-        SettingsPage.Visibility = page == "Settings" ? Visibility.Visible : Visibility.Collapsed;
+        selectedPage = page;
+        var item = navigation.FirstOrDefault(entry => entry.Id == page);
+        DriveHeader.Visibility = page == "drive" ? Visibility.Visible : Visibility.Collapsed;
+        PageHeading.Visibility = page == "drive" ? Visibility.Collapsed : Visibility.Visible;
+        PageHeading.Text = item?.Title ?? "";
+        PageSummary.Text = item?.Summary ?? "";
+        PageSummary.Visibility = PageSummary.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        DrivePage.Visibility = page == "drive" ? Visibility.Visible : Visibility.Collapsed;
+        DevicesPage.Visibility = page == "devices" ? Visibility.Visible : Visibility.Collapsed;
+        SharesPage.Visibility = page == "shares" ? Visibility.Visible : Visibility.Collapsed;
+        BackupsPage.Visibility = page == "backups" ? Visibility.Visible : Visibility.Collapsed;
+        SettingsPage.Visibility = page == "settings" ? Visibility.Visible : Visibility.Collapsed;
 
-        foreach (var button in new[]
-        {
-            NavDriveButton,
-            NavDevicesButton,
-            NavSharesButton,
-            NavBackupsButton,
-            NavNetworkButton,
-            NavSettingsButton,
-        })
+        foreach (WpfButton button in NavigationItems.Children)
         {
             var selected = button.Tag as string == page;
             button.FontWeight = selected ? FontWeights.Bold : FontWeights.Normal;
@@ -1678,20 +1712,6 @@ public partial class MainWindow : Window
         return string.IsNullOrWhiteSpace(configured)
             ? IOPath.Combine(IOPath.GetTempPath(), "IrisDriveDownloads")
             : configured;
-    }
-
-    private static string FormatBytes(long bytes)
-    {
-        string[] units = { "B", "KB", "MB", "GB", "TB" };
-        double value = bytes;
-        var unit = 0;
-        while (value >= 1024 && unit < units.Length - 1)
-        {
-            value /= 1024;
-            unit += 1;
-        }
-
-        return unit == 0 ? $"{bytes} B" : $"{value:0.0} {units[unit]}";
     }
 
     private static bool ExternalDaemonMode =>
