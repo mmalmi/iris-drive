@@ -1,32 +1,32 @@
 {
   "schema": 1,
   "haps": {
-    "version": "0.1.27",
-    "commit": "4658bb84612eb008eef8569232afc9cf19394fdd",
-    "url": "https://upload.iris.to/npub1xdhnr9mrv47kkrn95k6cwecearydeh8e895990n3acntwvmgk2dsdeeycm/releases%2Fhaps/v0.1.27/assets/",
+    "version": "0.1.42",
+    "commit": "d559f6220eb13d3dc66933ad6dfc648a2398ceb8",
+    "url": "https://upload.iris.to/npub1xdhnr9mrv47kkrn95k6cwecearydeh8e895990n3acntwvmgk2dsdeeycm/releases%2Fhaps/v0.1.42/assets/",
     "fallbackUrls": [
-      "https://github.com/mmalmi/haps/releases/download/v0.1.27/"
+      "https://github.com/mmalmi/haps/releases/download/v0.1.42/"
     ],
     "assets": {
       "aarch64-apple-darwin": {
-        "name": "haps-v0.1.27-aarch64-apple-darwin.tar.gz",
-        "bytes": 41465580,
-        "sha256": "da1921a6874e53c16e29ec08eda4130d0b01333a3bb02643d9618310ff098791"
+        "name": "haps-v0.1.42-aarch64-apple-darwin.tar.gz",
+        "bytes": 40114663,
+        "sha256": "7b926d66bd2b8c1681c95486931a835403c1d5a8f842bd8e8c9a5175cff9cd4a"
       },
       "x86_64-apple-darwin": {
-        "name": "haps-v0.1.27-x86_64-apple-darwin.tar.gz",
-        "bytes": 43681181,
-        "sha256": "d99c54a0ddd910feed8e0aea309549322f6358fd7a1fe79109f1482f95083501"
+        "name": "haps-v0.1.42-x86_64-apple-darwin.tar.gz",
+        "bytes": 42369301,
+        "sha256": "b325a0ae25de6365aeb21007f923a388bd4c30e026cc9ed04f4afc346e8d4a73"
       },
       "aarch64-unknown-linux-gnu": {
-        "name": "haps-v0.1.27-aarch64-unknown-linux-gnu.tar.gz",
-        "bytes": 45641413,
-        "sha256": "c664d299143007800ce64eff1d145239749e78413b9b5a4ca2ab72fd2ae3bf67"
+        "name": "haps-v0.1.42-aarch64-unknown-linux-gnu.tar.gz",
+        "bytes": 44606069,
+        "sha256": "ee774d316826b0984111adbd1fd1942da02fade0dac21d96895be64c4dfb0b7b"
       },
       "x86_64-unknown-linux-gnu": {
-        "name": "haps-v0.1.27-x86_64-unknown-linux-gnu.tar.gz",
-        "bytes": 47297481,
-        "sha256": "481021c3bc3b360d25eea3256ef061a16908c8356aff8c3d3d46bb6c43f502d9"
+        "name": "haps-v0.1.42-x86_64-unknown-linux-gnu.tar.gz",
+        "bytes": 46131486,
+        "sha256": "dc46515b096cbfbee7fabeb93e0f8a6b83b741b4d4c83425055e5ef6366afd7d"
       }
     }
   },

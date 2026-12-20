@@ -210,6 +210,7 @@ test('publishing without the pinned tools stops before staging and names the ins
     '--tag', 'v9.9.9', '--publish', '--draft', '--asset-dir', join(root, 'dist'), '--stage-dir', join(root, 'stage')],
   { encoding: 'utf8', env: { ...process.env, IRIS_DRIVE_RELEASE_TOOLS_DIR: join(root, 'tools') } })
   assert.equal(result.status, 1)
-  assert.match(result.stderr, /Missing pinned haps 0\.1\.27 and htree 0\.4\.5; run: node scripts\/release-tools\.mjs install/)
+  const { haps, hashtree } = releaseToolsLock
+  assert.ok(result.stderr.includes(`Missing pinned haps ${haps.version} and htree ${hashtree.version}; run: ${installCommand}`))
   assert.ok(!existsSync(join(root, 'stage')))
 })
