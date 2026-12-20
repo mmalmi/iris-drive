@@ -107,21 +107,40 @@ public sealed class IrisDriveNativeCore : IDisposable
             TakeString(iris_drive_qr_matrix_json(text.Trim())));
     }
 
-    public static IrisDriveUpdateResult CheckUpdate(
-        string dataDirectory,
-        string currentVersion,
-        string mode = "app")
-    {
-        if (string.IsNullOrWhiteSpace(dataDirectory))
-        {
-            return IrisDriveUpdateResult.ErrorResult("profile is required");
-        }
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate void UpdateCallback(ulong token, IntPtr json);
 
-        return IrisDriveUpdateResult.FromJson(
-            TakeString(iris_drive_update_check_json(
-                dataDirectory,
-                currentVersion ?? "",
-                mode ?? "app")));
+    // Keep the unmanaged entry point rooted while a cancelled worker finishes.
+    private static readonly UpdateCallback ReceiveUpdate = OnUpdate;
+    private static volatile Action<ulong, IrisDriveUpdateResult>? updateReceiver;
+
+    private static void OnUpdate(ulong token, IntPtr json)
+    {
+        // The native string is borrowed only for this call.
+        var text = Marshal.PtrToStringUTF8(json);
+        IrisDriveUpdateResult result;
+        try
+        {
+            result = IrisDriveUpdateResult.FromJson(text ?? "");
+        }
+        catch (JsonException)
+        {
+            result = IrisDriveUpdateResult.ErrorResult("Couldn't read the update.");
+        }
+        updateReceiver?.Invoke(token, result);
+    }
+
+    public static ulong WatchUpdates(string dataDirectory, string currentVersion,
+        Action<ulong, IrisDriveUpdateResult> receive)
+    {
+        updateReceiver = receive;
+        return iris_drive_update_watch_start(dataDirectory, currentVersion, ReceiveUpdate);
+    }
+
+    public static void StopWatchingUpdates(ulong token)
+    {
+        updateReceiver = null;
+        iris_drive_update_watch_stop(token);
     }
 
     /// Run an update action in the core (view, resume, install, retry or a
@@ -210,10 +229,13 @@ public sealed class IrisDriveNativeCore : IDisposable
         [MarshalAs(UnmanagedType.LPUTF8Str)] string text);
 
     [DllImport("iris_drive_app_core", CallingConvention = CallingConvention.Cdecl)]
-    private static extern IntPtr iris_drive_update_check_json(
+    private static extern ulong iris_drive_update_watch_start(
         [MarshalAs(UnmanagedType.LPUTF8Str)] string dataDir,
         [MarshalAs(UnmanagedType.LPUTF8Str)] string currentVersion,
-        [MarshalAs(UnmanagedType.LPUTF8Str)] string mode);
+        UpdateCallback receive);
+
+    [DllImport("iris_drive_app_core", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void iris_drive_update_watch_stop(ulong token);
 
     [DllImport("iris_drive_app_core", CallingConvention = CallingConvention.Cdecl)]
     private static extern IntPtr iris_drive_desktop_update_json(

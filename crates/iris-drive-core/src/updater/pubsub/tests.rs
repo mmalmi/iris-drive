@@ -84,7 +84,7 @@ async fn shared_updater_routes_to_release_author_through_transit() {
     let event = release(&keys, 10, 0x53);
     publisher
         .publish(
-            VerifiedEvent::try_from(event).unwrap(),
+            VerifiedEvent::try_from(event.clone()).unwrap(),
             EventSource::local_index("release"),
         )
         .await
@@ -129,6 +129,18 @@ async fn shared_updater_routes_to_release_author_through_transit() {
     })
     .await
     .expect("transit peer links did not establish");
+    // The desktop listener must outlive a whole one-shot observation, receive
+    // a later announcement and release only its own subscription on stop.
+    let cache = UpdateEventCache::new(&reference).unwrap();
+    let (listener, mut heads) = super::super::watch::subscribe(&*provider, vec![cache])
+        .await
+        .unwrap();
+    let next_head = |heads: &[Option<Event>]| heads[0].as_ref().unwrap().id;
+    tokio::time::timeout(Duration::from_secs(8), heads.changed())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(next_head(&heads.borrow_and_update()), event.id);
     let resolver = PubsubRootResolver::new(provider, Duration::from_millis(500));
     let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
     let observed = loop {
@@ -143,6 +155,25 @@ async fn shared_updater_routes_to_release_author_through_transit() {
         .unwrap()
         .iter()
         .any(|p| p.connected && p.npub == publisher_endpoint.npub());
+    let _ = resolver.resolve(&reference.resolver_key()).await.unwrap();
+    assert!(
+        !heads.has_changed().unwrap(),
+        "duplicate release woke the UI"
+    );
+    let event = release(&keys, 20, 0x43);
+    publisher
+        .publish(
+            VerifiedEvent::try_from(event.clone()).unwrap(),
+            EventSource::local_index("release"),
+        )
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(8), heads.changed())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(next_head(&heads.borrow_and_update()), event.id);
+    listener.close().await.unwrap();
     drop(resolver);
     app_client.shutdown_shared().await;
     publisher.shutdown_shared().await;
@@ -205,6 +236,79 @@ async fn update_route_leases_preserve_peer_changes_and_release_capacity() {
     drop(fourth);
     client.shutdown_shared().await;
     endpoint.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn idle_update_watch_is_cancellable_before_any_peer_connects() {
+    let directory = tempfile::tempdir().unwrap();
+    let mesh = endpoint(Vec::new()).await;
+    let shared = Arc::new(
+        FipsPubsubClient::start(mesh.clone(), FipsPubsubClientOptions::default())
+            .await
+            .unwrap(),
+    );
+    let _routes = register(directory.path(), &shared);
+    let baseline = shared.active_subscription_count().unwrap();
+    let wait_for_count = |count| {
+        let client = shared.clone();
+        async move {
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while client.active_subscription_count().unwrap() != count {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .unwrap();
+        }
+    };
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let watch = super::super::watch_app_updates(
+        directory.path().to_owned(),
+        "0.1.0".into(),
+        move |result| {
+            let _ = tx.send(result);
+        },
+    )
+    .unwrap();
+    wait_for_count(baseline + 1).await;
+    drop(watch);
+    wait_for_count(baseline).await;
+    assert!(
+        tokio::time::timeout(Duration::from_secs(5), rx.recv())
+            .await
+            .unwrap()
+            .is_none()
+    );
+    shared.shutdown_shared().await;
+    mesh.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn shared_update_check_waits_for_a_connected_peer_at_startup() {
+    // A check can race app startup, before the shared client has any peers.
+    let directory = tempfile::tempdir().unwrap();
+    let mesh = endpoint(Vec::new()).await;
+    let shared = Arc::new(
+        FipsPubsubClient::start(mesh.clone(), FipsPubsubClientOptions::default())
+            .await
+            .unwrap(),
+    );
+    let _routes = register(directory.path(), &shared);
+    let provider = UpdatePubsub::connect(&ProductUpdateConfig {
+        config_dir: Some(directory.path().to_path_buf()),
+        ..Default::default()
+    })
+    .await
+    .unwrap();
+    assert!(provider.connections.owned_fips.is_none());
+    let error = provider
+        .wait_for_mesh_peer(Duration::ZERO)
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("no FIPS pubsub peer connected"));
+    drop(provider);
+    shared.shutdown_shared().await;
+    mesh.shutdown().await.unwrap();
 }
 
 #[tokio::test]
@@ -426,4 +530,32 @@ async fn update_reads_fill_the_running_store_without_retaining_a_closed_profile(
     drop(route);
     drop(primary);
     assert!(storage(Some(directory.path())).is_none());
+}
+
+#[test]
+fn standalone_update_watch_keeps_default_dialers_without_duplicate_discovery() {
+    let mut settings = FipsTransportSettings::default();
+    let options = standalone_options(&settings, true, false).unwrap();
+    let ws = options.websocket.unwrap();
+    assert_eq!(ws.seed_urls, settings.websocket_seed_urls);
+    assert_eq!(ws.max_connections, Some(1));
+    assert!(!options.enable_local_rendezvous);
+    assert!(!options.enable_lan_discovery);
+    assert!(!options.enable_webrtc);
+
+    // Explicit networks, including a local-only deployment, stay available.
+    assert!(
+        standalone_options(&settings, true, true)
+            .unwrap()
+            .enable_local_rendezvous
+    );
+    assert!(
+        standalone_options(&settings, false, false)
+            .unwrap()
+            .enable_local_rendezvous
+    );
+    settings.websocket_seed_urls.clear();
+    let local = standalone_options(&settings, true, false).unwrap();
+    assert!(local.websocket.is_none());
+    assert!(local.enable_local_rendezvous);
 }

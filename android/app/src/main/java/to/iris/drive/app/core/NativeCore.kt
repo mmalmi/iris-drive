@@ -26,7 +26,12 @@ internal object NativeCore {
     external fun exportCalendarJson(dataDir: String): String
     external fun generateRecoveryKeyJson(): String
     external fun recoveryPubkeyForPhraseJson(recoveryPhrase: String): String
-    external fun updateCheckJson(dataDir: String, currentVersion: String, mode: String): String
+    external fun updateWatchStart(
+        dataDir: String,
+        currentVersion: String,
+        receive: java.util.function.Consumer<String>,
+    ): Long
+    external fun updateWatchStop(token: Long)
     external fun updateDownloadJson(
         dataDir: String,
         currentVersion: String,

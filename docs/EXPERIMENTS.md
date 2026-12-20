@@ -4,6 +4,29 @@ Performance and integration experiments log. Omit identifying information
 (pubkeys, secrets, IPs, private hostnames, exact repo names, raw hashes)
 unless the user explicitly asks otherwise.
 
+## 2026-12-20 Live app update discovery
+
+On macOS, load the debug app library in a fresh process for each trial, use
+an empty profile and report 0.1.62 as installed. Time the first verified
+0.1.63 app archive from the public network. Keep the process idle for another
+30 seconds, sampling process CPU time, peak RSS and the change in received
+plus sent bytes with nettop. Run the single check, two live watches and the
+single check again. Repeat the watches after tuning. No trial installed files.
+
+| Standalone client | First result (s) | Idle CPU | Peak RSS (MiB) | Idle traffic (KiB) |
+| --- | --- | --- | --- | --- |
+| Single check | 10.60, 10.63 | 0%, 0% | 64, 64 | Sockets closed |
+| Live with full discovery | 2.31, 3.17 | 1.72%, 1.50% | 64, 65 | 367, 232 |
+| Live with one active seed and no extra local discovery | 7.55, 3.39 | 0.26%, 0.38% | 60, 60 | 82, 132 |
+
+Each profile saved one 541-byte announcement. No duplicate result reached
+the callback. Keeping both default dialers with one active connection and
+skipping duplicate local discovery reduced the standalone listener's idle
+cost. The live listener still uses bandwidth after the first result.
+The app reuses an existing in-process client when present. Explicit discovery
+settings and custom networks retain their routes. Network load varied, so
+these short runs measure the tradeoff and do not predict daily traffic.
+
 ## 2026-12-20 Idle CPU and cold launch on the 0.1.63 candidate
 
 The Android release check kept the app running after device approval and file

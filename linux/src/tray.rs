@@ -106,6 +106,7 @@ pub(crate) fn show_window(model: &AppRef, window: &adw::ApplicationWindow) {
             && window.surface().is_some()
     }) {
         model.retired.set(true);
+        stop_update_watch(model);
         shutdown_tray(model);
         build_ui(&model.application, true);
         return;

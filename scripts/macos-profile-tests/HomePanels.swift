@@ -35,7 +35,7 @@ func checkHomePanels() {
         window.contentView = host
         host.layoutSubtreeIfNeeded()
         _ = host.fittingSize
-        check(count == 2, "Expected Finder and More with gateway ready=\(ready), got \(count)")
+        check(count == 4, "Expected direct Finder, mirrored folders, web and Iris Apps buttons with gateway ready=\(ready), got \(count)")
     }
     print("Home actions passed with and without a ready gateway")
 }

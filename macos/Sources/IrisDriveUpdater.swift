@@ -1,7 +1,6 @@
 import AppKit
 import Foundation
 
-private let irisDriveDefaultUpdatePollInterval: TimeInterval = 6 * 60 * 60
 
 enum IrisDriveUpdaterXPCClient {
     static func register() {
@@ -111,64 +110,53 @@ extension AppDelegate {
         }
     }
 
-    func checkForUpdates(manual: Bool = true) {
-        if screenshotFixtureMode {
-            if manual {
-                IrisDriveStatus.shared.updateStatus = "Fixture mode"
-            }
-            return
-        }
+    func checkForUpdates() {
         let status = IrisDriveStatus.shared
-        guard !status.updateChecking, !status.updateInstalling else {
+        guard !screenshotFixtureMode, !status.updateInstalling else { return }
+        if status.updateChecking {
+            stopAutomaticUpdateChecks()
             return
         }
-        status.updateChecking = true
-        if manual {
-            status.updateStatus = "Checking for updates"
-        }
-        let dataDir = updateDataDir
-        let version = appVersion
-        DispatchQueue.global(qos: .utility).async {
-            let result = IrisDriveDesktopCore.updateCheck(
-                dataDir: dataDir,
-                currentVersion: version,
-                mode: "app"
-            )
-            DispatchQueue.main.async {
-                self.applyUpdateCheck(result)
-            }
-        }
+        // An explicit refresh asks peers to send their current heads again.
+        stopAutomaticUpdateChecks()
+        beginUpdateWatch()
     }
 
     func startAutomaticUpdateChecks() {
         let status = IrisDriveStatus.shared
-        guard !screenshotFixtureMode, status.autoCheckUpdates else {
-            stopAutomaticUpdateChecks()
-            return
-        }
-        if !startupUpdateCheckDone {
-            startupUpdateCheckDone = true
-            checkForUpdates(manual: false)
-        }
-        guard updatePollTimer == nil else {
-            return
-        }
-        updatePollTimer = Timer.scheduledTimer(
-            withTimeInterval: updatePollInterval,
-            repeats: true
-        ) { [weak self] _ in
-            guard let self else { return }
-            guard IrisDriveStatus.shared.autoCheckUpdates else {
-                self.stopAutomaticUpdateChecks()
+        guard !screenshotFixtureMode, status.autoCheckUpdates else { return }
+        status.updateChecking = false
+        if updateWatch == 0 { beginUpdateWatch() }
+    }
+
+    private func beginUpdateWatch() {
+        let status = IrisDriveStatus.shared
+        status.updateChecking = !status.autoCheckUpdates
+        status.updateStatus = "Listening for updates…"
+        updateWatch = IrisDriveDesktopCore.watchUpdates(
+            dataDir: updateDataDir, currentVersion: appVersion
+        ) { [weak self] token, result in
+            guard let self, self.updateWatch == token else { return }
+            if let error = result["error"] as? String, !error.isEmpty {
+                status.updateStatus = error
                 return
             }
-            self.checkForUpdates(manual: false)
+            if !status.autoCheckUpdates { self.stopAutomaticUpdateChecks() }
+            self.applyUpdateCheck(result)
+        }
+        if updateWatch == 0 {
+            status.updateChecking = false
+            status.updateStatus = "Couldn't start checking for updates."
         }
     }
 
     func stopAutomaticUpdateChecks() {
-        updatePollTimer?.invalidate()
-        updatePollTimer = nil
+        guard updateWatch != 0 else { return }
+        IrisDriveDesktopCore.stopWatchingUpdates(updateWatch)
+        updateWatch = 0
+        let status = IrisDriveStatus.shared
+        status.updateChecking = false
+        if !status.updateAvailable { status.updateStatus = "" }
     }
 
     func installUpdate() {
@@ -256,14 +244,6 @@ extension AppDelegate {
     func stopUpdateProgressPolling() {
         updateProgressTimer?.invalidate()
         updateProgressTimer = nil
-    }
-
-    private var updatePollInterval: TimeInterval {
-        let raw = ProcessInfo.processInfo.environment["IRIS_DRIVE_UPDATE_POLL_SECONDS"] ?? ""
-        if let seconds = TimeInterval(raw), seconds > 0 {
-            return seconds
-        }
-        return irisDriveDefaultUpdatePollInterval
     }
 
     private func applyUpdateCheck(_ result: [String: Any]) {

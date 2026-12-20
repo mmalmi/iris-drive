@@ -92,9 +92,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var lastAppliedStatusPayloadKey: String?
     private var lastPreparedFileProviderRuntimeKey: String?
     private var lastAppManagedDaemonStatusRefreshAt = Date.distantPast
-    var updatePollTimer: Timer?
+    var updateWatch: UInt64 = 0
     var updateProgressTimer: Timer?
-    var startupUpdateCheckDone = false
     var installingAppUpdate = false
     var updateQuitRequested = false
     let nativeCoreQueue = DispatchQueue(label: "to.iris.drive.macos.native-core", qos: .utility)
@@ -257,8 +256,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         statusRefreshTimer?.invalidate()
         statusRefreshTimer = nil
-        updatePollTimer?.invalidate()
-        updatePollTimer = nil
+        stopAutomaticUpdateChecks()
         stopUpdateProgressPolling()
         stopExternalDaemonStatusWatcher()
         if let windowObserver {

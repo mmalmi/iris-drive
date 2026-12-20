@@ -597,9 +597,8 @@ pub(crate) fn build_ui(app: &adw::Application, present: bool) {
             downloaded: update_preferences.downloaded,
             ..updater::UpdateState::default()
         }),
-        update_policy: RefCell::new(UpdateAutoCheckPolicy::new(Duration::from_secs(
-            update_poll_interval_secs(),
-        ))),
+        update_watch: RefCell::new(None),
+        update_generation: Cell::new(0),
         update_sender,
         update_receiver: RefCell::new(update_receiver),
         backup_check_sender,
@@ -824,7 +823,6 @@ pub(crate) fn build_ui(app: &adw::Application, present: bool) {
             if !model.closed_to_tray.get() && model.ui.main_view.is_visible() {
                 refresh_periodic(&model);
             }
-            check_updates_if_due(&model);
             glib::ControlFlow::Continue
         });
     }
@@ -874,7 +872,7 @@ pub(crate) fn build_ui(app: &adw::Application, present: bool) {
         let model = Rc::clone(&model);
         glib::idle_add_local_once(move || {
             refresh(&model);
-            check_updates_if_due(&model);
+            check_updates(&model, false);
             drain_pending_launch_inputs(&model);
         });
     }

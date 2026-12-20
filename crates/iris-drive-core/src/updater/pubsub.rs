@@ -8,7 +8,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use async_trait::async_trait;
 use fips_core::FipsEndpoint;
-use hashtree_fips_transport::{FipsPeerConfig, set_fips_peer_configs};
+use hashtree_fips_transport::{FipsEndpointOptions, FipsPeerConfig, set_fips_peer_configs};
 use nostr_pubsub::{NostrEventHandler, NostrEventSubscriber, NostrEventSubscription};
 use nostr_pubsub_fips::{FipsPubsubClient, FipsPubsubClientOptions, FipsPubsubPolicyOptions};
 use nostr_pubsub_relay::RelayEventBus;
@@ -104,11 +104,55 @@ pub(super) struct UpdatePubsub {
 struct UpdateConnections {
     owned_fips: Option<(Arc<FipsPubsubClient>, Arc<FipsEndpoint>)>,
     relay: Option<RelayEventBus>,
-    _route_lease: Option<UpdateRouteLease>,
+    route_lease: Option<UpdateRouteLease>,
+}
+
+fn standalone_options(
+    settings: &FipsTransportSettings,
+    watching: bool,
+    explicit_discovery: bool,
+) -> Result<FipsEndpointOptions> {
+    // The ephemeral update identity never listens on the user's sync ports.
+    let settings = &FipsTransportSettings {
+        websocket_bind_addr: None,
+        udp_bind_addr: Some("0.0.0.0:0".into()),
+        ..settings.clone()
+    };
+    let mut options = fips_endpoint_options(
+        Keys::generate().secret_key().to_bech32()?,
+        crate::fips_sync::IRIS_DRIVE_FIPS_DISCOVERY_SCOPE.into(),
+        Vec::new(),
+        &AppConfig::default(),
+        settings,
+    );
+    if let Some(ws) = &mut options.websocket
+        && watching
+        && !explicit_discovery
+        && settings.static_peer_hints.is_empty()
+        && settings.bootstrap_peer_hints.is_empty()
+        && ws.seed_urls == crate::fips_bootstrap::DEFAULT_FIPS_WEBSOCKET_SEED_URLS
+    {
+        // Keep both dialers for failover. Do not start a second local
+        // discovery service for a standalone release-only subscription.
+        ws.max_connections = Some(1);
+        options.enable_lan_discovery = false;
+        options.enable_local_rendezvous = false;
+        options.enable_webrtc = false;
+        options.share_local_candidates = false;
+    }
+    Ok(options)
 }
 
 impl UpdatePubsub {
     pub(super) async fn connect(config: &ProductUpdateConfig) -> Result<Arc<Self>> {
+        Self::open(config, false).await
+    }
+
+    pub(super) async fn watch(config: &ProductUpdateConfig) -> Result<Arc<Self>> {
+        Self::open(config, true).await
+    }
+
+    async fn open(config: &ProductUpdateConfig, watching: bool) -> Result<Arc<Self>> {
         let settings = FipsTransportSettings::from_env();
         let explicit_relays = std::env::var("IRIS_DRIVE_UPDATE_RELAYS")
             .ok()
@@ -134,7 +178,7 @@ impl UpdatePubsub {
                 connections: UpdateConnections {
                     owned_fips: None,
                     relay: Some(relay),
-                    _route_lease: None,
+                    route_lease: None,
                 },
             }));
         }
@@ -150,23 +194,21 @@ impl UpdatePubsub {
             let lease = routes.lease(publisher)?;
             (client, None, Some(lease))
         } else {
-            let settings = FipsTransportSettings {
-                // A check has its own ephemeral identity and must not claim the
-                // app's configured listening ports or change host networking.
-                websocket_bind_addr: None,
-                udp_bind_addr: Some("0.0.0.0:0".into()),
-                ..settings
-            };
-            let endpoint = Box::pin(bind_drive_fips_endpoint(fips_endpoint_options(
-                Keys::generate().secret_key().to_bech32()?,
-                crate::fips_sync::IRIS_DRIVE_FIPS_DISCOVERY_SCOPE.into(),
-                Vec::new(),
-                &AppConfig::default(),
-                &settings,
-            )))
-            .await
-            .context("starting update pubsub endpoint")?
-            .native_endpoint;
+            let explicit_discovery = [
+                "IRIS_DRIVE_FIPS_ENABLE_LAN_DISCOVERY",
+                "IRIS_DRIVE_FIPS_ENABLE_LOCAL_RENDEZVOUS",
+                "IRIS_DRIVE_FIPS_LOCAL_RENDEZVOUS_ADDR",
+                "IRIS_DRIVE_FIPS_ENABLE_WEBRTC",
+                "IRIS_FIPS_WEBSOCKET_BIND_ADDR",
+                "IRIS_FIPS_WEBSOCKET_SEED_URLS",
+            ]
+            .iter()
+            .any(|key| std::env::var_os(key).is_some());
+            let options = standalone_options(&settings, watching, explicit_discovery)?;
+            let endpoint = Box::pin(bind_drive_fips_endpoint(options))
+                .await
+                .context("starting update pubsub endpoint")?
+                .native_endpoint;
             let peers: Vec<_> = settings
                 .static_peer_hints
                 .iter()
@@ -209,21 +251,22 @@ impl UpdatePubsub {
             connections: UpdateConnections {
                 owned_fips,
                 relay: None,
-                _route_lease: route_lease,
+                route_lease,
             },
         }))
     }
 }
 
 impl UpdatePubsub {
-    /// A standalone check owns a cold endpoint that is still dialling seeds.
-    /// Start its observation window once a pubsub peer can answer; the app's
-    /// shared client is already on the mesh.
+    /// Automatic checks can start before the app's own sync connection is ready.
+    /// Reserve the whole observation window for peers that can actually answer.
     pub(super) async fn wait_for_mesh_peer(&self, timeout: Duration) -> Result<()> {
-        match &self.connections.owned_fips {
-            Some((client, _)) => wait_for_pubsub_peer(client, timeout).await,
-            None => Ok(()),
+        if let Some((client, _)) = &self.connections.owned_fips {
+            wait_for_pubsub_peer(client, timeout).await?;
+        } else if let Some(lease) = &self.connections.route_lease {
+            wait_for_pubsub_peer(lease.client()?.as_ref(), timeout).await?;
         }
+        Ok(())
     }
 }
 

@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use hashtree_core::Store;
 use hashtree_updater::{UpdateEventCache, UpdateRef};
 use nostr_sdk::{Event, JsonUtil};
+use sha2::{Digest, Sha256};
 
 use crate::atomic_file::atomic_write;
 use crate::paths::update_announcement_path_in;
@@ -138,12 +139,35 @@ impl UpdateAnnouncementExchange {
     }
 }
 
+// The daemon exchanges the tree root. Independent Haps heads (app and
+// CLI) must never replace it or overwrite each other's rollback watermarks.
+fn reference_path(config_dir: &Path, reference: &UpdateRef) -> std::path::PathBuf {
+    if !reference.is_haps() {
+        return update_announcement_path_in(config_dir);
+    }
+    let key = hex::encode(Sha256::digest(reference.resolver_key()));
+    config_dir.join(format!("update-announcement-{key}.json"))
+}
+
+pub(crate) fn persist_reference_cache(
+    config_dir: &Path,
+    reference: &UpdateRef,
+    cache: &UpdateEventCache,
+) -> Result<(), String> {
+    merge_update_event_cache(config_dir, &reference_path(config_dir, reference), cache)
+}
+
 pub(crate) fn load_update_event_cache(
     config_dir: &Path,
     reference: &UpdateRef,
 ) -> Result<UpdateEventCache, String> {
     let mut cache = UpdateEventCache::new(reference).map_err(|error| error.to_string())?;
-    let path = update_announcement_path_in(config_dir);
+    let mut path = reference_path(config_dir, reference);
+    if reference.is_haps() && !path.try_exists().map_err(|e| e.to_string())? {
+        // Previous versions stored either format at this location. The cache
+        // validates the exact publisher and reference before accepting it.
+        path = update_announcement_path_in(config_dir);
+    }
     let bytes = match std::fs::read(&path) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(cache),
@@ -161,6 +185,14 @@ pub(crate) fn persist_update_event_cache(
     config_dir: &Path,
     cache: &UpdateEventCache,
 ) -> Result<(), String> {
+    merge_update_event_cache(config_dir, &update_announcement_path_in(config_dir), cache)
+}
+
+fn merge_update_event_cache(
+    config_dir: &Path,
+    path: &Path,
+    cache: &UpdateEventCache,
+) -> Result<(), String> {
     if cache.latest().is_none() {
         return Ok(());
     }
@@ -168,9 +200,8 @@ pub(crate) fn persist_update_event_cache(
     // Hold the existing cross-process lock only for the local merge/write.
     let _guard = crate::config_lock::ConfigMutationLock::acquire_blocking(config_dir)
         .map_err(|error| error.to_string())?;
-    let path = update_announcement_path_in(config_dir);
     let mut merged = cache.clone();
-    match std::fs::read(&path) {
+    match std::fs::read(path) {
         Ok(bytes) => {
             let event = Event::from_json(bytes).map_err(|error| error.to_string())?;
             merged
@@ -183,6 +214,25 @@ pub(crate) fn persist_update_event_cache(
     let event = merged
         .latest()
         .expect("input cache contains a signed announcement");
-    atomic_write(&path, event.as_event().as_json().as_bytes())
+    atomic_write(path, event.as_event().as_json().as_bytes())
         .map_err(|error| format!("writing {}: {error}", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{UpdateRef, reference_path, update_announcement_path_in};
+    use crate::updater::{HAPS_APP_UPDATE_REF, HAPS_CLI_UPDATE_REF, HTREE_UPDATE_REF};
+
+    #[test]
+    fn update_announcement_watermarks_are_independent() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = |uri| reference_path(directory.path(), &UpdateRef::parse(uri).unwrap());
+        let tree = path(HTREE_UPDATE_REF);
+        let app = path(HAPS_APP_UPDATE_REF);
+        let cli = path(HAPS_CLI_UPDATE_REF);
+        assert_eq!(tree, update_announcement_path_in(directory.path()));
+        assert_ne!(app, tree);
+        assert_ne!(cli, tree);
+        assert_ne!(app, cli);
+    }
 }

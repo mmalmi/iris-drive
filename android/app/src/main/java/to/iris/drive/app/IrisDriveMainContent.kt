@@ -1158,9 +1158,10 @@ private fun SelfUpdateBanner(
             Text(state.status, color = Muted, style = MaterialTheme.typography.bodySmall)
         }
         Button(
-            enabled = !state.busy,
+            enabled = !state.downloading,
             onClick = {
                 when {
+                    state.checking -> actions.check()
                     state.downloaded -> actions.install()
                     state.available -> actions.download()
                     else -> actions.check()
@@ -1192,9 +1193,10 @@ private fun SelfUpdateCard(
             Text(state.status, color = Muted, style = MaterialTheme.typography.bodySmall)
         }
         Button(
-            enabled = !state.busy,
+            enabled = !state.downloading,
             onClick = {
                 when {
+                    state.checking -> actions.check()
                     state.downloaded -> actions.install()
                     state.available -> actions.download()
                     else -> actions.check()

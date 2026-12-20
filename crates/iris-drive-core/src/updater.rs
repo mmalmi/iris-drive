@@ -23,8 +23,10 @@ type PeerUpdateSelection = ProductUpdateSelection<PubsubRootResolver, UpdateStor
 type PeerUpdateUpdater = HashtreeUpdater<PubsubRootResolver, UpdateStore>;
 
 pub(crate) mod pubsub;
+mod watch;
 use crate::paths::config_path_in;
-use crate::update_announcement::{load_update_event_cache, persist_update_event_cache};
+use crate::update_announcement::{load_update_event_cache, persist_reference_cache};
+pub use watch::{AppUpdateWatch, watch_app_updates};
 
 pub const HAPS_APP_UPDATE_REF: &str =
     "haps://npub1xdhnr9mrv47kkrn95k6cwecearydeh8e895990n3acntwvmgk2dsdeeycm/iris-drive";
@@ -131,6 +133,16 @@ fn update_runtime() -> Result<tokio::runtime::Runtime> {
         .enable_all()
         .build()
         .context("failed to start update runtime")
+}
+
+/// Keep resolver keys and transport errors in diagnostics, out of native views.
+#[must_use]
+pub fn update_check_message(detail: &str) -> &'static str {
+    if detail.contains("Update check inconclusive") || detail.contains("timed out") {
+        "Couldn't reach the update service. Try again later."
+    } else {
+        "Couldn't verify the latest update. Try again later."
+    }
 }
 
 pub async fn check_product_update(
@@ -240,6 +252,12 @@ fn result_from_selection(
     product_result_from_selection(current_version, selection, SECURE_SOURCE_NAME, true, path)
 }
 
+fn inconclusive_observation(error: &hashtree_updater::UpdateError) -> bool {
+    matches!(error, hashtree_updater::UpdateError::Resolve(
+        hashtree_resolver::ResolverError::Network(reason)
+    ) if reason.contains("Update check inconclusive:"))
+}
+
 async fn secure_selection(
     current_version: &str,
     mode: ProductUpdateMode,
@@ -256,20 +274,36 @@ async fn secure_selection(
     };
     let updater = build_secure_updater(&config, &primary_ref, &fallback_ref).await?;
     let resolver = updater.resolver().clone();
-    let selection = if let Some(reference) = explicit_override.clone() {
-        select_product_update_unified(updater, reference, current_version, mode, &asset_policy())
+    let store = updater.tree().get_store();
+    let select = |updater| async {
+        if let Some(reference) = explicit_override.clone() {
+            select_product_update_unified(
+                updater,
+                reference,
+                current_version,
+                mode,
+                &asset_policy(),
+            )
             .await
-    } else {
-        select_product_update_with_fallback(
-            updater,
-            primary_ref.clone(),
-            fallback_ref.clone(),
-            current_version,
-            mode,
-            &asset_policy(),
-        )
-        .await
+        } else {
+            select_product_update_with_fallback(
+                updater,
+                primary_ref.clone(),
+                fallback_ref.clone(),
+                current_version,
+                mode,
+                &asset_policy(),
+            )
+            .await
+        }
     };
+    let mut selection = select(updater).await;
+    // A live route to a seed can predate the publisher route. Give a quiet
+    // mesh one more full observation on the same connection and watermark.
+    if selection.as_ref().is_err_and(inconclusive_observation) {
+        let tree = hashtree_core::HashTree::new(hashtree_core::HashTreeConfig::new(store).public());
+        selection = select(HashtreeUpdater::new(resolver.clone(), tree)).await;
+    }
     if let Some(directory) = config.config_dir.as_deref() {
         // Persist rollback watermark for the observed primary (or legacy) ref.
         let watermark_ref = if explicit_override.is_some() {
@@ -290,7 +324,8 @@ async fn secure_selection(
         if let Some(event) = resolver.latest_event(&watermark_ref.resolver_key()).await? {
             let mut cache = UpdateEventCache::new(watermark_ref)?;
             cache.ingest_event(event)?;
-            persist_update_event_cache(directory, &cache).map_err(anyhow::Error::msg)?;
+            persist_reference_cache(directory, watermark_ref, &cache)
+                .map_err(anyhow::Error::msg)?;
         }
     }
     selection.with_context(|| {
@@ -335,23 +370,7 @@ async fn build_secure_updater(
     provider
         .wait_for_mesh_peer(update_mesh_join_timeout())
         .await?;
-    let (primary, peers) = match pubsub::storage(config.config_dir.as_deref()) {
-        Some((store, route)) => (store, Some(route)),
-        None => (
-            std::sync::Arc::new(hashtree_core::MemoryStore::new())
-                as std::sync::Arc<dyn hashtree_core::Store>,
-            None,
-        ),
-    };
-    let store = build_update_store(
-        primary,
-        peers,
-        SecurePubsubBlossomConfig {
-            blossom_read_servers: blossom_read_servers(config),
-            manifest_timeout: Duration::from_secs(UPDATE_MANIFEST_TIMEOUT_SECS),
-            download_timeout: Duration::from_secs(UPDATE_DOWNLOAD_TIMEOUT_SECS),
-        },
-    )?;
+    let store = update_store(config)?;
     let updater = build_secure_pubsub_store_updater(
         provider,
         store,
@@ -367,6 +386,26 @@ async fn build_secure_updater(
         }
     }
     Ok(updater)
+}
+
+fn update_store(config: &ProductUpdateConfig) -> Result<std::sync::Arc<UpdateStore>> {
+    let (primary, peers) = match pubsub::storage(config.config_dir.as_deref()) {
+        Some((store, route)) => (store, Some(route)),
+        None => (
+            std::sync::Arc::new(hashtree_core::MemoryStore::new())
+                as std::sync::Arc<dyn hashtree_core::Store>,
+            None,
+        ),
+    };
+    Ok(build_update_store(
+        primary,
+        peers,
+        SecurePubsubBlossomConfig {
+            blossom_read_servers: blossom_read_servers(config),
+            manifest_timeout: Duration::from_secs(UPDATE_MANIFEST_TIMEOUT_SECS),
+            download_timeout: Duration::from_secs(UPDATE_DOWNLOAD_TIMEOUT_SECS),
+        },
+    )?)
 }
 
 fn blossom_read_servers(config: &ProductUpdateConfig) -> Vec<String> {
@@ -496,6 +535,33 @@ fn version_parts(value: &str) -> Vec<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_quiet_or_interrupted_observation_gets_a_second_window() {
+        use hashtree_resolver::ResolverError;
+        use hashtree_updater::UpdateError;
+        let quiet = "Update check inconclusive: no current peer observation for npub1example";
+        assert!(inconclusive_observation(&UpdateError::Resolve(
+            ResolverError::Network(quiet.into())
+        )));
+        assert!(!inconclusive_observation(&UpdateError::ReleaseNotFound(
+            "npub1example".into()
+        )));
+        assert!(!inconclusive_observation(&UpdateError::InvalidReference(
+            quiet.into()
+        )));
+        assert!(!inconclusive_observation(&UpdateError::Resolve(
+            ResolverError::Network("invalid signature".into())
+        )));
+        assert_eq!(
+            update_check_message(quiet),
+            "Couldn't reach the update service. Try again later."
+        );
+        assert_eq!(
+            update_check_message("invalid signature from npub1example"),
+            "Couldn't verify the latest update. Try again later."
+        );
+    }
 
     #[test]
     fn native_update_config_uses_the_running_profiles_embedded_hashtree() {

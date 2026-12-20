@@ -742,7 +742,7 @@ struct IrisDriveControlPanel: View {
                 .foregroundStyle(heroColor)
             Text(status.navigation.first(where: { $0.id == .drive })?.summary ?? "")
                 .foregroundStyle(.secondary)
-            HStack(spacing: 10) {
+            VStack(spacing: 6) {
                 DriveHomeActions(openingFinder: status.openingFinder,
                                  appsAvailable: status.localNhashResolverEnabled && status.sitesPortalURL != nil,
                                  openFinder: controller.showDriveFolder, openApps: controller.openSitesPortal,
@@ -1655,11 +1655,11 @@ struct IrisDriveControlPanel: View {
                         controller.checkForUpdates()
                     } label: {
                         Label(
-                            status.updateChecking ? "Checking for Updates" : "Check for Updates",
+                            status.updateChecking ? "Cancel Check" : "Check for Updates",
                             systemImage: "arrow.clockwise"
                         )
                     }
-                    .disabled(status.updateChecking || status.updateInstalling)
+                    .disabled(status.updateInstalling)
                     if !status.updateView.active {
                         Button {
                             controller.installUpdate()

@@ -1,14 +1,11 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
-use std::thread;
 
 use iris_drive_app_core::desktop_update::{
     ACTION_VIEW, DesktopUpdateView, UpdateRequest, desktop_update,
 };
-use iris_drive_core::updater::{
-    ProductUpdateMode, check_product_update_blocking, product_update_config_for_dir,
-};
+use iris_drive_core::updater::{AppUpdateWatch, ProductUpdateResult, watch_app_updates};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DownloadedUpdate {
@@ -102,7 +99,7 @@ pub struct ReleaseAsset {
 #[derive(Debug)]
 pub enum UpdateEvent {
     Checked {
-        manual: bool,
+        generation: u64,
         result: Result<UpdateCheck, String>,
     },
 }
@@ -114,37 +111,40 @@ pub struct UpdateCheck {
     pub newer: bool,
 }
 
-pub fn check(
-    current_version: String,
+pub fn watch(
     config_dir: PathBuf,
-    manual: bool,
+    generation: u64,
     sender: Sender<UpdateEvent>,
-    on_done: impl FnOnce() + Send + 'static,
-) {
-    thread::spawn(move || {
-        let result = check_blocking(&current_version, &config_dir);
-        let _ = sender.send(UpdateEvent::Checked { manual, result });
-        on_done();
-    });
+) -> Result<AppUpdateWatch, String> {
+    watch_app_updates(
+        config_dir,
+        env!("CARGO_PKG_VERSION").to_owned(),
+        move |result| {
+            if sender
+                .send(UpdateEvent::Checked {
+                    generation,
+                    result: result.map(update_check),
+                })
+                .is_ok()
+            {
+                crate::wake_update_event_drain();
+            }
+        },
+    )
+    .map_err(|_| "Couldn't start checking for updates.".to_owned())
 }
 
-fn check_blocking(current_version: &str, config_dir: &Path) -> Result<UpdateCheck, String> {
-    let result = check_product_update_blocking(
-        current_version,
-        ProductUpdateMode::App,
-        product_update_config_for_dir(config_dir),
-    )
-    .map_err(|error| format!("{error:#}"))?;
+fn update_check(result: ProductUpdateResult) -> UpdateCheck {
     let asset = (!result.asset.trim().is_empty()).then_some(ReleaseAsset {
         name: result.asset,
         source: result.source,
         verified: result.verified,
     });
-    Ok(UpdateCheck {
+    UpdateCheck {
         tag: result.tag,
         asset,
         newer: result.available,
-    })
+    }
 }
 
 pub fn load_preferences(path: &Path) -> UpdatePreferences {

@@ -539,7 +539,7 @@
                 <Button x:Name="CheckUpdatesButton" Click="CheckUpdates_Click" Margin="0,0,8,0">
                   <StackPanel Orientation="Horizontal">
                     <TextBlock Text="&#xE72C;" Style="{StaticResource IconGlyph}" Margin="0,0,7,0" />
-                    <TextBlock Text="Check Updates" />
+                    <TextBlock x:Name="CheckUpdatesText" Text="Check Updates" />
                   </StackPanel>
                 </Button>
                 <Button x:Name="InstallUpdateButton" Click="InstallUpdate_Click">

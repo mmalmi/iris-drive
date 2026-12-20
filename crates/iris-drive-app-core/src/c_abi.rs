@@ -224,6 +224,9 @@ pub extern "C" fn iris_drive_calendar_export_json(data_dir: *const c_char) -> *m
     json_string(&native_calendar_export_json(&c_string_lossy(data_dir)))
 }
 
+mod update_watch;
+pub use update_watch::{iris_drive_update_watch_start, iris_drive_update_watch_stop};
+
 #[unsafe(no_mangle)]
 pub extern "C" fn iris_drive_update_check_json(
     data_dir: *const c_char,
@@ -595,27 +598,6 @@ pub extern "system" fn Java_to_iris_drive_app_core_NativeCore_exportCalendarJson
 
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_to_iris_drive_app_core_NativeCore_updateCheckJson(
-    mut env: JNIEnv<'_>,
-    _class: JClass<'_>,
-    data_dir: JString<'_>,
-    current_version: JString<'_>,
-    mode: JString<'_>,
-) -> jstring {
-    let result = native_update_check(
-        &jni_string_lossy(&mut env, &data_dir),
-        &jni_string_lossy(&mut env, &current_version),
-        &jni_string_lossy(&mut env, &mode),
-    )
-    .unwrap_or_else(|error| NativeUpdateResult {
-        error,
-        ..NativeUpdateResult::default()
-    });
-    jni_json_string(env, &result)
-}
-
-#[cfg(target_os = "android")]
-#[unsafe(no_mangle)]
 pub extern "system" fn Java_to_iris_drive_app_core_NativeCore_updateDownloadJson(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
@@ -926,7 +908,9 @@ fn native_update_check(
     let config = product_update_config_for_dir(Path::new(data_dir));
     check_product_update_blocking(&current_version, mode, config)
         .map(NativeUpdateResult::from)
-        .map_err(|error| format!("{error:#}"))
+        .map_err(|error| {
+            iris_drive_core::updater::update_check_message(&format!("{error:#}")).to_owned()
+        })
 }
 
 fn native_update_download(
@@ -941,7 +925,9 @@ fn native_update_download(
     let download_dir = trimmed_nonempty(download_dir).map(Path::new);
     download_product_update_blocking(&current_version, mode, config, download_dir)
         .map(NativeUpdateResult::from)
-        .map_err(|error| format!("{error:#}"))
+        .map_err(|error| {
+            iris_drive_core::updater::update_check_message(&format!("{error:#}")).to_owned()
+        })
 }
 
 fn parse_update_mode(mode: &str) -> Result<ProductUpdateMode, String> {

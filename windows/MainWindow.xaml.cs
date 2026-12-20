@@ -29,7 +29,7 @@ public partial class MainWindow : Window
 {
     private readonly IrisDriveService service = new();
     private readonly DispatcherTimer refreshTimer;
-    private readonly DispatcherTimer updateTimer;
+    private ulong updateWatch;
     private FileSystemWatcher? statusWatcher;
     private Process? daemon;
     private IrisDriveStatusData? currentStatus;
@@ -83,14 +83,6 @@ public partial class MainWindow : Window
             refreshTimer.Stop();
             await RunPendingRefreshAsync();
         };
-        updateTimer = new DispatcherTimer { Interval = LoadUpdatePollInterval() };
-        updateTimer.Tick += async (_, _) =>
-        {
-            if (AutoCheckUpdatesCheckBox.IsChecked == true)
-            {
-                await CheckUpdatesAsync(manual: false);
-            }
-        };
         SelectPage("drive");
         RenderLoading();
         RenderUpdateState();
@@ -115,9 +107,8 @@ public partial class MainWindow : Window
         _ = PerformUpdateActionAsync("resume");
         if (AutoCheckUpdatesCheckBox.IsChecked == true)
         {
-            _ = CheckUpdatesAsync(manual: false);
+            StartUpdateWatch();
         }
-        updateTimer.Start();
     }
 
     internal void ApplyLaunchArguments(string[] launchArguments)
@@ -217,7 +208,7 @@ public partial class MainWindow : Window
         refreshTimer.Stop();
         statusWatcher?.Dispose();
         statusWatcher = null;
-        updateTimer.Stop();
+        StopUpdateWatch();
         updateProgressTimer?.Stop();
         trayIcon?.Dispose();
         StopDaemon();
@@ -1588,9 +1579,11 @@ public partial class MainWindow : Window
         }
 
         WriteAutoCheckUpdates(AutoCheckUpdatesCheckBox.IsChecked == true);
+        StopUpdateWatch();
+        RenderUpdateState();
         if (AutoCheckUpdatesCheckBox.IsChecked == true)
         {
-            _ = CheckUpdatesAsync(manual: false);
+            StartUpdateWatch();
         }
     }
 
@@ -1615,9 +1608,16 @@ public partial class MainWindow : Window
         }
     }
 
-    private async void CheckUpdates_Click(object sender, RoutedEventArgs e)
+    private void CheckUpdates_Click(object sender, RoutedEventArgs e)
     {
-        await CheckUpdatesAsync();
+        var cancel = updateChecking;
+        StopUpdateWatch();
+        if (cancel)
+        {
+            RenderUpdateState();
+            return;
+        }
+        StartUpdateWatch();
     }
 
     private async void InstallUpdate_Click(object sender, RoutedEventArgs e)
@@ -1696,14 +1696,6 @@ public partial class MainWindow : Window
     {
         using var key = Registry.CurrentUser.CreateSubKey(@"Software\Iris Drive");
         key?.SetValue("AutoInstallUpdates", enabled ? 1 : 0, RegistryValueKind.DWord);
-    }
-
-    private static TimeSpan LoadUpdatePollInterval()
-    {
-        var raw = Environment.GetEnvironmentVariable("IRIS_DRIVE_UPDATE_POLL_SECONDS");
-        return double.TryParse(raw, out var seconds) && seconds > 0
-            ? TimeSpan.FromSeconds(seconds)
-            : TimeSpan.FromHours(6);
     }
 
     private static string UpdateDownloadDirectory()

@@ -5,7 +5,7 @@ use std::process::{Child, Command, Stdio};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock, mpsc};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use adw::prelude::*;
 use gtk::{gio, glib};
@@ -14,8 +14,7 @@ use iris_drive_app_core::desktop_update::{
     desktop_update_restore_download,
 };
 use iris_drive_app_core::{
-    LinkInputClassification, NativeAppAction, NativeAppState, UiState, UpdateAutoCheckPolicy,
-    classify_link_input,
+    LinkInputClassification, NativeAppAction, NativeAppState, UiState, classify_link_input,
 };
 
 mod actions;
@@ -139,7 +138,8 @@ struct AppModel {
     tray_available: Cell<bool>,
     settings_refreshing: Cell<bool>,
     update: RefCell<updater::UpdateState>,
-    update_policy: RefCell<UpdateAutoCheckPolicy>,
+    update_watch: RefCell<Option<iris_drive_core::updater::AppUpdateWatch>>,
+    update_generation: Cell<u64>,
     update_sender: mpsc::Sender<updater::UpdateEvent>,
     update_receiver: RefCell<mpsc::Receiver<updater::UpdateEvent>>,
     backup_check_sender: mpsc::Sender<BackupCheckEvent>,
@@ -636,10 +636,17 @@ fn render_update_state(model: &AppRef) {
         append_update_actions(model, &model.ui.update_bar, &update);
     }
 
-    model
-        .ui
-        .update_check_button
-        .set_sensitive(!update.checking && !view.busy);
+    let button = &model.ui.update_check_button;
+    button.set_sensitive(!view.busy);
+    if let Some(content) = button.child().and_downcast::<adw::ButtonContent>() {
+        let label = if update.checking {
+            "Cancel Check"
+        } else {
+            "Check Updates"
+        };
+        content.set_label(label);
+        button.set_tooltip_text(Some(label));
+    }
     model.ui.update_download_button.set_visible(!view.active);
     model
         .ui
@@ -678,9 +685,11 @@ fn set_auto_check_updates(model: &AppRef, enabled: bool) {
         update.auto_check = enabled;
         save_update_preferences(&mut update);
     }
-    render_update_state(model);
+    stop_update_watch(model);
     if enabled {
-        check_updates_if_due(model);
+        check_updates(model, false);
+    } else {
+        render_update_state(model);
     }
 }
 
@@ -698,45 +707,40 @@ fn set_auto_download_updates(model: &AppRef, enabled: bool) {
     }
 }
 
-fn check_updates(model: &AppRef, manual: bool) {
-    let (sender, config_dir) = {
-        let mut update = model.update.borrow_mut();
-        if update.checking || update.view.busy {
-            return;
-        }
-        if manual {
-            model
-                .update_policy
-                .borrow_mut()
-                .note_manual_check_started(Instant::now());
-            update.status = "Checking for updates".to_string();
-        }
-        update.checking = true;
-        (model.update_sender.clone(), app_config_dir())
-    };
-    render_update_state(model);
-    updater::check(
-        env!("CARGO_PKG_VERSION").to_string(),
-        config_dir,
-        manual,
-        sender,
-        wake_update_event_drain,
-    );
+fn stop_update_watch(model: &AppRef) {
+    model.update_watch.borrow_mut().take();
+    model
+        .update_generation
+        .set(model.update_generation.get().wrapping_add(1));
+    let mut update = model.update.borrow_mut();
+    update.checking = false;
+    if !update.available {
+        update.status.clear();
+    }
 }
 
-fn check_updates_if_due(model: &AppRef) {
-    let due = {
-        let update = model.update.borrow();
-        let enabled = update.auto_check;
-        drop(update);
-        model
-            .update_policy
-            .borrow_mut()
-            .should_start_check(enabled, Instant::now())
-    };
-    if due {
-        check_updates(model, false);
+fn check_updates(model: &AppRef, manual: bool) {
+    if model.retired.get() || (!manual && !model.update.borrow().auto_check) {
+        return;
     }
+    let cancel = manual && model.update.borrow().checking;
+    stop_update_watch(model);
+    if !cancel {
+        let mut update = model.update.borrow_mut();
+        match updater::watch(
+            app_config_dir(),
+            model.update_generation.get(),
+            model.update_sender.clone(),
+        ) {
+            Ok(watch) => {
+                *model.update_watch.borrow_mut() = Some(watch);
+                update.checking = !update.auto_check;
+                update.status = "Listening for updates…".to_owned();
+            }
+            Err(error) => update.status = error,
+        }
+    }
+    render_update_state(model);
 }
 
 fn update_request() -> UpdateRequest {
@@ -838,10 +842,18 @@ fn drain_update_events(model: &AppRef) {
         let mut update = model.update.borrow_mut();
         for event in events {
             match event {
-                updater::UpdateEvent::Checked { manual, result } => {
-                    update.checking = false;
+                updater::UpdateEvent::Checked { generation, result } => {
+                    if generation != model.update_generation.get()
+                        || model.update_watch.borrow().is_none()
+                    {
+                        continue;
+                    }
                     match result {
                         Ok(check) => {
+                            update.checking = false;
+                            if !update.auto_check {
+                                model.update_watch.borrow_mut().take();
+                            }
                             update.available = check.newer;
                             update.version = check.tag.clone();
                             update.asset = if check.newer { check.asset } else { None };
@@ -859,19 +871,11 @@ fn drain_update_events(model: &AppRef) {
                                 } else {
                                     auto_download = update.should_auto_download();
                                 }
-                            } else if manual {
+                            } else {
                                 update.status = "Up to date".to_string();
-                            } else {
-                                update.status.clear();
                             }
                         }
-                        Err(error) => {
-                            if manual {
-                                update.status = error;
-                            } else {
-                                update.status.clear();
-                            }
-                        }
+                        Err(error) => update.status = error,
                     }
                 }
             }
@@ -928,14 +932,6 @@ fn update_stripe_text(version: &str, current: &str) -> String {
 
 fn update_preferences_path() -> PathBuf {
     app_config_dir().join("linux-update-preferences")
-}
-
-fn update_poll_interval_secs() -> u64 {
-    std::env::var("IRIS_DRIVE_UPDATE_POLL_SECONDS")
-        .ok()
-        .and_then(|raw| raw.parse::<u64>().ok())
-        .filter(|seconds| *seconds > 0)
-        .unwrap_or(6 * 60 * 60)
 }
 
 #[cfg(test)]

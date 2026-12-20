@@ -332,14 +332,17 @@ fn each_failed_step_says_what_went_wrong() {
             events: vec![],
             result: Err(StepError::new(
                 UpdateFailure::NotFound,
-                "Update check inconclusive: no current peer observation",
+                "Update check inconclusive: no current peer observation for npub1example/releases",
             )),
         }],
         quick_timeouts(),
     );
     not_found.flow.start(&not_found.request);
     let view = not_found.advance_to("Couldn't find a verified copy of the update.");
-    assert!(view.detail.contains("no current peer observation"));
+    assert_eq!(
+        view.detail,
+        "Couldn't reach the update service. Try again later."
+    );
     assert_eq!(view.secondary_label, "Download page");
 
     let damaged = Harness::new(

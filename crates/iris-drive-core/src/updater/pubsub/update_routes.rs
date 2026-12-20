@@ -88,6 +88,15 @@ pub(super) struct UpdateRouteLease {
     publisher: [u8; 32],
 }
 
+impl UpdateRouteLease {
+    pub(super) fn client(&self) -> Result<Arc<FipsPubsubClient>> {
+        self.routes
+            .client
+            .upgrade()
+            .context("update pubsub client is closed")
+    }
+}
+
 impl Drop for UpdateRouteLease {
     fn drop(&mut self) {
         let Ok(mut state) = self.routes.state.lock() else {

@@ -189,6 +189,10 @@ pub fn desktop_update_view(
                 version
             };
             view.title = failure_title(*failure, &failure_version);
+            if *failure == UpdateFailure::NotFound || view.detail.contains("npub1") {
+                iris_drive_core::updater::update_check_message(&snapshot.detail)
+                    .clone_into(&mut view.detail);
+            }
             set_primary(&mut view, ACTION_RETRY, "Retry");
             let (action, label) = fallback(*failure, platform, snapshot.download.is_some());
             view.secondary_action = action.to_string();

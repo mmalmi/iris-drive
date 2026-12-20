@@ -54,12 +54,15 @@ private func irisDriveRecoveryPubkeyForPhraseJson(_ recoveryPhrase: UnsafePointe
 @_silgen_name("iris_drive_link_for_cid_json")
 private func irisDriveLinkForCidJson(_ rootCid: UnsafePointer<CChar>) -> UnsafeMutablePointer<CChar>?
 
-@_silgen_name("iris_drive_update_check_json")
-private func irisDriveUpdateCheckJson(
+@_silgen_name("iris_drive_update_watch_start")
+private func irisDriveUpdateWatchStart(
     _ dataDir: UnsafePointer<CChar>,
     _ currentVersion: UnsafePointer<CChar>,
-    _ mode: UnsafePointer<CChar>
-) -> UnsafeMutablePointer<CChar>?
+    _ receive: @convention(c) (UInt64, UnsafePointer<CChar>?) -> Void
+) -> UInt64
+
+@_silgen_name("iris_drive_update_watch_stop")
+private func irisDriveUpdateWatchStop(_ token: UInt64)
 
 typealias IrisDriveMacosUpdateInstallerFn = @convention(c) (
     UnsafePointer<CChar>?,
@@ -244,20 +247,27 @@ final class IrisDriveDesktopCore {
         return payload
     }
 
-    static func updateCheck(dataDir: String, currentVersion: String, mode: String = "app") -> [String: Any] {
-        let json = dataDir.withCString { dataDirPointer in
-            currentVersion.withCString { versionPointer in
-                mode.withCString { modePointer in
-                    takeString(irisDriveUpdateCheckJson(dataDirPointer, versionPointer, modePointer))
-                }
+    @MainActor private static var updateReceiver: ((UInt64, [String: Any]) -> Void)?
+
+    static func watchUpdates(
+        dataDir: String,
+        currentVersion: String,
+        receive: @escaping (UInt64, [String: Any]) -> Void
+    ) -> UInt64 {
+        MainActor.assumeIsolated { updateReceiver = receive }
+        return irisDriveUpdateWatchStart(dataDir, currentVersion) { token, pointer in
+            guard let pointer else { return }
+            let data = Data(String(cString: pointer).utf8)
+            DispatchQueue.main.async {
+                let payload = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+                IrisDriveDesktopCore.updateReceiver?(token, payload ?? ["error": "Couldn't read the update."])
             }
         }
-        guard let data = json.data(using: .utf8),
-              let payload = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-        else {
-            return ["error": "native updater returned invalid JSON"]
-        }
-        return payload
+    }
+
+    static func stopWatchingUpdates(_ token: UInt64) {
+        MainActor.assumeIsolated { updateReceiver = nil }
+        irisDriveUpdateWatchStop(token)
     }
 
     /// Run an update action in the core (`view`, `resume`, `install`, `retry` or

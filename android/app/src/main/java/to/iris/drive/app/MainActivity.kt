@@ -329,6 +329,7 @@ class MainActivity : ComponentActivity() {
                         var shouldAutoStartSync = true
                         repeatOnLifecycle(Lifecycle.State.STARTED) {
                             startNativeStateObserver()
+                            selfUpdateManager.startAutomaticChecks()
                             try {
                                 if (shouldAutoStartSync) {
                                     shouldAutoStartSync = false
@@ -338,11 +339,11 @@ class MainActivity : ComponentActivity() {
                                 }
                                 awaitCancellation()
                             } finally {
+                                selfUpdateManager.stopAutomaticChecks()
                                 stopNativeStateObserver()
                             }
                         }
                     }
-                    selfUpdateManager.startAutomaticChecks()
                 }
             } finally {
                 if (!installed) {

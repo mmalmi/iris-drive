@@ -12,13 +12,10 @@ import androidx.core.content.FileProvider
 import java.io.File
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -49,6 +46,7 @@ data class SelfUpdateActions(
 )
 
 internal data class IrisDriveUpdateResult(
+    val verified: Boolean = false,
     val available: Boolean = false,
     val latestVersion: String = "",
     val tag: String = "",
@@ -76,9 +74,8 @@ class AndroidSelfUpdateManager(
     val state: StateFlow<AndroidSelfUpdateState> = stateFlow.asStateFlow()
 
     private val updateMutex = Mutex()
-    private var autoCheckJob: Job? = null
-    private var startupCheckDone = false
-    private var lastCheckStartedAtMs = 0L
+    private var watch = 0L
+    private var generation = 0L
     private var downloadedApk: File? = null
 
     fun setAutoCheckEnabled(enabled: Boolean) {
@@ -94,25 +91,54 @@ class AndroidSelfUpdateManager(
 
     fun startAutomaticChecks() {
         val snapshot = stateFlow.value
-        if (!snapshot.supported || !snapshot.autoCheckEnabled || autoCheckJob != null) return
-        autoCheckJob =
-            scope.launch(ioDispatcher) {
-                checkIfDue()
-                while (isActive) {
-                    delay(updatePollIntervalMs())
-                    checkIfDue()
-                }
-            }
+        if (!snapshot.supported || !snapshot.autoCheckEnabled) return
+        if (watch == 0L) startWatch() else stateFlow.update { it.copy(checking = false) }
     }
 
     fun stopAutomaticChecks() {
-        autoCheckJob?.cancel()
-        autoCheckJob = null
+        if (watch == 0L) return
+        generation++
+        NativeCore.updateWatchStop(watch)
+        watch = 0L
+        stateFlow.update {
+            it.copy(checking = false, status = if (it.available || it.downloading) it.status else "")
+        }
     }
 
-    fun check(manual: Boolean = true) {
-        if (!stateFlow.value.supported) return
-        scope.launch(ioDispatcher) { checkForUpdate(manual = manual) }
+    fun check() {
+        val snapshot = stateFlow.value
+        if (!snapshot.supported || snapshot.downloading) return
+        stopAutomaticChecks()
+        if (!snapshot.checking) startWatch()
+    }
+
+    private fun startWatch() {
+        val active = ++generation
+        watch = NativeCore.updateWatchStart(dataDir.absolutePath, BuildConfig.VERSION_NAME) { body ->
+            // The lifecycle scope serializes delivery with foreground changes.
+            scope.launch {
+                updateMutex.withLock {
+                    if (generation != active || watch == 0L) return@withLock
+                    val result = runCatching { parseUpdateResult(body) }.getOrNull()
+                    if (result == null || result.error.isNotBlank() || !result.verified) {
+                        val message = result?.error?.takeIf { it.isNotBlank() } ?: "Couldn't verify the update."
+                        stateFlow.update { it.copy(status = message) }
+                        return@withLock
+                    }
+                    if (!stateFlow.value.autoCheckEnabled) stopAutomaticChecks()
+                    val next = stateFlow.value.withAnnouncement(result)
+                    if (!next.downloaded) downloadedApk = null
+                    stateFlow.value = next
+                }
+            }
+        }
+        stateFlow.update {
+            when {
+                watch == 0L -> it.copy(checking = false, status = "Couldn't start checking for updates.")
+                it.available || it.downloading -> it
+                else -> it.copy(checking = !it.autoCheckEnabled, status = "Listening for updates…")
+            }
+        }
     }
 
     fun download() {
@@ -154,62 +180,6 @@ class AndroidSelfUpdateManager(
         stateFlow.update { it.copy(status = "Installer opened") }
     }
 
-    private suspend fun checkIfDue() {
-        val snapshot = stateFlow.value
-        if (snapshot.available || snapshot.downloaded || snapshot.busy) return
-        val now = System.currentTimeMillis()
-        val due =
-            if (!startupCheckDone) {
-                startupCheckDone = true
-                true
-            } else {
-                now - lastCheckStartedAtMs >= updatePollIntervalMs()
-            }
-        if (due) checkForUpdate(manual = false)
-    }
-
-    private suspend fun checkForUpdate(manual: Boolean) {
-        if (!stateFlow.value.supported) return
-        updateMutex.withLock {
-            if (stateFlow.value.busy) return
-            lastCheckStartedAtMs = System.currentTimeMillis()
-            if (manual) {
-                stateFlow.update { it.copy(checking = true, status = "Checking for updates") }
-            } else {
-                stateFlow.update { it.copy(checking = true) }
-            }
-            try {
-                val result = callUpdateCheck()
-                if (result.error.isNotBlank()) {
-                    throw IllegalStateException(result.error)
-                }
-                downloadedApk = null
-                stateFlow.update {
-                    it.copy(
-                        checking = false,
-                        available = result.available,
-                        version = result.versionLabel(),
-                        asset = result.asset,
-                        downloaded = false,
-                        status =
-                            when {
-                                result.available -> "Update ${result.versionLabel()} available"
-                                manual -> "Up to date"
-                                else -> ""
-                            },
-                    )
-                }
-            } catch (error: Exception) {
-                stateFlow.update {
-                    it.copy(
-                        checking = false,
-                        status = if (manual) error.message ?: "Update check failed" else it.status,
-                    )
-                }
-            }
-        }
-    }
-
     private suspend fun downloadAvailableUpdate() {
         if (!stateFlow.value.available || stateFlow.value.downloading) return
         updateMutex.withLock {
@@ -245,13 +215,6 @@ class AndroidSelfUpdateManager(
             }
         }
     }
-
-    private suspend fun callUpdateCheck(): IrisDriveUpdateResult =
-        withContext(ioDispatcher) {
-            parseUpdateResult(
-                NativeCore.updateCheckJson(dataDir.absolutePath, BuildConfig.VERSION_NAME, "app"),
-            )
-        }
 
     private suspend fun callUpdateDownload(): IrisDriveUpdateResult =
         withContext(ioDispatcher) {
@@ -343,6 +306,7 @@ class AndroidSelfUpdateManager(
 internal fun parseUpdateResult(body: String): IrisDriveUpdateResult {
     val json = JSONObject(body)
     return IrisDriveUpdateResult(
+        verified = json.optBoolean("verified"),
         available = json.optBoolean("available"),
         latestVersion = json.optString("latest_version"),
         tag = json.optString("tag"),
@@ -354,7 +318,7 @@ internal fun parseUpdateResult(body: String): IrisDriveUpdateResult {
 
 internal fun AndroidSelfUpdateState.buttonText(): String =
     when {
-        checking -> "Checking for updates"
+        checking -> "Cancel check"
         downloading -> "Downloading..."
         downloaded -> "Install update"
         available -> "Download update"
@@ -364,8 +328,15 @@ internal fun AndroidSelfUpdateState.buttonText(): String =
 private fun IrisDriveUpdateResult.versionLabel(): String =
     tag.ifBlank { latestVersion }
 
-private fun updatePollIntervalMs(): Long =
-    BuildConfig.UPDATE_POLL_SECONDS
-        .takeIf { it > 0L }
-        ?.let { it * 1_000L }
-        ?: (6 * 60 * 60 * 1_000L)
+internal fun AndroidSelfUpdateState.withAnnouncement(result: IrisDriveUpdateResult): AndroidSelfUpdateState {
+    val label = result.versionLabel()
+    if (downloaded && result.available && version == label && asset == result.asset) return this
+    return copy(
+        checking = false,
+        available = result.available,
+        version = label,
+        asset = result.asset,
+        downloaded = false,
+        status = if (result.available) "Update $label available" else "Up to date",
+    )
+}

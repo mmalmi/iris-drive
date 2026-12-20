@@ -14,60 +14,56 @@ public partial class MainWindow
 
     private bool UpdateInstalling => updateView.Busy;
 
-    private async Task CheckUpdatesAsync(bool manual = true)
+    private void StopUpdateWatch()
     {
-        if (updateChecking || UpdateInstalling)
+        if (updateWatch != 0)
+        {
+            IrisDriveNativeCore.StopWatchingUpdates(updateWatch);
+            updateWatch = 0;
+        }
+        updateChecking = false;
+        if (!updateAvailable)
+        {
+            updateStatus = "";
+        }
+    }
+
+    private void StartUpdateWatch()
+    {
+        if (updateWatch != 0)
         {
             return;
         }
-
-        var shouldInstall = false;
-        updateChecking = true;
-        if (manual)
-        {
-            updateStatus = "Checking for updates";
-        }
+        updateWatch = service.WatchUpdates((token, result) =>
+            Dispatcher.InvokeAsync(() => ApplyUpdate(token, result)));
+        updateChecking = updateWatch != 0 && AutoCheckUpdatesCheckBox.IsChecked != true;
+        updateStatus = updateWatch == 0 ? "Couldn't start checking for updates." : "Listening for updates…";
         RenderUpdateState();
+    }
 
-        try
+    private void ApplyUpdate(ulong token, IrisDriveUpdateResult result)
+    {
+        if (token != updateWatch)
         {
-            var result = await service.CheckUpdateAsync();
-            if (!string.IsNullOrWhiteSpace(result.Error))
-            {
-                throw new InvalidOperationException(result.Error);
-            }
-
-            latestUpdate = result;
-            updateAvailable = result.Available;
-            if (result.Available)
-            {
-                updateStatus = string.IsNullOrWhiteSpace(result.Asset)
-                    ? $"Update {result.Tag} found without a Windows asset"
-                    : $"Update {result.Tag} available";
-                shouldInstall =
-                    AutoInstallUpdatesCheckBox.IsChecked == true &&
-                    !string.IsNullOrWhiteSpace(result.Asset);
-            }
-            else
-            {
-                updateStatus = manual ? "Up to date" : "";
-            }
+            return;
         }
-        catch (Exception error)
+        if (!result.Verified || !string.IsNullOrWhiteSpace(result.Error))
         {
-            if (manual)
-            {
-                updateStatus = error.Message;
-            }
-        }
-        finally
-        {
-            updateChecking = false;
+            updateStatus = string.IsNullOrWhiteSpace(result.Error) ? "Couldn't verify the update." : result.Error;
             RenderUpdateState();
+            return;
         }
-        if (shouldInstall)
+        if (AutoCheckUpdatesCheckBox.IsChecked != true)
         {
-            await PerformUpdateActionAsync("install");
+            StopUpdateWatch();
+        }
+        latestUpdate = result;
+        updateAvailable = result.Available;
+        updateStatus = result.Available ? $"Update {result.Tag} available" : "Up to date";
+        RenderUpdateState();
+        if (AutoInstallUpdatesCheckBox.IsChecked == true && CanInstallUpdate)
+        {
+            _ = PerformUpdateActionAsync("install");
         }
     }
 
@@ -185,7 +181,8 @@ public partial class MainWindow
         InstallUpdateText.Text = active
             ? view.PrimaryLabel
             : "Install Update";
-        CheckUpdatesButton.IsEnabled = !updateChecking && !UpdateInstalling;
+        CheckUpdatesButton.IsEnabled = !UpdateInstalling;
+        CheckUpdatesText.Text = updateChecking ? "Cancel Check" : "Check Updates";
         InstallUpdateButton.IsEnabled = primaryEnabled;
         UpdateBannerInstallButton.IsEnabled = primaryEnabled;
         settingsUpdating = true;

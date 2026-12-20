@@ -1,12 +1,13 @@
+using System;
 using System.Threading.Tasks;
 
 namespace IrisDrive.WindowsShell;
 
 public sealed partial class IrisDriveService
 {
-    public Task<IrisDriveUpdateResult> CheckUpdateAsync()
+    public ulong WatchUpdates(Action<ulong, IrisDriveUpdateResult> receive)
     {
-        return Task.Run(() => IrisDriveNativeCore.CheckUpdate(DefaultConfigDirectory, AppVersion));
+        return IrisDriveNativeCore.WatchUpdates(DefaultConfigDirectory, AppVersion, receive);
     }
 
     /// Run an update action in the core (view, resume, install, retry or a
