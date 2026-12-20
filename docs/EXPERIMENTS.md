@@ -4,6 +4,30 @@ Performance and integration experiments log. Omit identifying information
 (pubkeys, secrets, IPs, private hostnames, exact repo names, raw hashes)
 unless the user explicitly asks otherwise.
 
+## 2026-12-20 Idle CPU and cold launch on the 0.1.63 candidate
+
+The Android release check kept the app running after device approval and file
+sync. Two measurements of the same process, each with a 90-second warmup and
+12 intervals over about 65 seconds, exceeded the 5% average CPU limit. The
+first averaged 8.56% and peaked at 10.99%. The repeat averaged 8.17% and
+peaked at 10.62%. Both used the same profile and network settings.
+
+A separate 22-second user-mode sample attributed 145 of 154 samples to Tokio
+workers. Peer counters showed traffic on two WebSocket connections and one
+local UDP connection. The sample excludes kernel time and does not identify
+which task or connection accounts for the excess. Keep normal peer discovery
+and sync active when comparing a fix.
+
+The Mac daemon averaged 11.44% in the full run and 7.50% when measured again
+without the concurrent simulator tests. Its limit was 10%. Both runs used
+the populated 48-file fixture and recorded zero configuration writes.
+
+On a physical iPhone, two cold Iris Apps launches missed the 30-second test
+deadline after navigation finished. With extra time for diagnosis, the page
+rendered in 36.05 seconds including the test's 10-second settling period.
+The cached lookup succeeded, but forced resolution exceeded its eight-second
+timeout. The longer run does not qualify as a pass.
+
 ## 2026-12-09 All-platform idle resource optimization and populated-drive perf gates
 
 Following the Windows Cloud Files fix, an all-platform idle audit found continuous background CPU, disk, and subprocess churn across the shared desktop daemon and every native desktop/mobile shell:
