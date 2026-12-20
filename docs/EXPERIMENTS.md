@@ -28,6 +28,34 @@ rendered in 36.05 seconds including the test's 10-second settling period.
 The cached lookup succeeded, but forced resolution exceeded its eight-second
 timeout. The longer run does not qualify as a pass.
 
+A same-device repeat before the mobile changes averaged 7.43% CPU and
+peaked at 11.11%. In a separate user-mode profile, Tokio and FIPS accounted
+for 18.6% and 16.8% of samples. The symbolized build had a byte-identical
+text section. With both seed dialers retained and one active default mobile
+WebSocket connection, the next gate averaged 6.79%. Keeping the sync queues
+on a single runtime worker brought the following run to 5.16%. The network
+and peer traffic varied between runs, so these differences are observations,
+not isolated estimates of the effect of each change.
+
+Compiling the FIPS packet path at optimization level 3 gave a 5.43% average
+and increased the Android library to 47,950,160 bytes. We dropped that change.
+With the original optimization profile and one default Tokio worker for the
+Android embedded host, the average was still 5.16%. Running the exchange on
+its existing dedicated thread brought the same approval and provider sync
+flow to 4.57% average CPU with a 6.01% peak. The library used 45,937,720 bytes.
+The local gateway and device sync were running.
+
+The iPhone now links the optimized Rust library for Release checks. The
+launcher also has a verified public read source on the default network.
+Two sequential relay filters and the peer index lookup share the interactive
+refresh budget. The physical phone rendered the launcher in 15.14 and 16.61
+seconds including the original settling period. The first run logged a
+worker panic despite successful page checks. After explicitly shutting down
+the sync endpoint and making the probe reject worker panics, the device
+passed in 18.77 seconds. The final dedicated-thread build passed in 18.73
+seconds. All six HTTP checks returned 200, including both
+forced and cached resolution. The overall 30-second limit was unchanged.
+
 ## 2026-12-09 All-platform idle resource optimization and populated-drive perf gates
 
 Following the Windows Cloud Files fix, an all-platform idle audit found continuous background CPU, disk, and subprocess churn across the shared desktop daemon and every native desktop/mobile shell:

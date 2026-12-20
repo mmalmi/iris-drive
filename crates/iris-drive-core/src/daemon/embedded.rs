@@ -307,6 +307,7 @@ fn public_catalog_read_relays(config: &AppConfig) -> BTreeMap<String, &'static s
         "appstore",
         "cashu-me",
         "iris-stack-site",
+        crate::gateway::IRIS_SITES_PORTAL_TREE,
         "wallet",
         "webvm-site",
     ]

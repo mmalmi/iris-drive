@@ -248,7 +248,10 @@ impl GatewayP2pConfig {
             webrtc_max_connections: if mobile { 2 } else { 4 },
             open_discovery_max_pending: if mobile { 2 } else { 4 },
             max_inbound_routed_pubsub_peers: if mobile { 4 } else { 8 },
-            request_timeout_ms: 10_000,
+            // The embedded relay queries the tree and index filters sequentially,
+            // then spends up to 4s reading peer indexes. Keep a mobile refresh
+            // inside 8s, including room for HTTP and signature verification.
+            request_timeout_ms: if mobile { 1_500 } else { 10_000 },
             fips_relays: None,
             websocket_seed_urls: None,
             local_rendezvous_addr: None,
@@ -462,6 +465,18 @@ mod tests {
         let android = GatewayP2pConfig::default_for_os("android");
         assert!(!android.enable_webrtc);
         assert!(!android.enable_lan_discovery);
+    }
+
+    #[test]
+    fn mobile_gateway_leaves_time_for_the_index_query_during_interactive_refresh() {
+        for os in ["ios", "android"] {
+            let config = GatewayP2pConfig::default_for_os(os);
+            assert!(2 * config.request_timeout_ms + 4_000 < 8_000);
+        }
+        assert_eq!(
+            GatewayP2pConfig::default_for_os("linux").request_timeout_ms,
+            10_000
+        );
     }
 
     #[test]

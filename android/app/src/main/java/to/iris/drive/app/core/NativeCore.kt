@@ -1,10 +1,14 @@
 package to.iris.drive.app.core
 
 import android.content.Context
+import android.system.Os
 import org.json.JSONObject
 
 internal object NativeCore {
     init {
+        // The embedded gateway otherwise starts one Tokio worker per CPU.
+        // Set the app process default before Rust starts, preserving overrides.
+        Os.setenv("TOKIO_WORKER_THREADS", "1", false)
         System.loadLibrary("iris_drive_app_core")
     }
 

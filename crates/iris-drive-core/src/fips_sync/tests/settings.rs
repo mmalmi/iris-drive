@@ -2,12 +2,46 @@ use super::*;
 
 use super::super::settings_runtime::{
     bounded_webrtc_max_connections, fips_endpoint_options, parse_bool_env_value,
-    parse_list_env_value, parse_static_peer_hints, parse_trusted_raters,
+    parse_list_env_value, parse_static_peer_hints, parse_trusted_raters, sync_websocket_config,
     target_allows_default_desktop_fips, target_allows_default_lan_discovery,
 };
 use fips_core::config::ConnectPolicy;
 
 mod connector_policy;
+
+#[test]
+fn mobile_sync_limits_active_default_seeds_but_keeps_all_dialers() {
+    let mut settings = FipsTransportSettings::default();
+    for os in ["ios", "android"] {
+        let config = sync_websocket_config(&settings, os).unwrap();
+        assert_eq!(config.seed_urls, settings.websocket_seed_urls);
+        assert_eq!(config.max_connections, Some(1));
+    }
+    assert_eq!(
+        sync_websocket_config(&settings, "linux")
+            .unwrap()
+            .max_connections,
+        None
+    );
+
+    settings.websocket_bind_addr = Some("127.0.0.1:8123".into());
+    assert_eq!(
+        sync_websocket_config(&settings, "android")
+            .unwrap()
+            .max_connections,
+        None
+    );
+    settings.websocket_bind_addr = None;
+    settings.websocket_seed_urls = vec!["wss://seed.example/fips".into()];
+    assert_eq!(
+        sync_websocket_config(&settings, "ios")
+            .unwrap()
+            .max_connections,
+        None
+    );
+    settings.websocket_seed_urls.clear();
+    assert!(sync_websocket_config(&settings, "ios").is_none());
+}
 
 #[test]
 fn discovery_scope_is_profile_scoped() {

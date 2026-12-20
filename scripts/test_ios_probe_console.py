@@ -46,6 +46,8 @@ elif args[:4] == ["devicectl", "device", "process", "launch"]:
     signal.signal(signal.SIGTERM, ended)
     (state / "probe-id").write_text(env["IRIS_DRIVE_DEBUG_PROBE_ID"])
     if "--console" in args:
+        if scenario == "worker-panic":
+            print("thread 'tokio-rt-worker' (17) panicked at src/runtime/time/entry.rs:539:9:", flush=True)
         if scenario == "replacement":
             (state / "replacement").touch()  # New process reuses the old PID.
             ended()
@@ -82,34 +84,42 @@ else:
 
 
 class IosProbeConsoleTests(unittest.TestCase):
-    def exercise(self, scenario):
+    def exercise(self, scenario, configuration="Release"):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         root = Path(temp.name)
         script = root / "scripts" / SMOKE.name
         script.parent.mkdir()
         shutil.copy2(SMOKE, script)
+        (script.parent / "lib").mkdir()
+        profile = Path("lib/ios-simulator-build-profile.sh")
+        shutil.copy2(SMOKE.parent / profile, script.parent / profile)
         binaries = root / "bin"
         binaries.mkdir()
         for name in ("cargo", "xcodegen", "xcodebuild", "uname", "mktemp", "xcrun"):
             path = binaries / name
-            if name == "xcrun":
+            if name == "cargo":
+                path.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$PROBE_TEST_STATE/cargo-args"\n')
+            elif name == "xcrun":
                 path.write_text("#!" + sys.executable + "\n" + textwrap.dedent(FAKE_XCRUN))
             elif name == "mktemp":
                 path.write_text('#!/bin/sh\nif [ "$1" = -t ]; then exec /usr/bin/mktemp "$TMPDIR/$2.XXXXXX"; fi\nexec /usr/bin/mktemp "$@"\n')
             else:
                 path.write_text("#!/bin/sh\n" + ("echo Darwin\n" if name == "uname" else "exit 0\n"))
             path.chmod(0o755)
-        (root / "ios/.build/DeviceIrisAppsDerivedData/Build/Products/Release-iphoneos/Iris Drive.app").mkdir(parents=True)
-        library = root / "aarch64-apple-ios/debug/libiris_drive_app_core.a"
+        (root / f"ios/.build/DeviceIrisAppsDerivedData/Build/Products/{configuration}-iphoneos/Iris Drive.app").mkdir(parents=True)
+        library = root / f"aarch64-apple-ios/{configuration.lower()}/libiris_drive_app_core.a"
         library.parent.mkdir(parents=True)
         library.touch()
         env = {**os.environ, "PATH": f"{binaries}:{os.environ['PATH']}", "CARGO_TARGET_DIR": str(root),
                "PROBE_TEST_STATE": str(root), "PROBE_TEST_SCENARIO": scenario, "TMPDIR": str(root),
-               "IRIS_DRIVE_IOS_DEVICE": "fixture", "IRIS_DRIVE_IOS_DEVICE_IRIS_APPS_BUILD_LOG": str(root / "build.log")}
+               "IRIS_DRIVE_IOS_XCODE_CONFIGURATION": configuration, "IRIS_DRIVE_IOS_DEVICE": "fixture", "IRIS_DRIVE_IOS_DEVICE_IRIS_APPS_BUILD_LOG": str(root / "build.log")}
         result = subprocess.run(["bash", str(script)], env=env, capture_output=True, text=True, timeout=15)
-        expected = {"screenshot-error": 1, "wrong-receipt": 1, "other-signal": 1, "interrupt": 143}.get(scenario, 0)
+        expected = {"worker-panic": 1, "screenshot-error": 1, "wrong-receipt": 1, "other-signal": 1, "interrupt": 143}.get(scenario, 0)
         self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+        cargo = (root / "cargo-args").read_text().splitlines()
+        self.assertIn("--locked", cargo)
+        self.assertEqual("--release" in cargo, configuration == "Release")
         self.assertFalse((root / "unexpected-device-command").exists())
         self.assertTrue((root / "ended").exists(), "owned probe was left running")
         if scenario in ("wrong-receipt", "other-signal"):
@@ -129,6 +139,9 @@ class IosProbeConsoleTests(unittest.TestCase):
         if scenario == "replacement":
             self.assertTrue((root / "replacement").exists())
 
+    def test_debug_probe_uses_debug_rust_library(self):
+        self.exercise("success", configuration="Debug")
+
     def test_closes_the_owned_console_after_collecting_evidence(self):
         self.exercise("success")
 
@@ -137,6 +150,9 @@ class IosProbeConsoleTests(unittest.TestCase):
 
     def test_recognizes_devicectl_reporting_forwarded_termination(self):
         self.exercise("forwarded-term")
+
+    def test_rejects_background_panic_even_with_valid_http_and_webview_results(self):
+        self.exercise("worker-panic")
 
     def test_rejects_unexpected_signal(self):
         self.exercise("other-signal")

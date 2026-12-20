@@ -22,8 +22,12 @@ CODE_SIGN_IDENTITY="${IRIS_DRIVE_IOS_CODE_SIGN_IDENTITY:-Apple Development}"
 ALLOW_SCREEN_OFF="${IRIS_DRIVE_IOS_ALLOW_SCREEN_OFF:-0}"
 TARGET_DIR="${CARGO_TARGET_DIR:-$(cargo metadata --format-version 1 --no-deps | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')}"
 RUST_IOS_TARGET="${IRIS_DRIVE_IOS_RUST_TARGET:-aarch64-apple-ios}"
-RUST_LIB_DIR="$TARGET_DIR/$RUST_IOS_TARGET/debug"
-RUST_STATIC_LIB="$RUST_LIB_DIR/libiris_drive_app_core.a"
+source "$ROOT/scripts/lib/ios-simulator-build-profile.sh"
+case "$RUST_IOS_TARGET" in
+  aarch64-apple-ios) RUST_IOS_ARCH=arm64 ;;
+  *) echo "FAIL: unsupported physical iOS target: $RUST_IOS_TARGET" >&2; exit 2 ;;
+esac
+iris_drive_ios_select_rust_profile
 BUILD_LOG="${IRIS_DRIVE_IOS_DEVICE_IRIS_APPS_BUILD_LOG:-/tmp/iris-drive-ios-device-iris-apps-build.log}"
 PROBE_TIMEOUT_MS="${IRIS_DRIVE_IOS_DEVICE_IRIS_APPS_PROBE_TIMEOUT_MS:-30000}"
 MAX_OPEN_MS="${IRIS_DRIVE_IOS_DEVICE_IRIS_APPS_MAX_OPEN_MS:-40000}"
@@ -154,11 +158,7 @@ PY
 DEVICE_UDID="$(select_device)"
 assert_device_awake_for_launch "$DEVICE_UDID"
 
-cargo build -p iris-drive-app-core --target "$RUST_IOS_TARGET"
-if [[ ! -f "$RUST_STATIC_LIB" ]]; then
-  echo "FAIL: static app-core library not found at $RUST_STATIC_LIB" >&2
-  exit 1
-fi
+iris_drive_ios_build_app_core
 
 if command -v xcodegen >/dev/null 2>&1; then
   (cd "$ROOT/ios" && xcodegen generate)
@@ -205,7 +205,7 @@ launch_probe_console() {
     --device "$DEVICE_UDID" \
     --console --json-output "$probe_launch_json" --timeout "$((PROBE_TIMEOUT_MS / 1000 + 120))" \
     --terminate-existing \
-    --environment-variables "{\"IRIS_DRIVE_UI_TEST_BASE_DIR\":\"__TMP__/$PROBE_BASE_DIR\",\"IRIS_DRIVE_DEBUG_ACTION\":\"probe-iris-apps\",\"IRIS_DRIVE_DEBUG_REFRESH_DELAY_MS\":\"$DEBUG_REFRESH_DELAY_MS\",\"IRIS_DRIVE_DEBUG_PROBE_TIMEOUT_MS\":\"$PROBE_TIMEOUT_MS\",\"IRIS_DRIVE_DEBUG_PROBE_ID\":\"$PROBE_ID\",\"IRIS_DRIVE_DEBUG_WEBVIEW_SETTLE_MS\":\"$WEBVIEW_SETTLE_MS\",\"IRIS_DRIVE_DEBUG_PROBE_HTTP\":\"$DEBUG_PROBE_HTTP\"}" \
+    --environment-variables "{\"RUST_BACKTRACE\":\"1\",\"IRIS_DRIVE_UI_TEST_BASE_DIR\":\"__TMP__/$PROBE_BASE_DIR\",\"IRIS_DRIVE_DEBUG_ACTION\":\"probe-iris-apps\",\"IRIS_DRIVE_DEBUG_REFRESH_DELAY_MS\":\"$DEBUG_REFRESH_DELAY_MS\",\"IRIS_DRIVE_DEBUG_PROBE_TIMEOUT_MS\":\"$PROBE_TIMEOUT_MS\",\"IRIS_DRIVE_DEBUG_PROBE_ID\":\"$PROBE_ID\",\"IRIS_DRIVE_DEBUG_WEBVIEW_SETTLE_MS\":\"$WEBVIEW_SETTLE_MS\",\"IRIS_DRIVE_DEBUG_PROBE_HTTP\":\"$DEBUG_PROBE_HTTP\"}" \
     "$BUNDLE_ID"
 }
 
@@ -248,6 +248,11 @@ if console_status and not forwarded_term:
 print(f"probe_pid={pid}")
 PYRECEIPT
   then
+    if (( status == 0 )); then status=1; fi
+  fi
+  # A Rust worker can panic while the UI still produces a valid result.
+  if grep -Eq "^thread '.*' (\([0-9]+\) )?panicked at " "$probe_dir/console.log"; then
+    echo "FAIL: Rust worker panicked during the device probe. See the private console log." >&2
     if (( status == 0 )); then status=1; fi
   fi
   if (( status == 0 )); then

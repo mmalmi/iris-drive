@@ -945,11 +945,12 @@ fn catalog_announcements_use_read_only_sources_for_exact_public_trees_and_defaul
     let settings = embedded_browser_settings(&config);
     let root_sources = settings["publicRootReadRelays"].as_object().unwrap();
     let owner = crate::gateway::IRIS_SITES_PORTAL_NPUB;
-    assert_eq!(root_sources.len(), 5);
+    assert_eq!(root_sources.len(), 6);
     for tree in [
         "appstore",
         "cashu-me",
         "iris-stack-site",
+        crate::gateway::IRIS_SITES_PORTAL_TREE,
         "wallet",
         "webvm-site",
     ] {

@@ -126,6 +126,25 @@ pub(super) fn target_allows_default_lan_discovery(target_os: &str) -> bool {
     target_os != "android"
 }
 
+pub(super) fn sync_websocket_config(
+    settings: &FipsTransportSettings,
+    target_os: &str,
+) -> Option<WebSocketConfig> {
+    (settings.websocket_bind_addr.is_some() || !settings.websocket_seed_urls.is_empty()).then(
+        || WebSocketConfig {
+            bind_addr: settings.websocket_bind_addr.clone(),
+            seed_urls: settings.websocket_seed_urls.clone(),
+            // Keep both seed dialers for failover, but maintain only one idle
+            // path on mobile. Listeners and custom networks own their limits.
+            max_connections: (!target_allows_default_desktop_fips(target_os)
+                && settings.websocket_bind_addr.is_none()
+                && settings.websocket_seed_urls == DEFAULT_FIPS_WEBSOCKET_SEED_URLS)
+                .then_some(1),
+            ..WebSocketConfig::default()
+        },
+    )
+}
+
 pub(crate) fn fips_endpoint_options(
     identity_nsec: String,
     discovery_scope: String,
@@ -143,13 +162,7 @@ pub(crate) fn fips_endpoint_options(
         },
         enable_udp: settings.enable_udp,
         enable_webrtc: settings.enable_webrtc,
-        websocket: (settings.websocket_bind_addr.is_some()
-            || !settings.websocket_seed_urls.is_empty())
-        .then(|| WebSocketConfig {
-            bind_addr: settings.websocket_bind_addr.clone(),
-            seed_urls: settings.websocket_seed_urls.clone(),
-            ..WebSocketConfig::default()
-        }),
+        websocket: sync_websocket_config(settings, std::env::consts::OS),
         enable_local_rendezvous: settings.enable_local_rendezvous,
         ethernet_interfaces: Vec::new(),
         enable_lan_discovery: settings.enable_lan_discovery,

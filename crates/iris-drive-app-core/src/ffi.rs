@@ -1842,8 +1842,9 @@ fn run_app_key_link_exchange(
 ) -> Result<(), String> {
     let config_dir = Path::new(data_dir);
     let _ = append_app_key_link_audit(config_dir, AppKeyLinkAuditEvent::new("exchange_started"));
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(2)
+    // This exchange owns a dedicated thread for its entire lifetime.
+    // Drive its socket, timers and queues here without a second scheduler.
+    let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .map_err(|error| format!("building app-key-link exchange runtime: {error}"))?;
@@ -1853,17 +1854,13 @@ fn run_app_key_link_exchange(
         wake,
         config_mutation,
     ));
+    let mut audit = AppKeyLinkAuditEvent::new("exchange_stopped");
+    audit.success = Some(result.is_ok());
     if let Err(error) = &result {
-        let mut audit = AppKeyLinkAuditEvent::new("exchange_stopped");
-        audit.success = Some(false);
         audit.error_class = Some("runtime_error".to_owned());
-        let _ = append_app_key_link_audit(config_dir, audit);
-        mobile_fips_status::write_native_fips_error(Path::new(data_dir), error);
-    } else {
-        let mut audit = AppKeyLinkAuditEvent::new("exchange_stopped");
-        audit.success = Some(true);
-        let _ = append_app_key_link_audit(config_dir, audit);
+        mobile_fips_status::write_native_fips_error(config_dir, error);
     }
+    let _ = append_app_key_link_audit(config_dir, audit);
     result
 }
 
@@ -2091,22 +2088,34 @@ async fn run_app_key_link_exchange_async(
     let sync = iris_drive_core::FipsBlockSync::start_for_drive(&device, local, &startup_config)
         .await
         .map_err(|error| format!("starting FIPS app-key-link exchange: {error}"))?;
-    // Keep the same endpoint alive for both futures, including a clean relay shutdown.
-    let exchange = run_connected_app_key_exchange(
-        config_dir,
-        account_state,
-        &relays,
-        &sync,
-        stop.clone(),
-        wake,
-        config_mutation,
-    );
-    tokio::pin!(exchange);
-    tokio::select! {
-        result = &mut exchange => return result,
-        result = mobile_fips_status::observe_presence(config_dir, &sync, &stop) => result?,
-    }
-    exchange.await
+    // Drop both borrowers before stopping the endpoint. Otherwise its timers
+    // and network workers can race destruction of the mobile Tokio runtime.
+    let result = {
+        let exchange = run_connected_app_key_exchange(
+            config_dir,
+            account_state,
+            &relays,
+            &sync,
+            stop.clone(),
+            wake,
+            config_mutation,
+        );
+        tokio::pin!(exchange);
+        tokio::select! {
+            result = &mut exchange => result,
+            result = mobile_fips_status::observe_presence(config_dir, &sync, &stop) => {
+                match result {
+                    Ok(()) => exchange.await,
+                    Err(error) => Err(error),
+                }
+            }
+        }
+    };
+    let shutdown = sync
+        .shutdown()
+        .await
+        .map_err(|error| format!("stopping FIPS app-key-link exchange: {error}"));
+    result.and(shutdown)
 }
 
 #[cfg(all(not(test), any(target_os = "ios", target_os = "android")))]
