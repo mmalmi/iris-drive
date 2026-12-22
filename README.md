@@ -6,10 +6,12 @@
 
 > Canonical repository: `htree://self/iris-drive` · package name: `iris-drive`
 
-Iris Drive is end-user file sync built on local `htree` storage and Nostr
-identity. It includes the `idrive` CLI/daemon, a shared Rust core, a UniFFI app
-core, and native shells for desktop and mobile platforms. Think Drive-style
-sync, but content-addressed, peer-aware, and free of DNS/SSL/CDN dependencies.
+Iris Drive is end-user file sync built on local `htree` storage
+([Hashtree specification](https://git.iris.to/#/npub1xdhnr9mrv47kkrn95k6cwecearydeh8e895990n3acntwvmgk2dsdeeycm/hashtree-spec))
+and Nostr identity. It includes the `idrive` CLI/daemon, a shared Rust core, a
+UniFFI app core, and native shells for desktop and mobile platforms. Think
+Drive-style sync, but content-addressed, peer-aware, and free of DNS/SSL/CDN
+dependencies.
 
 OS-visible drives are virtual provider surfaces only: FileProvider, FUSE,
 Windows Cloud Files/WinFsp, SAF, or the platform equivalent over htree/provider
@@ -329,6 +331,13 @@ matrix and current e2e target.
 
 ## Further Reading
 
+- [Hashtree specification](https://git.iris.to/#/npub1xdhnr9mrv47kkrn95k6cwecearydeh8e895990n3acntwvmgk2dsdeeycm/hashtree-spec)
+  ([GitHub](https://github.com/mmalmi/hashtree-spec)): content-addressed tree
+  format, encryption, references,
+  [causal multi-writer merge](https://git.iris.to/#/npub1xdhnr9mrv47kkrn95k6cwecearydeh8e895990n3acntwvmgk2dsdeeycm/hashtree-spec/specs/multi-writer-merge.md),
+  and the
+  [private sharing](https://git.iris.to/#/npub1xdhnr9mrv47kkrn95k6cwecearydeh8e895990n3acntwvmgk2dsdeeycm/hashtree-spec/specs/private-sharing.md)
+  draft
 - [Design](docs/DESIGN.md): architecture, phases, provider boundaries, and risks
 - [Platform GUI parity](docs/PARITY.md): native shell capability matrix and e2e
   targets
