@@ -2790,6 +2790,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "hashtree-merge"
+version = "0.2.83"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e052a06fc203f30e0ae6c3c8d883df4d6792433b21a6557d22c70a157769a2e1"
+
+[[package]]
 name = "hashtree-network"
 version = "0.4.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3506,6 +3512,7 @@ dependencies = [
  "hashtree-heed",
  "hashtree-index",
  "hashtree-lmdb",
+ "hashtree-merge",
  "hashtree-network",
  "hashtree-nostr",
  "hashtree-provider",

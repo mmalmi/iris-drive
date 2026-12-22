@@ -17,13 +17,7 @@ use serde::{Deserialize, Serialize};
 /// causality, even though only the full CID can be used to read blocks.
 #[must_use]
 pub fn root_cid_identity_matches(left: &str, right: &str) -> bool {
-    if left == right {
-        return true;
-    }
-    hashtree_core::Cid::parse(left)
-        .ok()
-        .zip(hashtree_core::Cid::parse(right).ok())
-        .is_some_and(|(left, right)| left.hash == right.hash)
+    hashtree_merge::cid_identity_matches(left, right)
 }
 
 /// An observation of an earlier publication cannot cover a later one that
@@ -34,11 +28,7 @@ pub(crate) fn root_reference_covers(
     candidate_sequence: u64,
     candidate_cid: &str,
 ) -> bool {
-    if sequence == 0 || candidate_sequence == 0 || sequence == candidate_sequence {
-        root_cid_identity_matches(cid, candidate_cid)
-    } else {
-        sequence > candidate_sequence
-    }
+    hashtree_merge::root_reference_covers(sequence, cid, candidate_sequence, candidate_cid)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

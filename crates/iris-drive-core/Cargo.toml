@@ -32,6 +32,7 @@ hashtree-fips-transport.workspace = true
 hashtree-fs.workspace = true
 hashtree-index.workspace = true
 hashtree-lmdb.workspace = true
+hashtree-merge.workspace = true
 hashtree-nostr.workspace = true
 hashtree-network.workspace = true
 hashtree-resolver.workspace = true

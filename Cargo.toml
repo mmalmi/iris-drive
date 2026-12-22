@@ -65,6 +65,7 @@ hashtree-fs = "=0.3.13"
 hashtree-fuse = { version = "=0.3.6", features = ["fuse"] }
 hashtree-index = "=0.3.10"
 hashtree-lmdb = "=0.3.12"
+hashtree-merge = "=0.2.83"
 hashtree-nostr = "=0.4.11"
 hashtree-network = "=0.4.9"
 hashtree-resolver = { version = "=0.3.8", features = ["nostr"] }
