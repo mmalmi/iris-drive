@@ -282,6 +282,8 @@ fn gateway_preserves_object_key_in_query_cookie_and_nhash() {
         EncryptionMode::LegacyChk,
         EncryptionMode::ChkV1,
         EncryptionMode::RndV1,
+        EncryptionMode::ChkDeflateV1,
+        EncryptionMode::RndDeflateV1,
     ] {
         let (bytes, key) = encrypt_object(b"shared file", mode).unwrap();
         let hash = sha256(&bytes);
@@ -310,7 +312,7 @@ fn gateway_preserves_object_key_in_query_cookie_and_nhash() {
             keyed
         );
     }
-    let invalid: Uri = format!("/?k=03{}", "00".repeat(32)).parse().unwrap();
+    let invalid: Uri = format!("/?k=05{}", "00".repeat(32)).parse().unwrap();
     assert!(cid_with_request_key(Cid::public([0; 32]), &invalid, &HeaderMap::new()).is_err());
 }
 

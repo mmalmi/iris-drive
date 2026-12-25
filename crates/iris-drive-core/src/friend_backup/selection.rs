@@ -104,10 +104,14 @@ async fn collect_with_limit(
         if bytes.len() > MAX_BLOB_BYTES || sha256(&bytes) != cid.hash {
             return Err(FriendBackupError::InvalidBlob(hex::encode(cid.hash)));
         }
-        let plaintext = decrypt_object(&bytes, &selection.keys[&cid.hash])
+        let key = selection.keys[&cid.hash];
+        let plaintext = decrypt_object(&bytes, &key)
             .map_err(|error| invalid(format!("selected backup cannot be decrypted: {error}")))?;
         match context {
             Context::Directory(scope) => {
+                if key.mode().is_compressed() {
+                    return Err(invalid("directory node must not use compressed encryption"));
+                }
                 let node = decode_tree_node(&plaintext)
                     .map_err(|error| invalid(format!("invalid backup directory: {error}")))?;
                 if !node.node_type.is_directory_like() {
@@ -125,8 +129,16 @@ async fn collect_with_limit(
                     }
                 }
             }
+            Context::Blob(size) if key.mode().is_compressed() => {
+                if size != plaintext.len() as u64 {
+                    return Err(invalid("compressed file leaf has the wrong size"));
+                }
+            }
             Context::Blob(size) if size == plaintext.len() as u64 => {}
             Context::Blob(size) | Context::File(size) => {
+                if key.mode().is_compressed() {
+                    return Err(invalid("file node must not use compressed encryption"));
+                }
                 if !is_tree_node(&plaintext) {
                     if size != plaintext.len() as u64 {
                         return Err(invalid("file leaf has the wrong size"));

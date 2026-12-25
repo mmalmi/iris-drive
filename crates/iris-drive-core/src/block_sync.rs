@@ -129,6 +129,10 @@ async fn load_live_node<S: Store>(
     read_leaf_blobs: bool,
 ) -> Result<Option<TreeNode>, HashTreeError> {
     let store = tree.get_store();
+    let is_compressed_leaf = cid.key.is_some_and(|key| key.mode().is_compressed());
+    if !read_leaf_blobs && is_compressed_leaf {
+        return Ok(None);
+    }
     if !read_leaf_blobs && let Some(size) = leaf_stored_size {
         let actual = store
             .blob_size(&cid.hash)
@@ -145,6 +149,9 @@ async fn load_live_node<S: Store>(
     else {
         return Ok(None);
     };
+    if is_compressed_leaf {
+        return Ok(None);
+    }
     if let WalkKind::FileChunk(size) = kind {
         // For links inside a file, Hashtree reads equal-length Blob children as
         // literal bytes, even if those bytes happen to encode another tree.
@@ -177,22 +184,29 @@ fn live_children<'a>(
         let leaf_stored_size = if link.link_type == LinkType::Blob {
             let mode = link.key.map(|key| key.mode());
             let overhead = match mode {
-                None => 0,
+                None => Some(0),
                 Some(EncryptionMode::LegacyChk | EncryptionMode::ChkV1) => {
-                    hashtree_core::crypto::encrypted_size_chk(0) as u64
+                    Some(hashtree_core::crypto::encrypted_size_chk(0) as u64)
                 }
-                Some(EncryptionMode::RndV1) => hashtree_core::crypto::encrypted_size(0) as u64,
+                Some(EncryptionMode::RndV1) => {
+                    Some(hashtree_core::crypto::encrypted_size(0) as u64)
+                }
+                // Compressed suites are always leaf blobs whose stored size depends on
+                // DEFLATE output; load_live_node skips decoding them directly by mode.
+                Some(EncryptionMode::ChkDeflateV1 | EncryptionMode::RndDeflateV1) => None,
             };
-            link.size.checked_add(overhead).filter(|stored| {
-                // Historical named manifests can be plaintext despite a legacy key.
-                let max_plaintext = if mode == Some(EncryptionMode::LegacyChk) {
-                    *stored
-                } else {
-                    link.size
-                };
-                matches!(child_kind, WalkKind::FileChunk(_))
-                    || max_plaintext < std::mem::size_of::<Hash>() as u64
-            })
+            overhead
+                .and_then(|overhead| link.size.checked_add(overhead))
+                .filter(|stored| {
+                    // Historical named manifests can be plaintext despite a legacy key.
+                    let max_plaintext = if mode == Some(EncryptionMode::LegacyChk) {
+                        *stored
+                    } else {
+                        link.size
+                    };
+                    matches!(child_kind, WalkKind::FileChunk(_))
+                        || max_plaintext < std::mem::size_of::<Hash>() as u64
+                })
         } else {
             None
         };
