@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.64 - 2026-12-26
+
+- Keep signed app update checks connected while Iris Drive is running on macOS, Windows, Linux and direct-install Android so new releases appear automatically, with retries and clearer error messages.
+- Open Mirrored folders, drive.iris.to and Iris Apps directly from shortcuts on the Mac My Drive home screen.
+- Improve multi-device folder merging across concurrent edits and add support for reading and backing up compressed encrypted files.
+
 ## 0.1.63 - 2026-12-20
 
 - Find My Drive, Devices, Shares, Backups and Settings in the same order on desktop, mobile and the web control panel.

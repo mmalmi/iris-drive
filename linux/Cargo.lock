@@ -2478,13 +2478,14 @@ dependencies = [
 
 [[package]]
 name = "hashtree-core"
-version = "0.3.8"
+version = "0.3.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "875bf048a8933983c360a0e959ba61adb4758dac919b384b6cf518d1d7b6d3c4"
+checksum = "cb26393abe175a36650322a48bb4d4d9a02299a6e341559b1573cbd05c8e879a"
 dependencies = [
  "aes-gcm 0.11.1",
  "async-trait",
  "bech32",
+ "flate2",
  "futures",
  "hex",
  "hkdf 0.13.0",
@@ -2607,9 +2608,9 @@ dependencies = [
 
 [[package]]
 name = "hashtree-index"
-version = "0.3.10"
+version = "0.3.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4a9479e8c206e85ce7948324764b4004021b9aced42ac5b471b7326373ceff7f"
+checksum = "2ba7c8e2d01f0f613526102e625f99a7602f60ed62211d89b1105d014b0b82a9"
 dependencies = [
  "async-trait",
  "futures",
@@ -2650,6 +2651,12 @@ dependencies = [
  "doxygen-rs",
  "libc",
 ]
+
+[[package]]
+name = "hashtree-merge"
+version = "0.2.83"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e052a06fc203f30e0ae6c3c8d883df4d6792433b21a6557d22c70a157769a2e1"
 
 [[package]]
 name = "hashtree-network"
@@ -2782,7 +2789,7 @@ dependencies = [
 
 [[package]]
 name = "hashtree-provider"
-version = "0.1.63"
+version = "0.1.64"
 dependencies = [
  "async-trait",
  "futures",
@@ -3153,7 +3160,7 @@ dependencies = [
 
 [[package]]
 name = "idrive"
-version = "0.1.63"
+version = "0.1.64"
 dependencies = [
  "anyhow",
  "clap",
@@ -3305,7 +3312,7 @@ checksum = "cf370abdafd54d13e54a620e8c3e1145f28e46cc9d704bc6d94414559df41763"
 
 [[package]]
 name = "iris-drive-app-core"
-version = "0.1.63"
+version = "0.1.64"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -3334,7 +3341,7 @@ dependencies = [
 
 [[package]]
 name = "iris-drive-core"
-version = "0.1.63"
+version = "0.1.64"
 dependencies = [
  "aes-gcm 0.10.3",
  "anyhow",
@@ -3353,6 +3360,7 @@ dependencies = [
  "hashtree-heed",
  "hashtree-index",
  "hashtree-lmdb",
+ "hashtree-merge",
  "hashtree-network",
  "hashtree-nostr",
  "hashtree-provider",
@@ -3391,7 +3399,7 @@ dependencies = [
 
 [[package]]
 name = "iris-drive-linux"
-version = "0.1.63"
+version = "0.1.64"
 dependencies = [
  "gio",
  "glib",
