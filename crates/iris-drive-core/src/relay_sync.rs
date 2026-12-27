@@ -89,6 +89,10 @@ pub enum RelayError {
     ShareAccess(#[from] crate::sharing::SharingError),
     #[error("app-key-link roster: {0}")]
     AppKeyLinkRoster(String),
+    /// Nothing was found, but too few relays answered to know that nothing is
+    /// there. The text is shown to people as it is.
+    #[error("Could not reach Drive to look for your files. Check your connection and try again.")]
+    Unreachable,
 }
 
 #[must_use]
@@ -197,6 +201,8 @@ pub use publish::{
     publish_nostr_identity_roster_ops, publish_pending_device_approval_receipt,
     publish_prebuilt_drive_root, publish_share_access_snapshot,
 };
+
+mod answered_fetch;
 
 #[path = "relay_sync/restore_candidates.rs"]
 mod restore_candidates;
@@ -969,6 +975,29 @@ pub async fn fetch_account_drive_roots(
     .await
 }
 
+/// Like [`fetch_account_drive_roots`], but finding no root at all fails with
+/// [`RelayError::Unreachable`] unless most relays answered that they have none.
+pub async fn fetch_confirmed_account_drive_roots(
+    client: &Client,
+    root_scope_id: &str,
+    authorized_app_keys: &[String],
+    timeout: Duration,
+) -> Result<Vec<Event>, RelayError> {
+    if authorized_app_keys.is_empty() {
+        return Ok(Vec::new());
+    }
+    let filter = drive_roots_filter(
+        root_scope_id,
+        &[crate::PRIMARY_DRIVE_ID, crate::private_trash::DRIVE_ID],
+        authorized_app_keys,
+    )?;
+    let answers = answered_fetch::fetch_answered_events(client, vec![filter], timeout).await;
+    if answers.events.is_empty() {
+        answers.ensure_most_answered()?;
+    }
+    Ok(latest_drive_roots(answers.events))
+}
+
 async fn fetch_drive_roots_for_ids(
     client: &Client,
     root_scope_id: &str,
@@ -979,12 +1008,22 @@ async fn fetch_drive_roots_for_ids(
     if authorized_app_keys.is_empty() {
         return Ok(Vec::new());
     }
+    let filter = drive_roots_filter(root_scope_id, drive_ids, authorized_app_keys)?;
+    let events = fetch_events(client, vec![filter], timeout).await?;
+    Ok(latest_drive_roots(events))
+}
+
+fn drive_roots_filter(
+    root_scope_id: &str,
+    drive_ids: &[&str],
+    authorized_app_keys: &[String],
+) -> Result<Filter, RelayError> {
     let mut authors = Vec::with_capacity(authorized_app_keys.len());
     for hex in authorized_app_keys {
         authors
             .push(PublicKey::from_hex(hex).map_err(|e| RelayError::InvalidPubkey(e.to_string()))?);
     }
-    let filter = Filter::new()
+    Ok(Filter::new()
         .authors(authors)
         .kind(nostr_sdk::Kind::from(KIND_DRIVE_ROOT))
         .custom_tags(
@@ -992,11 +1031,13 @@ async fn fetch_drive_roots_for_ids(
             drive_ids
                 .iter()
                 .map(|drive_id| drive_root_d_tag(root_scope_id, drive_id)),
-        );
-    let events = fetch_events(client, vec![filter], timeout).await?;
-    // Pick the latest root per author. Device roots carry a monotonic
-    // per-device sequence; use it before wall-clock timestamps so two publishes
-    // in the same second cannot make us fetch an older snapshot.
+        ))
+}
+
+/// Pick the latest root per author. Device roots carry a monotonic per-device
+/// sequence; use it before wall-clock timestamps so two publishes in the same
+/// second cannot make us fetch an older snapshot.
+fn latest_drive_roots(events: Vec<Event>) -> Vec<Event> {
     let mut latest_per_coordinate = std::collections::HashMap::<_, Event>::new();
     for ev in events {
         let Some(identifier) = ev.tags.identifier() else {
@@ -1011,7 +1052,7 @@ async fn fetch_drive_roots_for_ids(
             })
             .or_insert(ev);
     }
-    Ok(latest_per_coordinate.into_values().collect())
+    latest_per_coordinate.into_values().collect()
 }
 
 fn drive_root_event_is_newer(candidate: &Event, current: &Event) -> bool {
@@ -1051,6 +1092,8 @@ fn drive_root_preview_ms(preview: &crate::nostr_events::DriveRootEventPreview) -
     })
 }
 
+#[cfg(test)]
+mod answered_fetch_tests;
 #[cfg(test)]
 #[path = "relay_sync/app_key_approval_candidate_tests.rs"]
 mod app_key_approval_candidate_tests;

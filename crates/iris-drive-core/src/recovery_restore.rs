@@ -30,7 +30,9 @@ pub struct RecoveryPhraseRestore {
 
 /// Find the account `recovery_phrase` belongs to and join it.
 ///
-/// Returns `None` when the relays know no account for the phrase.
+/// Returns `None` when most relays answered and know no account for the phrase.
+/// Too few answers fail with [`relay_sync::RelayError::Unreachable`]: neither a
+/// missing account nor a Drive without files may be concluded from silence.
 pub async fn restore_from_recovery_phrase(
     config_dir: &Path,
     client: &Client,
@@ -66,7 +68,7 @@ pub async fn restore_from_recovery_phrase(
         .into_iter()
         .filter(|pubkey| pubkey != &profile.state.app_key_pubkey)
         .collect::<Vec<_>>();
-    let events = relay_sync::fetch_account_drive_roots(
+    let events = relay_sync::fetch_confirmed_account_drive_roots(
         client,
         &profile.state.root_scope_id(),
         &devices,

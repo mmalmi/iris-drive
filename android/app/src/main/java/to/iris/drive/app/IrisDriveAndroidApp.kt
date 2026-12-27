@@ -58,7 +58,7 @@ import to.iris.drive.app.core.RecoverySecretExport
 import to.iris.drive.app.update.AndroidSelfUpdateState
 import to.iris.drive.app.update.SelfUpdateActions
 
-private val ProviderRoot = "content://${BuildConfig.DOCUMENTS_PROVIDER_AUTHORITY}/document/root"
+internal val ProviderRoot = "content://${BuildConfig.DOCUMENTS_PROVIDER_AUTHORITY}/document/root"
 internal const val RecoveryPhraseWordCount = 12
 
 private val IrisLightBackground = Color(0xFFF7FAF8)
@@ -288,7 +288,6 @@ internal fun IrisDriveAndroidApp(
                         onSignerInteraction = onSignerInteraction,
                         onRestoreProfile = { secret ->
                             onRestoreProfile(secret, "")
-                            onAddRoot("My Drive", ProviderRoot)
                         },
                         onLogout = { confirmLogout = true },
                     )
@@ -303,7 +302,6 @@ internal fun IrisDriveAndroidApp(
                         onSignerInteraction = onSignerInteraction,
                         onRestoreProfile = { secret ->
                             onRestoreProfile(secret, "")
-                            onAddRoot("My Drive", ProviderRoot)
                         },
                         onStartJoinRequest = {
                             onStartJoinRequest("")
@@ -452,6 +450,9 @@ private fun AwaitingApprovalContent(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            if (state.error.isNotBlank()) {
+                Notice(state.error)
+            }
             when (route) {
                 SetupRoute.RestoreOptions -> {
                     SetupFormHeader(

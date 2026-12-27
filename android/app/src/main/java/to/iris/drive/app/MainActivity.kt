@@ -142,7 +142,14 @@ class MainActivity : ComponentActivity() {
                 onRestoreProfile = { secret, deviceLabel ->
                     dispatch(
                         NativeActions.restoreProfile(secret, resolveDeviceLabel(deviceLabel)),
-                        ::autoStartSyncIfNeeded,
+                        origin = "restore-profile",
+                        onState = ::autoStartSyncIfNeeded,
+                        onCompletion = { restored ->
+                            // Another action would wipe the reason why a restore failed.
+                            if (restored.error.isBlank()) {
+                                dispatch(NativeActions.addRoot("My Drive", ProviderRoot))
+                            }
+                        },
                     )
                 },
                 onStartJoinRequest = { deviceLabel ->

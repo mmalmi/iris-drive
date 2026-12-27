@@ -505,7 +505,7 @@ impl NativeAppRuntime {
 
     #[allow(clippy::too_many_lines)]
     fn dispatch(&mut self, action: NativeAppAction) {
-        self.state.error.clear();
+        let kept_error = self.clear_error_before(&action);
         let disk_mutation = if matches!(
             &action,
             NativeAppAction::ApproveDevice { .. }
@@ -696,6 +696,7 @@ impl NativeAppRuntime {
         drop(config_mutation_guard);
         drop(disk_mutation);
         self.reload_from_disk_preserving_error(provider_summary);
+        self.clear_error_after_setup(kept_error);
         self.reconcile_app_key_link_exchange(wake_app_key_link_exchange);
         self.start_browser_gateway_if_needed();
     }

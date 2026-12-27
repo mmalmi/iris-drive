@@ -154,7 +154,11 @@ All four are hashtree's concern, not iris-drive's. No iris-drive feature code ye
   Bare recovery phrase / `nsec` restore can create a fresh local
   IrisProfile with that secret as recovery authority; recovering an existing
   UUID requires roster ops, acceptance breadcrumbs, invites, or export data that
-  carry the UUID and verify against the recovery key. If relays return multiple
+  carry the UUID and verify against the recovery key. A phrase restore makes a
+  fresh IrisProfile only after most configured relays finished answering (EOSE)
+  without one. A refusal, timeout or lost connection is not an answer: the
+  restore then changes nothing, says Drive could not be reached and keeps the
+  entered words for another try. If relays return multiple
   verified UUID candidates for the same recovery/NIP-46 pubkey, core returns all
   candidates with roster metadata; UI may auto-pick only an unambiguous single
   candidate. Otherwise the user chooses, or keeps the fresh fallback profile.

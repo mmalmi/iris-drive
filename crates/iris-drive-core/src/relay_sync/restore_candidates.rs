@@ -3,7 +3,8 @@ use std::time::Duration;
 
 use nostr_sdk::{Client, Event, Filter, PublicKey};
 
-use super::{RelayError, fetch_events};
+use super::RelayError;
+use super::answered_fetch::fetch_answered_events;
 use crate::relay_filters::nostr_identity_roster_op_filter;
 use crate::{
     KIND_NOSTR_IDENTITY_ROSTER_OP, NostrIdentityId, SignedNostrIdentityRosterOp,
@@ -139,25 +140,29 @@ fn restore_candidates_for_ids(
 /// This is a two-step query: first find profile IDs through events that mention
 /// or are authored by the key, then fetch the full roster op log for each
 /// discovered profile ID and project the logs locally.
+///
+/// An empty list means that most relays answered and know no account. When too
+/// few answered to tell, this fails with [`RelayError::Unreachable`] instead.
 pub async fn fetch_nostr_identity_restore_candidates(
     client: &Client,
     recovery_pubkey_hex: &str,
     timeout: Duration,
 ) -> Result<Vec<NostrIdentityRestoreCandidate>, RelayError> {
-    let discovery_events = fetch_events(
+    let discovery = fetch_answered_events(
         client,
         nostr_identity_restore_candidate_filters(recovery_pubkey_hex)?,
         timeout,
     )
-    .await?;
+    .await;
     let candidate_ids = nostr_identity_candidate_ids_for_pubkey_from_events(
         recovery_pubkey_hex,
-        &discovery_events,
+        &discovery.events,
     )?;
     if candidate_ids.is_empty() {
+        discovery.ensure_most_answered()?;
         return Ok(Vec::new());
     }
-    let roster_events = fetch_events(
+    let rosters = fetch_answered_events(
         client,
         candidate_ids
             .into_iter()
@@ -165,21 +170,27 @@ pub async fn fetch_nostr_identity_restore_candidates(
             .collect::<Vec<_>>(),
         timeout,
     )
-    .await?;
-    let mut events = discovery_events;
-    events.extend(roster_events);
-    nostr_identity_restore_candidates_from_events(recovery_pubkey_hex, &events)
+    .await;
+    let mut events = discovery.events.clone();
+    events.extend_from_slice(&rosters.events);
+    let candidates = nostr_identity_restore_candidates_from_events(recovery_pubkey_hex, &events)?;
+    if candidates.is_empty() {
+        discovery.ensure_most_answered()?;
+        rosters.ensure_most_answered()?;
+    }
+    Ok(candidates)
 }
 
 /// Only discover profiles that the signer itself referenced in signed roster
 /// evidence. Another profile adding our key is insufficient for account selection.
+/// As above, an empty list is an answer and [`RelayError::Unreachable`] is not.
 pub async fn fetch_signer_restore_candidates(
     client: &Client,
     signer: PublicKey,
     timeout: Duration,
 ) -> Result<Vec<NostrIdentityRestoreCandidate>, RelayError> {
     let key = signer.to_hex();
-    let own = fetch_events(
+    let own = fetch_answered_events(
         client,
         vec![
             Filter::new()
@@ -188,14 +199,15 @@ pub async fn fetch_signer_restore_candidates(
         ],
         timeout,
     )
-    .await?;
-    let ids: BTreeSet<_> = nostr_identity_candidate_ids_for_pubkey_from_events(&key, &own)?
+    .await;
+    let ids: BTreeSet<_> = nostr_identity_candidate_ids_for_pubkey_from_events(&key, &own.events)?
         .into_iter()
         .collect();
     if ids.is_empty() {
+        own.ensure_most_answered()?;
         return Ok(Vec::new());
     }
-    let events = fetch_events(
+    let rosters = fetch_answered_events(
         client,
         ids.iter()
             .copied()
@@ -203,6 +215,11 @@ pub async fn fetch_signer_restore_candidates(
             .collect(),
         timeout,
     )
-    .await?;
-    Ok(restore_candidates_for_ids(&key, &events, ids, true))
+    .await;
+    let candidates = restore_candidates_for_ids(&key, &rosters.events, ids, true);
+    if candidates.is_empty() {
+        own.ensure_most_answered()?;
+        rosters.ensure_most_answered()?;
+    }
+    Ok(candidates)
 }

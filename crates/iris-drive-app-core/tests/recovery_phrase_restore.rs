@@ -2,19 +2,24 @@
 #[path = "../../iris-drive-cli/tests/support/mod.rs"]
 mod support;
 
-use iris_drive_app_core::{FfiApp, NativeAppAction, generate_recovery_key};
+use iris_drive_app_core::{FfiApp, NativeAppAction, NativeAppState, generate_recovery_key};
 use iris_drive_core::{
     AppConfig, Daemon, Drive, PRIMARY_DRIVE_ID, Profile, drive_root_key_recipient_pubkeys,
     nostr_events::parse_drive_root_event_for_device,
-    paths::{config_path_in, recovery_phrase_path_in},
+    paths::{config_path_in, key_path_in, recovery_phrase_path_in},
     primary_merged_view,
     recovery_acceptance::queued_facet_acceptances,
     recovery_phrase::{generate_recovery_phrase, recovery_phrase_to_keys},
     relay_sync,
 };
+use std::path::Path;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use support::{LocalBlossomServer, LocalNostrRelay, add_config_relay, configure_local_blossom};
 use tempfile::tempdir;
+
+const UNREACHABLE: &str =
+    "Could not reach Drive to look for your files. Check your connection and try again.";
 
 /// The only device with the files publishes them and is lost. A new install
 /// with just the recovery phrase finds the account and gets the files back.
@@ -182,6 +187,169 @@ async fn an_unknown_phrase_makes_a_new_account() {
     .unwrap();
     assert!(state.error.is_empty(), "{}", state.error);
     assert!(state.ui.setup_complete);
+}
+
+/// A loopback address where nothing listens: the server is down, or this
+/// device is offline.
+fn unreachable_relay() -> String {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    format!("ws://{}", listener.local_addr().unwrap())
+}
+
+fn use_relays(dir: &Path, relays: &[&str]) {
+    let path = config_path_in(dir);
+    let mut config = AppConfig::load_or_default(&path).unwrap();
+    config.relays = relays.iter().map(ToString::to_string).collect();
+    config.save(path).unwrap();
+}
+
+async fn dispatch(app: &Arc<FfiApp>, action: NativeAppAction) -> NativeAppState {
+    let app = app.clone();
+    tokio::task::spawn_blocking(move || app.dispatch(action))
+        .await
+        .unwrap()
+}
+
+async fn restore(app: &Arc<FfiApp>, phrase: &str) -> NativeAppState {
+    let action = NativeAppAction::RestoreProfile {
+        recovery_secret: phrase.to_owned(),
+        app_key_label: "Phone".into(),
+    };
+    dispatch(app, action).await
+}
+
+/// Nothing was made or saved, and the person is told to try again.
+fn assert_not_restored(state: &NativeAppState, dir: &Path) {
+    assert!(!state.ui.setup_complete, "a new Drive was made");
+    assert_eq!(state.error, UNREACHABLE);
+    let config = AppConfig::load_or_default(config_path_in(dir)).unwrap();
+    assert!(config.profile.is_none());
+    assert!(!key_path_in(dir).exists());
+    assert!(!recovery_phrase_path_in(dir).exists());
+}
+
+/// An account with this phrase, known to `relay` alone.
+async fn publish_account(relay: &LocalNostrRelay, phrase: &str) -> Profile {
+    let dir = tempdir().unwrap();
+    let mut laptop = Profile::create(dir.path(), Some("Laptop".into())).unwrap();
+    laptop.add_recovery_phrase(phrase).unwrap();
+    let client = relay_sync::connect(std::slice::from_ref(&relay.url))
+        .await
+        .unwrap();
+    relay_sync::publish_nostr_identity_roster_ops(&client, &laptop.state.profile_roster_ops)
+        .await
+        .unwrap();
+    relay_sync::shutdown_client(&client).await;
+    laptop
+}
+
+/// Offline, nobody can say whether the phrase has an account. Making a new one
+/// would show an empty Drive to a person whose files are safe. The same words
+/// work once a server answers.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn restoring_while_offline_makes_no_new_account() {
+    let phrase = generate_recovery_phrase().unwrap();
+    let dir = tempdir().unwrap();
+    use_relays(dir.path(), &[&unreachable_relay(), &unreachable_relay()]);
+    let app = FfiApp::new(dir.path().display().to_string(), "test".into());
+    assert_not_restored(&restore(&app, &phrase).await, dir.path());
+
+    let relay = LocalNostrRelay::spawn().await;
+    let laptop = publish_account(&relay, &phrase).await;
+    use_relays(dir.path(), &[&relay.url]);
+    let state = restore(&app, &phrase).await;
+    assert!(state.error.is_empty(), "{}", state.error);
+    assert!(state.ui.setup_complete);
+    let config = AppConfig::load_or_default(config_path_in(dir.path())).unwrap();
+    assert_eq!(config.profile.unwrap().profile_id, laptop.state.profile_id);
+}
+
+/// On a phone, signing in first asks another device for approval, and the app
+/// then refreshes itself every few seconds. The reason must stay on screen.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_waiting_phone_keeps_showing_why_the_restore_failed() {
+    let phrase = generate_recovery_phrase().unwrap();
+    let dir = tempdir().unwrap();
+    use_relays(dir.path(), &[&unreachable_relay()]);
+    let open = || FfiApp::new(dir.path().display().to_string(), "test".into());
+    let app = open();
+    let join = NativeAppAction::StartJoinRequest {
+        app_key_label: "Phone".into(),
+    };
+    let request = dispatch(&app, join).await.ui.profile.unwrap();
+    assert_ne!(request.app_key_link_request, "");
+
+    let mut states = vec![restore(&app, &phrase).await];
+    states.push(dispatch(&app, NativeAppAction::RefreshProfile).await);
+    states.push(dispatch(&app, NativeAppAction::Refresh).await);
+    for state in states {
+        assert_eq!(state.error, UNREACHABLE);
+        assert!(state.ui.awaiting_approval);
+        let profile = state.ui.profile.unwrap();
+        assert_eq!(profile.app_key_link_request, request.app_key_link_request);
+    }
+
+    // Once this device is set up another way, the reason no longer matters.
+    let relay = LocalNostrRelay::spawn().await;
+    publish_account(&relay, &phrase).await;
+    use_relays(dir.path(), &[&relay.url]);
+    let state = restore(&open(), &phrase).await;
+    assert!(state.ui.setup_complete, "{}", state.error);
+    let state = dispatch(&app, NativeAppAction::RefreshProfile).await;
+    assert!(state.ui.setup_complete);
+    assert_eq!(state.error, "");
+}
+
+/// A server that takes the question and never answers has not said no.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_server_that_never_answers_makes_no_new_account() {
+    let relay = LocalNostrRelay::spawn().await;
+    let silent = relay.pause_relay_queries();
+    let dir = tempdir().unwrap();
+    use_relays(dir.path(), &[&relay.url]);
+    let app = FfiApp::new(dir.path().display().to_string(), "test".into());
+    let state = restore(&app, &generate_recovery_phrase().unwrap()).await;
+    assert_not_restored(&state, dir.path());
+    drop(silent);
+}
+
+/// One empty answer out of three says too little; two of three are enough, so
+/// one server that is down keeps nobody out.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn most_servers_must_know_nothing_before_a_new_account() {
+    let phrase = generate_recovery_phrase().unwrap();
+    let first = LocalNostrRelay::spawn().await;
+    let second = LocalNostrRelay::spawn().await;
+    let dir = tempdir().unwrap();
+    let app = FfiApp::new(dir.path().display().to_string(), "test".into());
+    use_relays(
+        dir.path(),
+        &[&first.url, &unreachable_relay(), &unreachable_relay()],
+    );
+    assert_not_restored(&restore(&app, &phrase).await, dir.path());
+
+    use_relays(dir.path(), &[&first.url, &second.url, &unreachable_relay()]);
+    let state = restore(&app, &phrase).await;
+    assert!(state.error.is_empty(), "{}", state.error);
+    assert!(state.ui.setup_complete);
+}
+
+/// One server that knows the account is enough, whatever the others do.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn one_server_that_knows_the_account_is_enough() {
+    let phrase = generate_recovery_phrase().unwrap();
+    let relay = LocalNostrRelay::spawn().await;
+    let laptop = publish_account(&relay, &phrase).await;
+    // The laptop is the account's only device and never published any files, so
+    // most servers must confirm that there are none.
+    let empty = LocalNostrRelay::spawn().await;
+    let dir = tempdir().unwrap();
+    use_relays(dir.path(), &[&unreachable_relay(), &relay.url, &empty.url]);
+    let app = FfiApp::new(dir.path().display().to_string(), "test".into());
+    let state = restore(&app, &phrase).await;
+    assert!(state.error.is_empty(), "{}", state.error);
+    let config = AppConfig::load_or_default(config_path_in(dir.path())).unwrap();
+    assert_eq!(config.profile.unwrap().profile_id, laptop.state.profile_id);
 }
 
 /// Adding a phrase the app just showed signs the acceptance the web's phrase

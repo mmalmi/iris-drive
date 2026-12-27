@@ -575,6 +575,7 @@ private struct RestoreRecoveryPhraseSetupView: View {
                     .accessibilityIdentifier(index == recoveryPhraseWordCount - 1 ? "restoreRecoveryPhraseSubmit" : "restoreRecoveryPhraseNext")
                 }
             }
+            SetupErrorSection(message: model.setupErrorMessage)
         }
         .navigationTitle("Recovery phrase")
         .toolbar(.visible, for: .navigationBar)

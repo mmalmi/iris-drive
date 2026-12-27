@@ -4,8 +4,9 @@
 //! install. Each device's latest root is opened through the wrap it made for
 //! the phrase, so the files come back even when no other device is left. The
 //! phrase key lives only in memory during the restore; it is never saved.
-//! When the relays know no account for the phrase, the restore makes a new
-//! account with the phrase, as before.
+//! When most relays answer that they know no account for the phrase, the
+//! restore makes a new account with it. When too few answer, it changes nothing
+//! and asks the person to try again: their files may well be there.
 
 use super::{FfiApp, ProviderSummaryMode, label_option};
 use crate::{NativeAppAction, NativeAppState};
@@ -15,7 +16,7 @@ use iris_drive_core::recovery_restore::{
 };
 use iris_drive_core::{
     AppConfig, config_lock::ConfigMutationLock, paths::config_path_in, paths::key_path_in,
-    recovery_phrase::validate_recovery_phrase, relay_sync,
+    recovery_phrase::validate_recovery_phrase, relay_sync, relay_sync::RelayError,
 };
 use std::path::Path;
 use std::time::Duration;
@@ -67,7 +68,10 @@ impl FfiApp {
             }),
             Err(error) => self.with_runtime(|r| {
                 r.state_revision = r.state_revision.wrapping_add(1);
-                r.state.error = format!("restoring from recovery phrase: {error:#}");
+                r.state.error = match error.downcast_ref::<RelayError>() {
+                    Some(unreachable @ RelayError::Unreachable) => unreachable.to_string(),
+                    _ => format!("restoring from recovery phrase: {error:#}"),
+                };
                 r.state()
             }),
         }
@@ -113,7 +117,7 @@ impl FfiApp {
 }
 
 /// Join the account the phrase belongs to and save it. Returns the roots to
-/// download, or `None` when the relays know no account for the phrase.
+/// download, or `None` when most relays answer that they know no account for it.
 fn restore_existing_profile(dir: &Path, phrase: &str, label: &str) -> Result<Option<Vec<String>>> {
     let config = AppConfig::load_or_default(config_path_in(dir))?;
     ensure!(
