@@ -8,7 +8,7 @@
 //! restore makes a new account with it. When too few answer, it changes nothing
 //! and asks the person to try again: their files may well be there.
 
-use super::{FfiApp, ProviderSummaryMode, label_option};
+use super::{FfiApp, NativeAppRuntime, ProviderSummaryMode, label_option};
 use crate::{NativeAppAction, NativeAppState};
 use anyhow::{Context, Result, ensure};
 use iris_drive_core::recovery_restore::{
@@ -23,6 +23,8 @@ use std::time::Duration;
 
 const ACCOUNT_LOOKUP_TIMEOUT: Duration = Duration::from_secs(8);
 const RESTORE_PUBLISH_TIMEOUT: Duration = Duration::from_secs(30);
+const MISTYPED: &str = "These recovery words are not valid. Check their spelling and order.";
+const NO_ACCOUNT: &str = "No Drive was found for these recovery words. Check them and try again.";
 
 impl FfiApp {
     pub(super) fn dispatch_recovery_phrase_restore(
@@ -36,8 +38,14 @@ impl FfiApp {
         else {
             return None;
         };
-        let phrase = validate_recovery_phrase(recovery_secret).ok()?;
-        Some(self.restore_with_recovery_phrase(&phrase, app_key_label))
+        match validate_recovery_phrase(recovery_secret) {
+            Ok(phrase) => Some(self.restore_with_recovery_phrase(&phrase, app_key_label)),
+            // A secret key is a single word, so several can only be a phrase.
+            Err(_) if recovery_secret.split_whitespace().count() > 1 => {
+                Some(self.with_runtime(|r| r.fail_restore(MISTYPED.to_owned())))
+            }
+            Err(_) => None,
+        }
     }
 
     fn restore_with_recovery_phrase(&self, phrase: &str, label: &str) -> NativeAppState {
@@ -57,8 +65,12 @@ impl FfiApp {
                 self.bring_back_restored_files(dir, root_cids);
                 state
             }
-            // No account uses this phrase: make a new one with it, as before.
+            // No account uses this phrase. A device that waits for approval keeps
+            // waiting; any other makes a new account with it, as before.
             Ok(None) => self.with_runtime(|r| {
+                if r.initialized() {
+                    return r.fail_restore(NO_ACCOUNT.to_owned());
+                }
                 r.state_revision = r.state_revision.wrapping_add(1);
                 r.dispatch(NativeAppAction::RestoreProfile {
                     recovery_secret: phrase.to_owned(),
@@ -66,14 +78,13 @@ impl FfiApp {
                 });
                 r.state()
             }),
-            Err(error) => self.with_runtime(|r| {
-                r.state_revision = r.state_revision.wrapping_add(1);
-                r.state.error = match error.downcast_ref::<RelayError>() {
+            Err(error) => {
+                let message = match error.downcast_ref::<RelayError>() {
                     Some(unreachable @ RelayError::Unreachable) => unreachable.to_string(),
                     _ => format!("restoring from recovery phrase: {error:#}"),
                 };
-                r.state()
-            }),
+                self.with_runtime(|r| r.fail_restore(message))
+            }
         }
     }
 
@@ -113,6 +124,15 @@ impl FfiApp {
                 }
             }
         });
+    }
+}
+
+impl NativeAppRuntime {
+    /// Change nothing but the reason shown to the person.
+    fn fail_restore(&mut self, reason: String) -> NativeAppState {
+        self.state_revision = self.state_revision.wrapping_add(1);
+        self.state.error = reason;
+        self.state()
     }
 }
 

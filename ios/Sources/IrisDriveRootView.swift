@@ -574,6 +574,8 @@ private struct RestoreRecoveryPhraseSetupView: View {
                     .disabled(index == recoveryPhraseWordCount - 1 ? !allWordsAreFilled : !currentWordIsFilled)
                     .accessibilityIdentifier(index == recoveryPhraseWordCount - 1 ? "restoreRecoveryPhraseSubmit" : "restoreRecoveryPhraseNext")
                 }
+                // Otherwise a tap anywhere in the row presses both buttons.
+                .buttonStyle(.borderless)
             }
             SetupErrorSection(message: model.setupErrorMessage)
         }

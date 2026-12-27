@@ -289,10 +289,26 @@ async fn a_waiting_phone_keeps_showing_why_the_restore_failed() {
         assert_eq!(profile.app_key_link_request, request.app_key_link_request);
     }
 
-    // Once this device is set up another way, the reason no longer matters.
     let relay = LocalNostrRelay::spawn().await;
-    publish_account(&relay, &phrase).await;
     use_relays(dir.path(), &[&relay.url]);
+    let mistyped = phrase.replacen(' ', "x ", 1);
+    for (words, reason) in [
+        (
+            &mistyped,
+            "These recovery words are not valid. Check their spelling and order.",
+        ),
+        (
+            &phrase,
+            "No Drive was found for these recovery words. Check them and try again.",
+        ),
+    ] {
+        let state = restore(&app, words).await;
+        assert_eq!(state.error, reason);
+        assert!(state.ui.awaiting_approval);
+    }
+
+    // Once this device is set up another way, the reason no longer matters.
+    publish_account(&relay, &phrase).await;
     let state = restore(&open(), &phrase).await;
     assert!(state.ui.setup_complete, "{}", state.error);
     let state = dispatch(&app, NativeAppAction::RefreshProfile).await;
